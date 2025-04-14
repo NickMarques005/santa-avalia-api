@@ -1,0 +1,11 @@
+# Packages
+node_modules/
+
+# Firebase SDK
+firebase-account-key.json
+
+#Environment Variables
+.env
+
+dist/
+build/

@@ -1,0 +1,1 @@
+export type UserRoleType = "administrador" | "gerente" | "avaliador";
