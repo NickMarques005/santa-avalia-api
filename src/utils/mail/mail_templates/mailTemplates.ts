@@ -1,114 +1,96 @@
-import { UserRoleType } from "../../../types/user/role";
+import { MailBaseParams, MailPasswordUpdatedParams, MailResetPasswordParams, MailVerifyAccountParams, MailWelcomeUserParams } from "../../../types/mail/MailTypes";
 
 const getFirstName = (fullName: string) => {
     return fullName.split(' ')[0];
 };
 
-interface ResetPasswordParams {
-    name: string;
-    resetLink: string;
-}
+const SANTA_SOLID_COLOR = '#AB1F1F';
+const HIGHLIGHT_COLOR = '#E83A3A';
 
-interface VerifyAccountParams {
-    name: string;
-    OTP: string;
-    role: UserRoleType;
-}
+const getEmailBaseHTML = ({ mailContent }: MailBaseParams) => `
+    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f4f4; padding: 40px 0;">
+        <tr>
+            <td align="center">
+                <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:8px; overflow:hidden;">
+                    <tr>
+                        <td align="center" style="background-color: ${SANTA_SOLID_COLOR}; padding: 30px;">
+                            <img src="${process.env.SMTP_EMAIL_IMAGE}" alt="Santa Avalia Icon" width="80" height="80" style="display:block; outline:none; border:none; text-decoration:none;" />
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 30px; color: #333333; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size: 16px; line-height: 1.5;">
+                        ${mailContent}
+                        </td>
+                        </tr>
+                    <tr>
+                        <td align="center" style="background-color:#fafafa; padding: 20px; font-size: 12px; color: #999999; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
+                            © ${new Date().getFullYear()} Santa Avalia. Todos os direitos reservados.
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+`;
 
-interface GenericOTP {
-    name: string;
-    OTP: string;
-}
-
-interface GenericName {
-    name: string;
-}
-
-const RED_GRADIENT = 'linear-gradient(135deg, #B71C1C, #D32F2F)';
-const HIGHLIGHT_COLOR = '#D32F2F';
+const getCTAButton = (url: string, text: string) => `
+    <table cellspacing="0" cellpadding="0">
+        <tr>
+            <td align="center" bgcolor="${HIGHLIGHT_COLOR}" style="border-radius: 5px;">
+                <a href="${url}" target="_blank" style="display:inline-block; padding:12px 25px; font-family: Arial, sans-serif; font-size: 16px; color: #ffffff; text-decoration: none; font-weight: bold;">
+                    ${text}
+                </a>
+            </td>
+        </tr>
+    </table>
+`;
 
 export const mailTemplates = {
-    resetPassword: ({ name, resetLink }: ResetPasswordParams) => ({
+    resetPassword: ({ name, resetLink }: MailResetPasswordParams) => ({
         subject: 'Redefinição de Senha - Santa Avalia',
-        html: `
-        <div style="font-family: Arial, sans-serif; color: #333;">
-            <div style="background: ${RED_GRADIENT}; padding: 10px; text-align: center;">
-                <img src="https://i.imgur.com/z1Q5Z3s.png" style="height: 100px; width: 100px; border-radius: 50%;">
-            </div>
-            <div style="padding: 20px;">
-                <p>Olá, ${getFirstName(name)},</p>
-                <p>Você solicitou a redefinição da sua senha. Clique no link abaixo para criar uma nova senha:</p>
-                <a href="${resetLink}" style="display: inline-block; background-color: ${HIGHLIGHT_COLOR}; color: #fff; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Redefinir Senha</a>
-            </div>
-        </div>
-        `,
+        html: getEmailBaseHTML({
+        mailContent: `
+            <h2 style="color: ${HIGHLIGHT_COLOR};">Olá, ${getFirstName(name)}!</h2>
+            <p>Você solicitou a redefinição da sua senha. Clique no botão abaixo para criar uma nova senha:</p>
+            <div style="margin: 20px 0;">${getCTAButton(resetLink, 'Redefinir Senha')}</div>
+            <p style="font-size: 0.9em; color: #777;">Se você não solicitou esta ação, ignore este e-mail.</p>
+        `
+        })
     }),
 
-    verifyAccount: ({ name, OTP }: VerifyAccountParams) => ({
+    verifyAccount: ({ name, verifyLink }: MailVerifyAccountParams) => ({
         subject: 'Verifique seu e-mail - Santa Avalia',
-        html: `
-        <div style="font-family: Arial, sans-serif; color: #333;">
-            <div style="background: ${RED_GRADIENT}; padding: 10px; text-align: center;">
-                <img src="https://i.imgur.com/z1Q5Z3s.png" style="height: 100px; width: 100px; border-radius: 50%;">
-            </div>
-            <div style="padding: 20px;">
-                <h1 style="color: ${HIGHLIGHT_COLOR};">Olá, ${getFirstName(name)}</h1>
-                <p>Bem-vindo(a) ao Santa Avalia!</p>
-                <p>Digite o código abaixo na aplicação para verificar sua conta:</p>
-                <div style="margin: 30px 0; text-align: center;">
-                    <span style="background-color: #F0F0F0; border-radius: 5px; font-size: 35px; padding: 10px 20px; font-weight: bold; letter-spacing: 3px;">${OTP}</span>
-                </div>
-            </div>
-        </div>
-        `,
+        html: getEmailBaseHTML({
+        mailContent: `
+            <h2 style="color: ${HIGHLIGHT_COLOR};">Olá, ${getFirstName(name)}!</h2>
+            <p>Bem-vindo(a) ao <strong>Santa Avalia</strong>!</p>
+            <p>Para concluir seu cadastro, clique no botão abaixo:</p>
+            <div style="margin: 20px 0;">${getCTAButton(verifyLink, 'Verificar Conta')}</div>
+            <p style="font-size: 0.9em; color: #777;">Se você não realizou esse cadastro, ignore este e-mail.</p>
+        `
+        })
     }),
 
-    renewOTP: ({ name, OTP }: GenericOTP) => ({
-        subject: 'Renovação de Código - Santa Avalia',
-        html: `
-        <div style="font-family: Arial, sans-serif; color: #333;">
-            <div style="background: ${RED_GRADIENT}; padding: 10px; text-align: center;">
-                <img src="https://i.imgur.com/z1Q5Z3s.png" style="height: 100px; width: 100px; border-radius: 50%;">
-            </div>
-            <div style="padding: 20px;">
-                <h1 style="color: ${HIGHLIGHT_COLOR};">Olá, ${getFirstName(name)}</h1>
-                <p>Estamos enviando este e-mail com um novo código de verificação:</p>
-                <div style="margin: 30px 0; text-align: center;">
-                    <span style="background-color: #F0F0F0; border-radius: 5px; font-size: 35px; padding: 10px 20px; font-weight: bold; letter-spacing: 3px;">${OTP}</span>
-                </div>
-            </div>
-        </div>
-        `,
-    }),
-
-    welcomeUser: ({ name }: GenericName) => ({
+    welcomeUser: ({ name }: MailWelcomeUserParams) => ({
         subject: 'Conta verificada - Santa Avalia',
-        html: `
-        <div style="font-family: Arial, sans-serif; color: #333;">
-            <div style="background: ${RED_GRADIENT}; padding: 10px; text-align: center;">
-            <img src="https://i.imgur.com/z1Q5Z3s.png" style="height: 100px; width: 100px; border-radius: 50%;">
-            </div>
-            <div style="padding: 20px;">
-                <p style="color: ${HIGHLIGHT_COLOR};">Olá, ${getFirstName(name)}! Sua conta foi verificada com sucesso.</p>
-                <p>Agora você já pode acessar e utilizar o Santa Avalia.</p>
-                <p>Estamos aqui para garantir que tudo funcione perfeitamente!</p>
-            </div>
-        </div>
-        `,
+        html: getEmailBaseHTML({
+        mailContent: `
+            <h2 style="color: ${HIGHLIGHT_COLOR};">Olá, ${getFirstName(name)}!</h2>
+            <p>Sua conta foi verificada com sucesso e está pronta para uso.</p>
+            <p>Agora você pode acessar o <strong>Santa Avalia</strong> e explorar todas as funcionalidades disponíveis.</p>
+            <p>Seja bem-vindo(a)!</p>
+        `
+        })
     }),
 
-    passwordUpdated: ({ name }: GenericName) => ({
+    passwordUpdated: ({ name }: MailPasswordUpdatedParams) => ({
         subject: 'Senha atualizada com sucesso - Santa Avalia',
-        html: `
-        <div style="font-family: Arial, sans-serif; color: #333;">
-            <div style="background: ${RED_GRADIENT}; padding: 10px; text-align: center;">
-                <img src="https://i.imgur.com/z1Q5Z3s.png" style="height: 100px; width: 100px; border-radius: 50%;">
-            </div>
-            <div style="padding: 20px;">
-                <h1 style="color: ${HIGHLIGHT_COLOR};">Olá, ${getFirstName(name)}</h1>
-                <p>Sua senha foi alterada com sucesso. Se não foi você, entre em contato conosco imediatamente.</p>
-            </div>
-        </div>
-        `,
-    }),
+        html: getEmailBaseHTML({
+        mailContent: `
+            <h2 style="color: ${HIGHLIGHT_COLOR};">Olá, ${getFirstName(name)}!</h2>
+            <p>Sua senha foi atualizada com sucesso.</p>
+            <p>Se você não realizou essa alteração, entre em contato imediatamente conosco.</p>
+        `
+        })
+    })
 };

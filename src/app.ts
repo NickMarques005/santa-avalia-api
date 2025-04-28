@@ -1,6 +1,7 @@
 import express from 'express';
 import { ENV } from './config/environment';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import databaseConnection from './resources/database/connection';                      // Configuração das variáveis do ambiente do servidor
 import mainRoutes from "./routes/mainRoutes";
 import "./resources/firebase/config/firebase_config";  // Inicialização do Firebase Admin
@@ -11,9 +12,11 @@ const PORT = ENV.PORT || 5000;          // Porta do servidor
 app.use(express.json());
 
 app.use(cors({
-    origin: '*',
+    origin: process.env.FRONTEND_BASE_URL,
     credentials: true
 }));
+
+app.use(cookieParser());
 
 /*
     Conexão do banco de dados Santa Avalia

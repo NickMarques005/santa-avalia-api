@@ -1,10 +1,29 @@
 import { Router } from "express";
-import { signInUserController, signUpUserController } from "../../controllers/authController";
-import { validateCreateUser, validateLoginUser } from "../../middlewares/authValidation";
+import { 
+    checkUserAccountBeforeSignInController, createUserSessionController, 
+    resendUserAccountVerificationController, 
+    signOutUserController, signUpUserController, verifyUserAccountController } from "../../controllers/authController";
+import { validateCreateUserMiddleware, validateLoginUserMiddleware } from "../../middlewares/authValidation";
+import { isAuthenticatedMiddleware } from "../../middlewares/authenticateUser";
 
-const router = Router();
+const authRouter = Router();
 
-router.post("/sign-up-user", validateCreateUser, signUpUserController);
-router.post("/sign-in-user", validateLoginUser, signInUserController);
+/** CADASTRO E VERIFICAÇÃO */
 
-export default router;
+// Rota para Cadastro
+authRouter.post("/sign-up-user", validateCreateUserMiddleware, signUpUserController);
+// Rota para Verificação de Conta
+authRouter.get("/verify-user-account", verifyUserAccountController);
+// Rota para Reenviar a Verificação de Conta
+authRouter.post("/resend-user-account-verification", resendUserAccountVerificationController);
+
+/** LOGIN E SESSÕES */
+
+// Rota para Checagem de Conta para Login                         
+authRouter.post("/check-user-account",  checkUserAccountBeforeSignInController);
+// Rota para Criação de Sessão do Usuário
+authRouter.post("/create-user-session", createUserSessionController);
+// Rota para Deslogar Conta do Usuário
+authRouter.post("sign-out-user", isAuthenticatedMiddleware, signOutUserController);
+
+export default authRouter;

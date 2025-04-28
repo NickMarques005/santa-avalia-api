@@ -1,4 +1,4 @@
-import { BadRequestError, InternalServerError, UnprocessableEntityError } from "../../../errors";
+import { BadRequestError, InternalServerError, UnauthorizedError, UnprocessableEntityError } from "../../../errors";
 
 
 // Função que interpreta erros do Firebase e converte para nossos erros customizados
@@ -13,17 +13,22 @@ export function handleFirebaseError(error: unknown) {
 
         switch (code) {
             case "auth/email-already-exists":
-                throw new UnprocessableEntityError("Esse e-mail já está em uso.");
+            case "auth/uid-already-exists":
+                throw new UnprocessableEntityError("Esse e-mail ou UID já está em uso.");
             case "auth/invalid-email":
                 throw new BadRequestError("E-mail inválido.");
             case "auth/invalid-password":
                 throw new BadRequestError("Senha inválida.");
             case "auth/user-not-found":
-                // Talvez você nem queira lançar, apenas deixar passar
                 throw new BadRequestError("Usuário não encontrado.");
+            case "auth/id-token-expired":
+            case "auth/session-cookie-expired":
+                throw new UnauthorizedError("Sessão expirada. Faça login novamente.");
+            case "auth/invalid-id-token":
+                throw new UnauthorizedError("Seu token de sessão é inválido.");
             default:
                 console.error("Erro não tratado do Firebase:", code);
-                throw new InternalServerError("Erro inesperado na autenticação.");
+                throw new InternalServerError("Erro inesperado na autenticação. Tente novamente");
         }
     }
 

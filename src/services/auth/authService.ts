@@ -1,73 +1,238 @@
+import { UserRecord } from "firebase-admin/lib/auth/user-record";
+import {
+    createVerificationAccountToken, deleteVerificationToken,
+    findVerificationAccountToken, findVerificationAccountTokenByUserId
+} from "../../repositories/auth/verificationTokenRepository";
 import * as userRepository from "../../repositories/user/userRepository";
 import { firebaseAuthService } from "../../resources/firebase";
-import { UserCredentials } from "../../types/user/credentials";
-import { BadRequestError, InternalServerError, UnprocessableEntityError } from "../../utils/errors";
+import { verifyAccountMailService } from "../../resources/mail";
+import { SSOUserCredentials, UserCredentials } from "../../types/user/credentials";
+import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError, UnprocessableEntityError } from "../../utils/errors";
 import { handleFirebaseError } from "../../utils/handlers/response/errors/firebaseErrorHandler";
+import { sessionCookieDuration } from "../../utils/cookies/cookieDuration";
+import { CookieOptions } from "express";
 
-const signUpUser = async (credentials: UserCredentials) => {
-    const { name, email, password, role } = credentials;
+// =============================
+// Serviços de Cadastro de Usuário
+// =============================
+const signUp = {
+    /**
+     * Cadastra novo usuário com email/senha (Firebase + Banco de dados) e envia e-mail de verificação
+     */
+    async execute(credentials: UserCredentials): Promise<void> {
+        const { name, email, password, role } = credentials;
 
-    const existingUser = await userRepository.findUserByEmail(email);
+        // Verificar existência no banco
+        const existingUser = await userRepository.findUserByEmail(email);
+        if (existingUser) throw new UnprocessableEntityError("Esse E-mail já está em uso!");
 
-    if (existingUser) {
-        throw new UnprocessableEntityError("Esse E-mail já está em uso!");
-    }
+        // Verificar se já existe no Firebase
+        try {
+            await firebaseAuthService.userManagement.getUserByEmail(email);
+            throw new BadRequestError("Esse E-mail já está registrado no Firebase!");
+        } catch (error) {
+            if ((error as any).code !== 'auth/user-not-found') handleFirebaseError(error);
+        }
 
-    // Verificar no Firebase se o e-mail já está registrado
-    try {
-        await firebaseAuthService.getUserByEmail(email); // Método para verificar o e-mail no Firebase
-        throw new BadRequestError("Esse E-mail já está registrado no Firebase!");
-    } catch (error) {
-        const code = (error as any).code;
-        if(code != 'auth/user-not-found')
-        {
+        // Criar no Firebase
+        let firebaseUser: UserRecord;
+        try {
+            firebaseUser = await firebaseAuthService.userManagement.createUser(email, password);
+        } catch (error) {
             handleFirebaseError(error);
+            return;
         }
-        else{
-            console.log("* O E-mail não está armazenado no projeto firebase. Pronto para cadastrar novo usuário! *");
+
+        // Criar no banco
+        const newUser = await userRepository.createUser({
+            uid: firebaseUser.uid,
+            name,
+            email,
+            role,
+            provider: "email&password"
+        });
+
+        // Gerar token de verificação
+        const verifyAccountToken = await createVerificationAccountToken(newUser._id.toString());
+
+        // Enviar e-mail de verificação
+        try {
+            await verifyAccountMailService({
+                name,
+                email,
+                role,
+                verifyLink: `${process.env.FRONTEND_BASE_URL}/auth/verificar-conta?token=${verifyAccountToken}`
+            });
+        } catch (err) {
+            console.error(err);
         }
+
+        return;
+    },
+
+    /**
+     * Verifica a conta do usuário a partir do token enviado por e-mail
+     */
+    async verifyAccount(token: string): Promise<void> {
+        if (!token) throw new BadRequestError("Token de verificação ausente.");
+
+        const tokenRecord = await findVerificationAccountToken(token);
+        if (!tokenRecord) throw new NotFoundError("Token inválido ou já expirado.");
+        if (tokenRecord.expiresAt < new Date()) {
+            await deleteVerificationToken(token);
+            throw new BadRequestError("Token expirado. Solicite um novo e-mail de verificação.");
+        }
+
+        const user = await userRepository.findUserById(tokenRecord.userId.toString());
+        if (!user) throw new NotFoundError("Usuário não encontrado.");
+        if (user.isEmailVerified) {
+            await deleteVerificationToken(token);
+            throw new ConflictError("Sua conta já foi verificada.");
+        }
+
+        user.isEmailVerified = true;
+        await user.save();
+        await deleteVerificationToken(token);
+    },
+    /**
+     * Reenvia a verificação de conta por e-mail
+     */
+    async resendAccountVerification(email: string): Promise<{ canResend: boolean; secondsLeft?: number }> {
+        if (!email) throw new BadRequestError("E-mail não informado.");
+
+        const user = await userRepository.findUserByEmail(email);
+        if (!user) throw new NotFoundError("Usuário não encontrado.");
+
+        if (user.isEmailVerified) {
+            throw new ConflictError("Essa conta já foi verificada. Faça login normalmente.");
+        }
+
+        const existingToken = await findVerificationAccountTokenByUserId(user._id.toString());
+
+        if (existingToken) {
+            const now = new Date();
+            const diffInSeconds = Math.floor((now.getTime() - existingToken.createdAt.getTime()) / 1000);
+
+            if (diffInSeconds < 60) {
+                // Retorna o tempo em segundos faltando
+                return { canResend: false, secondsLeft: 60 - diffInSeconds };
+            }
+
+            // Se passar um minuto então pode atualizar token de verificação
+            await deleteVerificationToken(existingToken.token);
+        }
+
+        // Criação do novo token
+        const newToken = await createVerificationAccountToken(user._id.toString());
+
+        // Enviar e-mail
+        try {
+            await verifyAccountMailService({
+                name: user.name,
+                email: user.email,
+                role: user.role,
+                verifyLink: `${process.env.FRONTEND_BASE_URL}/auth/verificar-conta?token=${newToken}`
+            });
+        } catch (err) {
+            console.error(err);
+            throw new BadRequestError("Erro ao tentar enviar o e-mail de verificação. Tente novamente mais tarde.");
+        }
+
+        const secondsLeftToResend = 60;
+
+        return { canResend: true,  secondsLeft: secondsLeftToResend };
     }
-
-    // Criar o usuário no Firebase
-    let firebaseUser;
-    try {
-        firebaseUser = await firebaseAuthService.createUser(email, password);  // Chama o serviço Firebase para criar o usuário
-    } catch (error) {
-        const responseError = error as Error;
-        console.error("Houve um erro inesperado na criação de usuário Firebase: ", responseError);
-        handleFirebaseError(error);
-    }
-
-    // Criação do usuário no banco de dados do Santa Avalia
-    const newUser = await userRepository.createUser({
-        name,
-        email,
-        role,
-    });
-
-    console.log("Usuário criado com sucesso!");
-
-    return newUser;
 };
 
-const signInUser = async (email: string, password: string) => {
-    const user = await userRepository.findUserByEmail(email);
+// =============================
+// Serviços de Login / Sessão
+// =============================
+const login = {
+    /**
+     * Checa se o usuário pode fazer login (email existe e está verificado)
+     */
+    async checkBeforeSignIn(email: string): Promise<void> {
+        const user = await userRepository.findUserByEmail(email);
+        if (!user) throw new NotFoundError("E-mail não encontrado.");
 
-    if (!user) {
-        throw new Error("Usuário não encontrado.");
+        if (!user.isEmailVerified) {
+            const token = await createVerificationAccountToken(user._id.toString());
+
+            try {
+                await verifyAccountMailService({
+                    name: user.name,
+                    email: user.email,
+                    role: user.role,
+                    verifyLink: `${process.env.FRONTEND_BASE_URL}/verificar-conta?token=${token}`
+                });
+            } catch (err) {
+                console.error(err);
+            }
+
+            throw new BadRequestError("Sua conta ainda não foi verificada.");
+        }
+    },
+
+    /**
+     * Cria um cookie de sessão do Firebase baseado no ID Token (enviado pelo client)
+     */
+    async createSession(userIdToken: string, sessionOnly?: boolean): Promise<{ sessionCookie: string, options: any } | undefined> {
+        const expiresIn = sessionOnly ? sessionCookieDuration.SHORT : sessionCookieDuration.LONG;
+
+        try {
+            const sessionCookie = await firebaseAuthService.sessionCookies.createSessionCookie(userIdToken, expiresIn);
+            const options: CookieOptions = {
+                maxAge: sessionOnly ? undefined : expiresIn,
+                httpOnly: true,
+                secure: process.env.NODE_ENV === "production",
+                path: "/",
+                sameSite: "strict"
+            };
+
+            return { sessionCookie, options };
+        } catch (err: any) {
+            handleFirebaseError(err);
+        }
     }
-
-    // Aqui você faria verificação de senha com bcrypt ou outro hash
-    const isPasswordCorrect = password == "";
-
-    if (!isPasswordCorrect) {
-        throw new Error("Senha inválida.");
-    }
-
-    return user;
 };
 
+// =============================
+// Serviços de SSO (Google / Microsoft)
+// =============================
+const singleSignOn = {
+    /**
+     * Autentica (ou cria) o usuário no banco com base nos dados do Firebase (SSO)
+     */
+    async execute({ email, name, uid, provider, role }: SSOUserCredentials): Promise<{ authToken: string }> {
+        if (!email || !name || !uid || !provider || !role) {
+            throw new BadRequestError("Dados incompletos para autenticação.");
+        }
+
+        let user = await userRepository.findUserByEmail(email);
+
+        if (!user) {
+            user = await userRepository.createUser({
+                email,
+                name,
+                uid,
+                role,
+                provider,
+                isEmailVerified: true
+            });
+        }
+
+        // Gera o Custom Token para autenticação via Firebase no frontend
+        const authToken = await firebaseAuthService.customToken.generate(uid);
+
+        return { authToken };
+    }
+};
+
+// =============================
+// Serviço principal exportado
+// =============================
 export const authService = {
-    signUpUser,
-    signInUser
-}
+    signUp,
+    login,
+    singleSignOn
+};

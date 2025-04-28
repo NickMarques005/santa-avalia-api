@@ -4,6 +4,7 @@ import { UserRole } from "../enums/userRole";
 
 const UserSchema = new Schema<IUser>(
     {
+        uid: { type: String, required: true },
         name: { type: String, required: true },
         email: { type: String, required: true, unique: true },
         role: { type: String, enum: UserRole, required: true },

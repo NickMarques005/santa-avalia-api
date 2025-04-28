@@ -1,17 +1,32 @@
 import { UserModel } from "../../models/userModel";
-import { UserRoleType } from "../../types/user/role";
+import { IUser } from "../../types/models/user";
+import { UserData } from "../../types/user/user";
 
-// Função para achar o usuário de acordo com o e-mail
+/** 
+ * Função para achar o usuário de acordo com o e-mail
+ * */ 
 export const findUserByEmail = async (email: string) => {
     return await UserModel.findOne({ email });
 };
 
-// Função para criar um novo usuário
-export const createUser = async (userData: {
-    name: string;
-    email: string;
-    role: UserRoleType;
-}) => {
+/**
+ * Função para achar o usuário de acordo com o id
+ *  */ 
+export const findUserById = async (_id: string) => {
+    return await UserModel.findById(_id);
+}
+
+/**
+ * Função para achar o usuário de acordo com o uid
+ *  */ 
+export const findUserByUid = async (uid: string) => {
+    return await UserModel.findOne({ uid });
+}
+
+/**
+ * Função para criar um novo usuário
+ *  */ 
+export const createUser = async (userData: UserData) => {
     const user = new UserModel(userData);
     return await user.save();
 };

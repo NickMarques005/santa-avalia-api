@@ -1,44 +1,101 @@
 import { firebaseAuth } from "../config/firebase_config";
 
-export const createUser = async (email: string, password: string) => {
-    try {
-        const userRecord = await firebaseAuth.createUser({ email, password });
-        return userRecord;
-    } catch (err) {
-        throw err;
-    }
-};
+/**
+ * Serviços relacionados à --gestão de usuários-- no Firebase Auth.
+ * Inclui criação, recuperação, atualização e exclusão de usuários.
+ */
+export const userManagement = {
+    /**
+     * Cria um novo usuário no Firebase Auth com e-mail e senha.
+     * @param email - E-mail do novo usuário
+     * @param password - Senha do novo usuário
+     * @returns Objeto do tipo `UserRecord`
+     */
+    async createUser(email: string, password: string) {
+        return await firebaseAuth.createUser({ email, password });
+    },
 
-export const getUserByUid = async (uid: string) => {
-    try {
+    /**
+     * Recupera dados de um usuário pelo UID.
+     * @param uid - ID único do usuário
+     * @returns Objeto do tipo `UserRecord`
+     */
+    async getUserByUid(uid: string) {
         return await firebaseAuth.getUser(uid);
-    } catch (err) {
-        throw err;
-    }
-};
+    },
 
-export const getUserByEmail = async (email: string) => {
-    try {
+    /**
+     * Recupera dados de um usuário pelo e-mail.
+     * @param email - E-mail do usuário
+     * @returns Objeto do tipo `UserRecord`
+     */
+    async getUserByEmail(email: string) {
         return await firebaseAuth.getUserByEmail(email);
-    }
-    catch (err) {
-        throw err;
-    }
-}
+    },
 
-export const updateUser = async (uid: string, email?: string, password?: string) => {
-    try {
+    /**
+     * Atualiza o e-mail e/ou senha de um usuário.
+     * @param uid - ID do usuário
+     * @param email - Novo e-mail (opcional)
+     * @param password - Nova senha (opcional)
+     * @returns Objeto atualizado do tipo `UserRecord`
+     */
+    async updateUser(uid: string, email?: string, password?: string) {
         return await firebaseAuth.updateUser(uid, { email, password });
-    } catch (err) {
-        throw err;
-    }
-};
+    },
 
-export const deleteUser = async (uid: string) => {
-    try {
+    /**
+     * Exclui permanentemente um usuário do Firebase Auth.
+     * @param uid - ID do usuário
+     */
+    async deleteUser(uid: string) {
         await firebaseAuth.deleteUser(uid);
         console.log("Usuário deletado com sucesso do Firebase");
-    } catch (err) {
-        throw err;
+    }
+};
+
+/**
+ * Serviços relacionados à --autenticação via token personalizado--.
+ */
+export const customToken = {
+    /**
+     * Gera um token personalizado para autenticar um usuário via client SDK.
+     * @param uid - ID do usuário
+     * @returns Token JWT customizado
+     */
+    async generate(uid: string) {
+        return await firebaseAuth.createCustomToken(uid);
+    }
+};
+
+/**
+ * Serviços relacionados à --gestão de sessão com cookies seguros--.
+ */
+export const sessionCookies = {
+    /**
+     * Cria um cookie de sessão com base em um Firebase ID Token.
+     * @param idToken - Token gerado pelo client Firebase SDK
+     * @param expiresIn - Duração da sessão em milissegundos
+     * @returns Cookie de sessão válido para autenticação
+     */
+    createSessionCookie(idToken: string, expiresIn: number) {
+        return firebaseAuth.createSessionCookie(idToken, { expiresIn });
+    },
+
+    /**
+     * Verifica a validade e integridade de um cookie de sessão.
+     * @param sessionCookie - Cookie recebido do cliente
+     * @returns Decodificação do token com claims do usuário
+     */
+    verifySessionCookie(sessionCookie: string) {
+        return firebaseAuth.verifySessionCookie(sessionCookie, true); // `true` para checar revogação
+    },
+
+    /**
+     * Revoga todos os tokens de sessão ativos de um usuário (logout global).
+     * @param uid - ID do usuário
+     */
+    revokeRefreshTokens(uid: string) {
+        return firebaseAuth.revokeRefreshTokens(uid);
     }
 };
