@@ -78,7 +78,7 @@ export const checkUserAccountBeforeSignInController = asyncHandler(async (req: R
     try {
         const { credentials } = req.body;
         console.log("Credenciais do usuário para login: ", credentials);
-        await authService.login.checkBeforeSignIn(credentials.email);
+        await authService.login.checkBeforeSignIn(credentials.email, credentials.role);
         return handleSuccess(res, 201, "Usuário checado com sucesso! Executar autenticação...");
     } catch (error: any) {
         const status = error.statusCode || 500;

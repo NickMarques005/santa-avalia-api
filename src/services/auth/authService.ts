@@ -11,6 +11,8 @@ import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError, Unpro
 import { handleFirebaseError } from "../../utils/handlers/response/errors/firebaseErrorHandler";
 import { sessionCookieDuration } from "../../utils/cookies/cookieDuration";
 import { CookieOptions } from "express";
+import { UserRoleType } from "../../types/user/role";
+import { checkUserRole } from "../../utils/user/verifyRole";
 
 // =============================
 // Serviços de Cadastro de Usuário
@@ -151,9 +153,15 @@ const login = {
     /**
      * Checa se o usuário pode fazer login (email existe e está verificado)
      */
-    async checkBeforeSignIn(email: string): Promise<void> {
+    async checkBeforeSignIn(email: string, chosenRole?: UserRoleType): Promise<void> {
+        if(!chosenRole){
+            throw new BadRequestError("O papél do usuário não foi selecionado.");
+        }
+
         const user = await userRepository.findUserByEmail(email);
         if (!user) throw new NotFoundError("E-mail não encontrado.");
+
+        if(!checkUserRole(user, chosenRole)) throw new UnauthorizedError(`Esse usuário não peternce ao papél de ${chosenRole}`);
 
         if (!user.isEmailVerified) {
             const token = await createVerificationAccountToken(user._id.toString());
