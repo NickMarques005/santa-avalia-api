@@ -238,7 +238,13 @@ const singleSignOn = {
     
         const isInstitutionalUser = validateInstitutionalUser(email, userRole);
         if (!isInstitutionalUser) {
-            throw new UnauthorizedError("E-mails de administradores e gerentes devem ser institucionais (@unisanta.br).");
+            if(process.env.NODE_ENV == "production")
+            {
+                throw new UnauthorizedError("E-mails de administradores e gerentes devem ser institucionais (@unisanta.br).");
+            }
+            else{
+                console.log("(TESTE) Este e-mail não é institucional! Para ser logado como gerente e administrador é necessário que seja um e-mail institucional autorizado @unisanta.br");
+            }
         }
 
         let user = await userRepository.findUserByEmail(email);
