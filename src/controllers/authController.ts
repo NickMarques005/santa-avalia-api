@@ -57,8 +57,7 @@ export const resendUserAccountVerificationController = asyncHandler(async (req: 
 
         let secondsLeft = 0;
 
-        if(result.secondsLeft)
-        {
+        if (result.secondsLeft) {
             secondsLeft = result.secondsLeft;
         }
 
@@ -100,7 +99,6 @@ export const createUserSessionController = asyncHandler(async (req: Request, res
         // Envio do cookie de sessão na resposta
         res.cookie("__session", sessionParams?.sessionCookie, sessionParams?.options);
 
-
         return handleSuccess(res, 201, "Sessão iniciada com sucesso!");
     } catch (error: any) {
         const status = error.statusCode || 500;
@@ -112,12 +110,14 @@ export const createUserSessionController = asyncHandler(async (req: Request, res
 export const signOutUserController = asyncHandler(async (req: Request, res: Response) => {
     try {
 
-        res.clearCookie("session", {
+        res.clearCookie("__session", {
             httpOnly: true,
             secure: process.env.NODE_ENV === "production",
             sameSite: "strict",
             path: "/"
         });
+
+        console.log("Logout executado com sucesso!");
 
         return handleSuccess(res, 200, "Logout realizado com sucesso.");
     }
@@ -134,18 +134,13 @@ export const signOutUserController = asyncHandler(async (req: Request, res: Resp
 
 export const singleSignOnController = asyncHandler(async (req: Request, res: Response) => {
     try {
-        const { email, name, uid, provider, role } = req.body;
+        const { credentials, idToken, userRole } = req.body;
 
-        if (!email || !name || !uid || !provider || !role) {
-            return handleError(res, 400, "Dados incompletos para autenticação via SSO.");
-        }
+        const sessionParams = await authService.singleSignOn.execute({ credentials, idToken,userRole });
+        // Envio do cookie de sessão na resposta
+        res.cookie("__session", sessionParams?.sessionCookie, sessionParams?.options);
 
-        if (!verifyRole(role)) {
-            return handleError(res, 400, "O tipo de papel do usuário é inválido. Tente novamente.");
-        }
-
-        const { authToken } = await authService.singleSignOn.execute({ email, name, uid, provider, role });
-        return handleSuccess(res, 200, "Usuário autenticado com sucesso!", authToken, "user");
+        return handleSuccess(res, 200, "Usuário autenticado com sucesso!");
     } catch (error: any) {
         const status = error.statusCode || 500;
         console.error(error);

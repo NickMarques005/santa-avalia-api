@@ -12,6 +12,5 @@ export interface SSOUserCredentials {
     email: string;
     name: string;
     uid: string;
-    provider: ProviderType;
-    role: UserRoleType;
+    avatar?: string;
 }

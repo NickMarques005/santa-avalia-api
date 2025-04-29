@@ -7,8 +7,6 @@ export const isAuthenticatedMiddleware = asyncHandler(async (req: Request, res: 
     try {
         const sessionCookie = req.cookies?.__session || req.cookies?.session || "";
 
-        console.log(req.cookies);
-
         if (!sessionCookie) {
             return handleError(res, 401, "Sessão inválida ou expirada");
         }

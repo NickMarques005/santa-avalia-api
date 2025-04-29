@@ -12,7 +12,8 @@ import { handleFirebaseError } from "../../utils/handlers/response/errors/fireba
 import { sessionCookieDuration } from "../../utils/cookies/cookieDuration";
 import { CookieOptions } from "express";
 import { UserRoleType } from "../../types/user/role";
-import { checkUserRole } from "../../utils/user/verifyRole";
+import { checkUserRole, validateInstitutionalUser, verifyRole } from "../../utils/user/verifyRole";
+import { ProviderType, Request_Body_SSO } from "../../types/provider/ProviderTypes";
 
 // =============================
 // Serviços de Cadastro de Usuário
@@ -51,7 +52,8 @@ const signUp = {
             name,
             email,
             role,
-            provider: "email&password"
+            provider: "password",
+            isEmailVerified: false
         });
 
         // Gerar token de verificação
@@ -92,8 +94,14 @@ const signUp = {
             throw new ConflictError("Sua conta já foi verificada.");
         }
 
+       // Atualiza a verificação de email no mongo 
         user.isEmailVerified = true;
         await user.save();
+
+        // Atualiza a verificação de email no Firebase
+        await firebaseAuthService.userManagement.updateUserFields(user.uid, { emailVerified: true});
+
+        // Exclui o token de verificação
         await deleteVerificationToken(token);
     },
     /**
@@ -142,7 +150,7 @@ const signUp = {
 
         const secondsLeftToResend = 60;
 
-        return { canResend: true,  secondsLeft: secondsLeftToResend };
+        return { canResend: true, secondsLeft: secondsLeftToResend };
     }
 };
 
@@ -154,14 +162,14 @@ const login = {
      * Checa se o usuário pode fazer login (email existe e está verificado)
      */
     async checkBeforeSignIn(email: string, chosenRole?: UserRoleType): Promise<void> {
-        if(!chosenRole){
+        if (!chosenRole) {
             throw new BadRequestError("O papél do usuário não foi selecionado.");
         }
 
         const user = await userRepository.findUserByEmail(email);
         if (!user) throw new NotFoundError("E-mail não encontrado.");
 
-        if(!checkUserRole(user, chosenRole)) throw new UnauthorizedError(`Esse usuário não peternce ao papél de ${chosenRole}`);
+        if (!checkUserRole(user, chosenRole)) throw new UnauthorizedError(`Esse usuário não peternce ao papél de ${chosenRole}`);
 
         if (!user.isEmailVerified) {
             const token = await createVerificationAccountToken(user._id.toString());
@@ -211,9 +219,26 @@ const singleSignOn = {
     /**
      * Autentica (ou cria) o usuário no banco com base nos dados do Firebase (SSO)
      */
-    async execute({ email, name, uid, provider, role }: SSOUserCredentials): Promise<{ authToken: string }> {
-        if (!email || !name || !uid || !provider || !role) {
+    async execute({ credentials, idToken, userRole }: Request_Body_SSO): Promise<{ sessionCookie: string, options: any }> {
+        const { email, name, uid, avatar } = credentials;
+
+        if (!email || !name || !uid || !userRole) {
             throw new BadRequestError("Dados incompletos para autenticação.");
+        }
+
+        if (!verifyRole(userRole)) {
+            throw new BadRequestError("O tipo de papel do usuário é inválido. Tente novamente.");
+        }
+
+        if (!idToken) {
+            throw new BadRequestError("Token não especificado");
+        }
+
+        const decodedToken = await firebaseAuthService.customToken.verify(idToken);
+    
+        const isInstitutionalUser = validateInstitutionalUser(email, userRole);
+        if (!isInstitutionalUser) {
+            throw new UnauthorizedError("E-mails de administradores e gerentes devem ser institucionais (@unisanta.br).");
         }
 
         let user = await userRepository.findUserByEmail(email);
@@ -223,16 +248,22 @@ const singleSignOn = {
                 email,
                 name,
                 uid,
-                role,
-                provider,
+                role: userRole,
+                provider: decodedToken.firebase.sign_in_provider as ProviderType,
+                avatar: avatar || "",
                 isEmailVerified: true
             });
         }
 
-        // Gera o Custom Token para autenticação via Firebase no frontend
-        const authToken = await firebaseAuthService.customToken.generate(uid);
+        // Cria a sessão do usuário autenticado por SSO:
+        const session = await authService.login.createSession(idToken);
 
-        return { authToken };
+        if (!session) {
+            throw new BadRequestError("Erro ao criar sessão.");
+        }
+
+        const { sessionCookie, options } = session;
+        return { sessionCookie, options };
     }
 };
 

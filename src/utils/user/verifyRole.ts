@@ -10,9 +10,19 @@ export const verifyRole = (role?: string): role is UserRoleType => {
 export const checkUserRole = (user: UserData, role?: UserRoleType): boolean => {
     const isRole = Object.values(UserRole).includes(role as UserRole);
 
-    if(!isRole || user.role != role)
-    {
+    if (!isRole || user.role != role) {
         return false;
+    }
+
+    return true;
+}
+
+export const validateInstitutionalUser = (email: string, role: UserRoleType): boolean => {
+    if (role === "administrador" || role === "gerente") {
+        const domain = email.split('@')[1];
+        if (domain !== "unisanta.br") {
+            return false
+        }
     }
 
     return true;

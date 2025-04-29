@@ -1,4 +1,6 @@
+import { DecodedIdToken } from "firebase-admin/lib/auth/token-verifier";
 import { firebaseAuth } from "../config/firebase_config";
+import { UpdateRequest } from "firebase-admin/lib/auth/auth-config";
 
 /**
  * Serviços relacionados à --gestão de usuários-- no Firebase Auth.
@@ -45,6 +47,16 @@ export const userManagement = {
     },
 
     /**
+    * Atualiza campos específicos de um usuário no Firebase Auth.
+    * @param uid - ID do usuário
+    * @param data - Objeto parcial contendo os campos a serem atualizados
+    * @returns Objeto atualizado do tipo `UserRecord`
+    */
+    async updateUserFields(uid: string, data: UpdateRequest) {
+        return await firebaseAuth.updateUser(uid, data);
+    },
+
+    /**
      * Exclui permanentemente um usuário do Firebase Auth.
      * @param uid - ID do usuário
      */
@@ -65,6 +77,12 @@ export const customToken = {
      */
     async generate(uid: string) {
         return await firebaseAuth.createCustomToken(uid);
+    },
+
+    async verify(idToken: string) {
+
+        const decodedToken: DecodedIdToken = await firebaseAuth.verifyIdToken(idToken);
+        return decodedToken;
     }
 };
 
