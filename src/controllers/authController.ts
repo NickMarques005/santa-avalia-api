@@ -132,16 +132,33 @@ export const signOutUserController = asyncHandler(async (req: Request, res: Resp
     CONTROLLERS QUE ENVOLVEM SSO (SINGLE SIGN ON)
 */
 
-export const singleSignOnController = asyncHandler(async (req: Request, res: Response) => {
+export const singleSignOnSignUpController = asyncHandler(async (req: Request, res: Response) => {
     try {
         const { credentials, idToken, userRole } = req.body;
 
-        const sessionParams = await authService.singleSignOn.execute({ credentials, idToken,userRole });
+        const sessionParams = await authService.singleSignOn.executeSignUp({ credentials, idToken,userRole });
         // Envio do cookie de sessão na resposta
         res.cookie("__session", sessionParams?.sessionCookie, sessionParams?.options);
 
         return handleSuccess(res, 200, "Usuário autenticado com sucesso!");
     } catch (error: any) {
+        const status = error.statusCode || 500;
+        console.error(error);
+        return handleError(res, status, error.message);
+    }
+});
+
+export const singleSignOnSignInController = asyncHandler(async (req: Request, res: Response) => {
+    try{
+        const { credentials, idToken, userRole } = req.body;
+
+        const sessionParams = await authService.singleSignOn.executeSignIn({ credentials, idToken,userRole });
+        // Envio do cookie de sessão na resposta
+        res.cookie("__session", sessionParams?.sessionCookie, sessionParams?.options);
+
+        return handleSuccess(res, 200, "Usuário autenticado com sucesso!");
+    }
+    catch(error: any) {
         const status = error.statusCode || 500;
         console.error(error);
         return handleError(res, status, error.message);

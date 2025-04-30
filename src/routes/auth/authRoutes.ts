@@ -2,7 +2,7 @@ import { Router } from "express";
 import { 
     checkUserAccountBeforeSignInController, createUserSessionController, 
     resendUserAccountVerificationController, 
-    signOutUserController, signUpUserController, singleSignOnController, verifyUserAccountController } from "../../controllers/authController";
+    signOutUserController, signUpUserController, singleSignOnSignInController, singleSignOnSignUpController, verifyUserAccountController } from "../../controllers/authController";
 import { validateCreateUserMiddleware, validateLoginUserMiddleware } from "../../middlewares/authValidation";
 import { isAuthenticatedMiddleware } from "../../middlewares/authenticateUser";
 
@@ -25,7 +25,9 @@ authRouter.post("/check-user-account",  checkUserAccountBeforeSignInController);
 authRouter.post("/create-user-session", createUserSessionController);
 // Rota para Deslogar Conta do Usuário
 authRouter.post("/sign-out-user", isAuthenticatedMiddleware, signOutUserController);
-//Rota para Single-Sign-On
-authRouter.post("/single-sign-on", singleSignOnController);
+//Rota para Single-Sign-On de registro
+authRouter.post("/single-sign-on/sign-up", singleSignOnSignUpController);
+// Rota para Single-Sign-On de login
+authRouter.post("/single-sign-on/login", singleSignOnSignInController);
 
 export default authRouter;

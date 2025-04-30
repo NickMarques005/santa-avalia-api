@@ -219,7 +219,7 @@ const singleSignOn = {
     /**
      * Autentica (ou cria) o usuário no banco com base nos dados do Firebase (SSO)
      */
-    async execute({ credentials, idToken, userRole }: Request_Body_SSO): Promise<{ sessionCookie: string, options: any }> {
+    async executeSignUp ({ credentials, idToken, userRole }: Request_Body_SSO): Promise<{ sessionCookie: string, options: any }> {
         const { email, name, uid, avatar } = credentials;
 
         if (!email || !name || !uid || !userRole) {
@@ -234,6 +234,7 @@ const singleSignOn = {
             throw new BadRequestError("Token não especificado");
         }
 
+        // Verificação do token de verificação
         const decodedToken = await firebaseAuthService.customToken.verify(idToken);
     
         const isInstitutionalUser = validateInstitutionalUser(email, userRole);
@@ -259,6 +260,51 @@ const singleSignOn = {
                 avatar: avatar || "",
                 isEmailVerified: true
             });
+        }
+
+        // Cria a sessão do usuário autenticado por SSO:
+        const session = await authService.login.createSession(idToken);
+
+        if (!session) {
+            throw new BadRequestError("Erro ao criar sessão.");
+        }
+
+        const { sessionCookie, options } = session;
+        return { sessionCookie, options };
+    },
+    async executeSignIn ({ credentials, idToken, userRole }: Request_Body_SSO): Promise<{ sessionCookie: string, options: any }> { 
+        const { email } = credentials;
+
+        if (!email || !userRole) {
+            throw new BadRequestError("Dados incompletos para autenticação.");
+        }
+
+        if (!verifyRole(userRole)) {
+            throw new BadRequestError("O tipo de papel do usuário é inválido. Tente novamente.");
+        }
+
+        if (!idToken) {
+            throw new BadRequestError("Token não especificado");
+        }
+
+        // Verificação do Token de autenticação
+        const decodedToken = await firebaseAuthService.customToken.verify(idToken);
+    
+        const isInstitutionalUser = validateInstitutionalUser(email, userRole);
+        if (!isInstitutionalUser) {
+            if(process.env.NODE_ENV == "production")
+            {
+                throw new UnauthorizedError("E-mails de administradores e gerentes devem ser institucionais (@unisanta.br).");
+            }
+            else{
+                console.log("(TESTE) Este e-mail não é institucional! Para ser logado como gerente e administrador é necessário que seja um e-mail institucional autorizado @unisanta.br");
+            }
+        }
+
+        let user = await userRepository.findUserByEmail(email);
+
+        if (!user) {
+            throw new NotFoundError("Usuário não encontrado");
         }
 
         // Cria a sessão do usuário autenticado por SSO:
