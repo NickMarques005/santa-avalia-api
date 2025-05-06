@@ -1,4 +1,5 @@
 import { UserRole } from "../../enums/userRole";
+import { findUserByEmailAndRole } from "../../repositories/user/userRepository";
 import { UserRoleType } from "../../types/user/role";
 import { UserData } from "../../types/user/user";
 
@@ -7,10 +8,16 @@ export const verifyRole = (role?: string): role is UserRoleType => {
     return Object.values(UserRole).includes(role as UserRole);
 };
 
-export const checkUserRole = (user: UserData, role?: UserRoleType): boolean => {
+export const checkUserRole = async (user: UserData, role?: UserRoleType): Promise<boolean> => {
     const isRole = Object.values(UserRole).includes(role as UserRole);
 
     if (!isRole || user.role != role) {
+        return false;
+    }
+
+    const userFound = await findUserByEmailAndRole(user.email, role);
+
+    if (!userFound) {
         return false;
     }
 

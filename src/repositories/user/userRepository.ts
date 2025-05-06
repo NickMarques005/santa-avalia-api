@@ -1,5 +1,5 @@
 import { UserModel } from "../../models/userModel";
-import { IUser } from "../../types/models/user";
+import { UserRoleType } from "../../types/user/role";
 import { UserData } from "../../types/user/user";
 
 /** 
@@ -29,4 +29,11 @@ export const findUserByUid = async (uid: string) => {
 export const createUser = async (userData: UserData) => {
     const user = new UserModel(userData);
     return await user.save();
+};
+
+/**
+ * Função para achar o usuário através do email e cargo
+ *  */ 
+export const findUserByEmailAndRole = async (email: string, role: UserRoleType) => {
+    return await UserModel.findOne({ email, role });
 };

@@ -6,7 +6,7 @@ import {
 import * as userRepository from "../../repositories/user/userRepository";
 import { firebaseAuthService } from "../../resources/firebase";
 import { verifyAccountMailService } from "../../resources/mail";
-import { SSOUserCredentials, UserCredentials } from "../../types/user/credentials";
+import { UserCredentials } from "../../types/user/credentials";
 import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError, UnprocessableEntityError } from "../../utils/errors";
 import { handleFirebaseError } from "../../utils/handlers/response/errors/firebaseErrorHandler";
 import { sessionCookieDuration } from "../../utils/cookies/cookieDuration";
@@ -166,10 +166,16 @@ const login = {
             throw new BadRequestError("O papél do usuário não foi selecionado.");
         }
 
+        console.log("Dados do email e chosenRole: ", email, " ", chosenRole);
+
         const user = await userRepository.findUserByEmail(email);
         if (!user) throw new NotFoundError("E-mail não encontrado.");
 
-        if (!checkUserRole(user, chosenRole)) throw new UnauthorizedError(`Esse usuário não peternce ao papél de ${chosenRole}`);
+        console.log("user achado: ", user);
+
+        if (!checkUserRole(user, chosenRole)) throw new UnauthorizedError(`Esse usuário não pertence ao papél de ${chosenRole}`);
+
+        console.log("Usuario encontrado");
 
         if (!user.isEmailVerified) {
             const token = await createVerificationAccountToken(user._id.toString());
@@ -187,6 +193,8 @@ const login = {
 
             throw new BadRequestError("Sua conta ainda não foi verificada.");
         }
+
+        console.log("Tudo certo com o usuário!");
     },
 
     /**
