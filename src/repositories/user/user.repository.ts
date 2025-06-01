@@ -1,5 +1,5 @@
 import { UserModel } from "../../models/user.model";
-import { IUser } from "../../types/models/user";
+import { UserRoleType } from "../../types/user/role";
 import { UserData } from "../../types/user/user";
 
 /** 
