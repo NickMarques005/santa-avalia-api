@@ -1,4 +1,4 @@
-import { findUserByUid } from "../../repositories/user/userRepository";
+import { findUserByUid } from "../../repositories/user/user.repository";
 import { firebaseAuthService } from "../../resources/firebase";
 import { UserData } from "../../types/user/user";
 import { InternalServerError, NotFoundError } from "../../utils/errors";

@@ -14,7 +14,7 @@ export const userManagement = {
      * @returns Objeto do tipo `UserRecord`
      */
     async createUser(email: string, password: string) {
-        return await firebaseAuth.createUser({ email, password });
+        return await firebaseAuth().createUser({ email, password });
     },
 
     /**
@@ -23,7 +23,7 @@ export const userManagement = {
      * @returns Objeto do tipo `UserRecord`
      */
     async getUserByUid(uid: string) {
-        return await firebaseAuth.getUser(uid);
+        return await firebaseAuth().getUser(uid);
     },
 
     /**
@@ -32,7 +32,7 @@ export const userManagement = {
      * @returns Objeto do tipo `UserRecord`
      */
     async getUserByEmail(email: string) {
-        return await firebaseAuth.getUserByEmail(email);
+        return await firebaseAuth().getUserByEmail(email);
     },
 
     /**
@@ -43,7 +43,7 @@ export const userManagement = {
      * @returns Objeto atualizado do tipo `UserRecord`
      */
     async updateUser(uid: string, email?: string, password?: string) {
-        return await firebaseAuth.updateUser(uid, { email, password });
+        return await firebaseAuth().updateUser(uid, { email, password });
     },
 
     /**
@@ -53,7 +53,7 @@ export const userManagement = {
     * @returns Objeto atualizado do tipo `UserRecord`
     */
     async updateUserFields(uid: string, data: UpdateRequest) {
-        return await firebaseAuth.updateUser(uid, data);
+        return await firebaseAuth().updateUser(uid, data);
     },
 
     /**
@@ -61,7 +61,7 @@ export const userManagement = {
      * @param uid - ID do usuário
      */
     async deleteUser(uid: string) {
-        await firebaseAuth.deleteUser(uid);
+        await firebaseAuth().deleteUser(uid);
         console.log("Usuário deletado com sucesso do Firebase");
     }
 };
@@ -76,12 +76,12 @@ export const customToken = {
      * @returns Token JWT customizado
      */
     async generate(uid: string) {
-        return await firebaseAuth.createCustomToken(uid);
+        return await firebaseAuth().createCustomToken(uid);
     },
 
     async verify(idToken: string) {
 
-        const decodedToken: DecodedIdToken = await firebaseAuth.verifyIdToken(idToken);
+        const decodedToken: DecodedIdToken = await firebaseAuth().verifyIdToken(idToken);
         return decodedToken;
     }
 };
@@ -97,7 +97,7 @@ export const sessionCookies = {
      * @returns Cookie de sessão válido para autenticação
      */
     createSessionCookie(idToken: string, expiresIn: number) {
-        return firebaseAuth.createSessionCookie(idToken, { expiresIn });
+        return firebaseAuth().createSessionCookie(idToken, { expiresIn });
     },
 
     /**
@@ -106,7 +106,7 @@ export const sessionCookies = {
      * @returns Decodificação do token com claims do usuário
      */
     verifySessionCookie(sessionCookie: string) {
-        return firebaseAuth.verifySessionCookie(sessionCookie, true); // `true` para checar revogação
+        return firebaseAuth().verifySessionCookie(sessionCookie, true); // `true` para checar revogação
     },
 
     /**
@@ -114,6 +114,6 @@ export const sessionCookies = {
      * @param uid - ID do usuário
      */
     revokeRefreshTokens(uid: string) {
-        return firebaseAuth.revokeRefreshTokens(uid);
+        return firebaseAuth().revokeRefreshTokens(uid);
     }
 };

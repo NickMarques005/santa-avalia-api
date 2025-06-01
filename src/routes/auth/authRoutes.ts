@@ -1,33 +1,24 @@
 import { Router } from "express";
+import { authController } from "../../controllers/auth";
 import { 
-    checkUserAccountBeforeSignInController, createUserSessionController, 
-    resendUserAccountVerificationController, 
-    signOutUserController, signUpUserController, singleSignOnSignInController, singleSignOnSignUpController, verifyUserAccountController } from "../../controllers/authController";
-import { validateCreateUserMiddleware, validateLoginUserMiddleware } from "../../middlewares/authValidation";
-import { isAuthenticatedMiddleware } from "../../middlewares/authenticateUser";
+    validateCreateUserMiddleware
+} from "../../middlewares/authValidation.middleware";
+import { isAuthenticatedMiddleware } from "../../middlewares/authenticateUser.middleware";
 
 const authRouter = Router();
 
-/** CADASTRO E VERIFICAÇÃO */
+/** Cadastro e Verificação */
+authRouter.post("/sign-up", validateCreateUserMiddleware, authController.signUp);
+authRouter.get("/verify-account", authController.verifyAccount);
+authRouter.post("/resend-verification", authController.resendVerification);
 
-// Rota para Cadastro
-authRouter.post("/sign-up-user", validateCreateUserMiddleware, signUpUserController);
-// Rota para Verificação de Conta
-authRouter.get("/verify-user-account", verifyUserAccountController);
-// Rota para Reenviar a Verificação de Conta
-authRouter.post("/resend-user-account-verification", resendUserAccountVerificationController);
+/** Login e Sessão */
+authRouter.post("/check-account", authController.checkAccountBeforeSignIn);
+authRouter.post("/session", authController.createSession);
+authRouter.post("/sign-out", isAuthenticatedMiddleware, authController.signOut);
 
-/** LOGIN E SESSÕES */
-
-// Rota para Checagem de Conta para Login                         
-authRouter.post("/check-user-account",  checkUserAccountBeforeSignInController);
-// Rota para Criação de Sessão do Usuário
-authRouter.post("/create-user-session", createUserSessionController);
-// Rota para Deslogar Conta do Usuário
-authRouter.post("/sign-out-user", isAuthenticatedMiddleware, signOutUserController);
-//Rota para Single-Sign-On de registro
-authRouter.post("/single-sign-on/sign-up", singleSignOnSignUpController);
-// Rota para Single-Sign-On de login
-authRouter.post("/single-sign-on/login", singleSignOnSignInController);
+/** Single Sign-On (SSO) */
+authRouter.post("/sso/sign-up", authController.ssoSignUp);
+authRouter.post("/sso/sign-in", authController.ssoSignIn);
 
 export default authRouter;

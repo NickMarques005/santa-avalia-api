@@ -1,16 +1,12 @@
 import { Router } from "express";
-import { 
-    createFormController, 
-    deleteSpecificFormController, 
-    retrieveFormsController, 
-    updateSpecificFormController 
-} from "../../../controllers/formController";
+import { formController } from "../../../controllers/form";
 
 const router = Router();
 
-router.post("/create", createFormController);
-router.put("/update", updateSpecificFormController);
-router.delete("/remove", deleteSpecificFormController);
-router.get("/all", retrieveFormsController);
+router.post("/", formController.createForm);
+router.put("/:id", formController.updateForm);
+router.delete("/:id", formController.deleteForm);
+router.get("/", formController.retrieveAllForms);
+router.get("/:id", formController.retrieveFormById);
 
 export default router;

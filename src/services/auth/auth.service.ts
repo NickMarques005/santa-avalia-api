@@ -2,8 +2,8 @@ import { UserRecord } from "firebase-admin/lib/auth/user-record";
 import {
     createVerificationAccountToken, deleteVerificationToken,
     findVerificationAccountToken, findVerificationAccountTokenByUserId
-} from "../../repositories/auth/verificationTokenRepository";
-import * as userRepository from "../../repositories/user/userRepository";
+} from "../../repositories/auth/verificationToken.repository";
+import * as userRepository from "../../repositories/user/user.repository";
 import { firebaseAuthService } from "../../resources/firebase";
 import { verifyAccountMailService } from "../../resources/mail";
 import { SSOUserCredentials, UserCredentials } from "../../types/user/credentials";

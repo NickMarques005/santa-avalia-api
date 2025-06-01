@@ -1,4 +1,4 @@
-import { UserModel } from "../../models/userModel";
+import { UserModel } from "../../models/user.model";
 import { IUser } from "../../types/models/user";
 import { UserData } from "../../types/user/user";
 

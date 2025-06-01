@@ -1,12 +1,17 @@
 import { Types, Document } from "mongoose";
 
 export interface IEvent extends Document {
-    title: string;
-    description: string;
-    date: Date;
-    time: string;
-    createdBy: Types.ObjectId;
-    projects: Types.ObjectId[];
+    name: string;
+    description?: string;
+    startDate: Date;
+    endDate: Date;
+    location?: string;
+    image?: string;
+    members: Types.ObjectId[]; // Referência para Users
+    disciplines: Types.ObjectId[]; // Referência para Discipline
+    projectIds: Types.ObjectId[]; // Referência para Projects
+    isPublished: boolean;
+    status: "upcoming" | "in_progress" | "completed";
     createdAt: Date;
     updatedAt: Date;
 }

@@ -1,10 +1,16 @@
 import express from "express";
-import { isAuthenticatedMiddleware } from "../../middlewares/authenticateUser";
-import { getAuthenticatedUserController } from "../../controllers/userController";
+import { isAuthenticatedMiddleware } from "../../middlewares/authenticateUser.middleware";
+import { userController } from "../../controllers/user";
 
 const userRouter = express.Router();
 
-// Rota para Buscar Dados do Usuário
-userRouter.get("/profile", isAuthenticatedMiddleware, getAuthenticatedUserController);
+/**
+ * Rota para buscar os dados do usuário autenticado
+ */
+userRouter.get(
+    "/me",
+    isAuthenticatedMiddleware,
+    userController.getAuthenticatedUser
+);
 
 export default userRouter;

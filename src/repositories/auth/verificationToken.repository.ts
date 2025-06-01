@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { VerificationAccountTokenModel } from '../../models/verificationAccountTokenModel';
+import { VerificationAccountTokenModel } from '../../models/verificationAccountToken.model';
 
 
 export const createVerificationAccountToken = async (userId: string) => {

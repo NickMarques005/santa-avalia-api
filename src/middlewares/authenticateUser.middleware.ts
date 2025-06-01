@@ -13,7 +13,6 @@ export const isAuthenticatedMiddleware = asyncHandler(async (req: Request, res: 
 
         const decodedClaims = await firebaseAuthService.sessionCookies.verifySessionCookie(sessionCookie);
         req.user = decodedClaims;
-        console.log("**Verificação de autenticação**");
         next();
     } catch (err) {
 

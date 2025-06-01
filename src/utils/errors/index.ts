@@ -5,4 +5,5 @@ export * from "./types/forbiddenError";             // HTTP Status 403
 export * from "./types/notFoundError";              // HTTP Status 404
 export * from "./types/conflictError";              // HTTP Status 409
 export * from "./types/unprocessableEntityError"    // HTTP Status 422
+export * from "./types/tooManyRequestsError"        // HTTP Status 429
 export * from "./types/internalServerError";        // HTTP Status 500

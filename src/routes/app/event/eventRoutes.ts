@@ -1,16 +1,27 @@
 import { Router } from "express";
-import { 
-    createEventController, 
-    deleteEventController, 
-    retrieveEventsController, 
-    updateEventController 
-} from "../../../controllers/eventController";
+import { eventController } from "../../../controllers/event";
+import projectRoutes from "./projectRoutes";
+import disciplineRoutes from "./disciplineRoutes";
 
 const router = Router();
 
-router.post("/create", createEventController);
-router.put("/update", updateEventController);
-router.delete("/remove", deleteEventController);
-router.get("/all", retrieveEventsController);
+// Criar evento
+router.post("/", eventController.createEvent);
+
+// Listar todos os eventos
+router.get("/", eventController.retrieveAllEvents);
+
+// Obter um evento específico
+router.get("/:id", eventController.retrieveEventById);
+
+// Atualizar um evento específico
+router.put("/:id", eventController.updateEvent);
+
+// Deletar um evento específico
+router.delete("/:id", eventController.deleteEvent);
+
+// Sub-rotas para projetos e disciplinas
+router.use("/:eventId/projects", projectRoutes);
+router.use("/:eventId/disciplines", disciplineRoutes);
 
 export default router;

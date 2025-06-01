@@ -1,20 +1,34 @@
 import admin from "firebase-admin";
 
-const firebaseBase64 = process.env.FIREBASE_CREDENTIALS_BASE64;
+let isFirebaseInitialized = false;
 
-if (!firebaseBase64) {
-    throw new Error("FIREBASE_CREDENTIALS_BASE64 não foi definido no .env");
-}
+export const initializeFirebase = () => {
+    if (isFirebaseInitialized) {
+        console.log("Firebase Admin já foi inicializado.");
+        return;
+    }
 
-const serviceAccount = JSON.parse(
-    Buffer.from(firebaseBase64, "base64").toString("utf8")
-);
+    const firebaseBase64 = process.env.FIREBASE_CREDENTIALS_BASE64;
 
-admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-});
+    if (!firebaseBase64) {
+        throw new Error("FIREBASE_CREDENTIALS_BASE64 não foi definido no .env");
+    }
 
-console.log("✅ Firebase Admin inicializado com sucesso.");
+    const serviceAccount = JSON.parse(
+        Buffer.from(firebaseBase64, "base64").toString("utf8")
+    );
 
-export const firebaseAuth = admin.auth();       // Configuração de Autenticação
-//export const firebaseDB = admin.database();   // Configuração do Database Storage
+    admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount),
+    });
+
+    console.log("Firebase Admin inicializado com sucesso.");
+    isFirebaseInitialized = true;
+};
+
+export const firebaseAuth = () => {
+    if (!isFirebaseInitialized) {
+        throw new Error("Firebase não foi inicializado. Execute initializeFirebase() primeiro.");
+    }
+    return admin.auth();
+};
