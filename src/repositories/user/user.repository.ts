@@ -30,3 +30,10 @@ export const createUser = async (userData: UserData) => {
     const user = new UserModel(userData);
     return await user.save();
 };
+
+/**
+ * Função para achar o usuário através do email e cargo
+ *  */ 
+export const findUserByEmailAndRole = async (email: string, role: UserRoleType) => {
+    return await UserModel.findOne({ email, role });
+};
