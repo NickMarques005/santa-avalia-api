@@ -15,3 +15,12 @@ export interface IEvent extends Document {
     createdAt: Date;
     updatedAt: Date;
 }
+
+export interface IEventSchedule extends Document {
+    eventId: Types.ObjectId;
+    scheduledFor: Date;
+    status: 'scheduled' | 'started' | 'completed' | 'failed';
+    triggerExecuted: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+}

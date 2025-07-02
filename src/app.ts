@@ -3,7 +3,7 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 
 import { errorManagementMiddleware } from './middlewares/errorManagement.middleware';
-import rootRoutes from './routes/rootRoutes';
+import rootRoutes from './routes/root.routes';
 
 const app = express();
 

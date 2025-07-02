@@ -2,9 +2,9 @@ import admin from "firebase-admin";
 
 let isFirebaseInitialized = false;
 
-export const initializeFirebase = () => {
+export const initializeFirebase = async () => {
     if (isFirebaseInitialized) {
-        console.log("Firebase Admin já foi inicializado.");
+       console.log("⚠️ (firebase) Firebase Admin já foi inicializado.");
         return;
     }
 
@@ -22,7 +22,7 @@ export const initializeFirebase = () => {
         credential: admin.credential.cert(serviceAccount),
     });
 
-    console.log("Firebase Admin inicializado com sucesso.");
+    console.log("🔥 (firebase) Firebase Admin inicializado com sucesso.");
     isFirebaseInitialized = true;
 };
 
