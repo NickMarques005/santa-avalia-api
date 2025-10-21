@@ -13,21 +13,25 @@ import { handleError } from "../handlers/response/responseHandler";
  */
 
 export const createValidator = (validations: ValidationChain[]) => {
-    return async (req: Request, res: Response, next: NextFunction) => {
-        // Executa todas as validações sequencialmente
-        for (let validation of validations) {
-            await validation.run(req);
-        }
+  return async (req: Request, res: Response, next: NextFunction) => {
+    // Executa todas as validações sequencialmente
+    for (let validation of validations) {
+      await validation.run(req);
+    }
 
-        const errors = validationResult(req);
-        if (!errors.isEmpty()) {
-            const extractedErrors = errors.array().map(err => err.msg);
-            const errorMessage = extractedErrors.join(" | ");
-            handleError(res, 400, errorMessage);
-            return;
-        }
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      const extractedErrors = errors.array().map((err) => err.msg);
+      const errorMessage = extractedErrors.join(" | ");
+      handleError({
+        res,
+        status: 400,
+        error: errorMessage,
+      });
+      return;
+    }
 
-       // Nenhum erro encontrado, continua para o próximo middleware ou controller
-        next();
-    };
+    // Nenhum erro encontrado, continua para o próximo middleware ou controller
+    next();
+  };
 };

@@ -1,6 +1,6 @@
-import { UserRoleType } from '../../../types/user/role';
-import { mailTemplates } from '../../../utils/mail/mail_templates/mailTemplates';
-import { sendEmail } from '../../../utils/mail/sendMail';
+import { UserRoleType } from '../../../types/user/role.types';
+import { sendEmail } from '../base/sendMail';
+import { mailTemplates } from '../mailTemplates/mailTemplates';
 
 interface VerifyAccountMailServiceParams {
     name: string;

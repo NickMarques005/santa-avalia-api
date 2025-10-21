@@ -1,7 +1,7 @@
 import { UserRole } from "../../enums/userRole";
-import { findUserByEmailAndRole } from "../../repositories/user/user.repository";
-import { UserRoleType } from "../../types/user/role";
-import { UserData } from "../../types/user/user";
+import { findUserByEmailAndRole } from "../../domains/users/repositories/user.repository";
+import { UserRoleType } from "../../types/user/role.types";
+import { UserData } from "../../types/user/user.types";
 
 // Verificação de papél do usuário
 export const verifyRole = (role?: string): role is UserRoleType => {

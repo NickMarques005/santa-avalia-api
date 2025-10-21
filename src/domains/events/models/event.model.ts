@@ -1,0 +1,178 @@
+import mongoose, { Schema, Model } from "mongoose";
+import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
+import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
+import { AcademicEventDocument } from "@app-types/models/event.model.types";
+
+/* Slot meta */
+const SlotMetaSchema = new Schema(
+  {
+    id: { type: String, default: null },
+    title: { type: String, default: null },
+    description: { type: String, default: null },
+    locationId: { type: String, default: null },
+    locationName: { type: String, default: null },
+    isVirtual: { type: Boolean, default: false },
+    extra: { type: Schema.Types.Mixed, default: {} },
+  },
+  { _id: false }
+);
+
+/* BaseSlot */
+const BaseSlotSchema = new Schema(
+  {
+    id: { type: String, required: true },
+    recurrence: {
+      type: String,
+      enum: ["single", "daily", "weekly"],
+      required: true,
+    },
+    startTime: { type: String, required: true }, // "HH:mm"
+    endTime: { type: String, required: true }, // "HH:mm"
+    timezone: { type: String, default: null },
+    effectiveStartDate: { type: String, default: null }, // "YYYY-MM-DD"
+    effectiveEndDate: { type: String, default: null },
+    interval: { type: Number, default: 1 },
+    weekdays: { type: [Number], default: [] }, // 0..6
+    excludedDates: { type: [String], default: [] },
+    includedDates: { type: [String], default: [] },
+    meta: { type: SlotMetaSchema, default: null },
+  },
+  { _id: false }
+);
+
+/**
+ * SlotSchema
+ * - Reusa BaseSlotSchema.obj (o objeto de definição do schema) e adiciona `date`.
+ * - Faz validação: se recurrence === "single" então date é obrigatório.
+ */
+const SlotSchema = new Schema(
+  {
+    // spread dos paths do BaseSlot
+    ...((BaseSlotSchema as any).obj || {}),
+    // campo específico do single slot
+    date: { type: String, default: null }, // "YYYY-MM-DD" — exigido se recurrence === 'single'
+  },
+  { _id: false }
+);
+
+// validação por documento de slot (executa antes do save)
+SlotSchema.pre("validate", function (next) {
+  const doc: any = this;
+  if (doc.recurrence === "single" && !doc.date) {
+    return next(
+      new Error(
+        "Slot validation: 'date' is required when recurrence === 'single'"
+      )
+    );
+  }
+  // se weekly obrigar weekdays? (opcional)
+  if (
+    doc.recurrence === "weekly" &&
+    (!Array.isArray(doc.weekdays) || doc.weekdays.length === 0)
+  ) {
+    return next(
+      new Error(
+        "Slot validation: 'weekdays' must be provided for recurrence === 'weekly'"
+      )
+    );
+  }
+  return next();
+});
+
+/* EventPeriod (contains slots using the unified SlotSchema) */
+const EventPeriodSchema = new Schema(
+  {
+    id: { type: String, default: null },
+    startDate: { type: String, default: null },
+    endDate: { type: String, default: null },
+    timezone: { type: String, default: null },
+    slots: { type: [SlotSchema], default: [] }, // usa SlotSchema que já valida single/weekly
+    excludedDates: { type: [String], default: [] },
+    meta: {
+      name: { type: String, default: null },
+      description: { type: String, default: null },
+      defaultLocationId: { type: String, default: null },
+      extra: { type: Schema.Types.Mixed, default: {} },
+    },
+  },
+  { _id: false }
+);
+
+/* Localização & Imagem sub-schemas */
+const EventLocationSchema = new Schema(
+  {
+    name: { type: String, default: null },
+    address: { type: String, default: null },
+    lat: { type: Number, default: null },
+    lng: { type: Number, default: null },
+  },
+  { _id: false }
+);
+
+const EventImageSchema = new Schema(
+  {
+    url: { type: String, required: true },
+    imageId: { type: String, default: null },
+  },
+  { _id: false }
+);
+
+/* ------------------------
+   AcademicEvent schema
+   ------------------------ */
+const AcademicEventSchema = new Schema<AcademicEventDocument>(
+  {
+    name: { type: String, required: true, index: true },
+    slug: { type: String, required: true, index: true, unique: true },
+    shortDescription: { type: String, default: "" },
+    description: { type: String, default: "" },
+    period: { type: EventPeriodSchema, default: null },
+    location: { type: EventLocationSchema, default: null },
+    image: { type: EventImageSchema, default: null },
+    organizerIds: [
+      { type: Schema.Types.ObjectId, ref: "User", index: true, default: [] },
+    ],
+    memberIds: [
+      { type: Schema.Types.ObjectId, ref: "User", index: true, default: [] },
+    ],
+    disciplineIds: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: "Discipline",
+        index: true,
+        default: [],
+      },
+    ],
+    projectIds: [
+      { type: Schema.Types.ObjectId, ref: "Project", index: true, default: [] },
+    ],
+    settings: { type: Schema.Types.Mixed, default: {} },
+    isPublished: { type: Boolean, default: false, index: true },
+    status: {
+      type: String,
+      enum: ["draft", "upcoming", "in_progress", "completed", "cancelled"],
+      default: "draft",
+      index: true,
+    },
+  },
+  { timestamps: true }
+);
+
+/* plugins */
+AcademicEventSchema.plugin(lifecyclePlugin);
+AcademicEventSchema.plugin(auditPlugin);
+
+/* índices adicionais */
+AcademicEventSchema.index({
+  name: "text",
+  shortDescription: "text",
+  description: "text",
+});
+AcademicEventSchema.index({ organizerId: 1, isPublished: 1 });
+AcademicEventSchema.index({ memberIds: 1 });
+AcademicEventSchema.index({ disciplineIds: 1 });
+
+AcademicEventSchema.index({ slug: 1 }, { unique: true, background: true });
+
+export const AcademicEventModel: Model<AcademicEventDocument> =
+  mongoose.model<AcademicEventDocument>("Academic_Event", AcademicEventSchema);

@@ -1,0 +1,106 @@
+import {
+  BadRequestError,
+  InternalServerError,
+  NotFoundError,
+} from "@utils/errors";
+import {
+  findUserByUid,
+  findUserByUsernameLean,
+  updateUserByUidLean,
+} from "@domains/users/repositories/user.repository";
+import { EditProfileValues } from "@app-types/profile/profile.types";
+import { extractUpdatedFields } from "@utils/helpers/extract/extractUpdatedFields";
+import { processImageService } from "@resources/cloudinary/services/processImageService";
+import {
+  ResponseDeleteProfilePictureDto,
+  ResponsePublicProfileDto,
+  ResponseUpdateProfileDto,
+} from "../types/dtos/response/profile.dto";
+
+export const profileService = {
+  updateProfile: async (
+    uid: string,
+    values: EditProfileValues
+  ): Promise<ResponseUpdateProfileDto> => {
+    try {
+      const updatedUser = await updateUserByUidLean(uid, values);
+
+      if (!updatedUser) {
+        throw new BadRequestError("Houve um erro ao atualizar perfil");
+      }
+
+      const updatedFields: ResponseUpdateProfileDto = extractUpdatedFields(
+        updatedUser,
+        values
+      ); // Extrai os valores que foram atualizados no usuário
+      return updatedFields;
+    } catch (err) {
+      console.error("Houve um erro ao atualizar perfil: ", err);
+      throw new InternalServerError("Erro ao atualizar perfil");
+    }
+  },
+
+  deleteProfilePicture: async (
+    uid: string
+  ): Promise<ResponseDeleteProfilePictureDto> => {
+    try {
+      const user = await findUserByUid(uid);
+
+      if (!user) {
+        throw new NotFoundError("Usuário não encontrado");
+      }
+
+      const hasAvatar = Boolean(user.avatar);
+      const hasAvatarId = Boolean(user.avatarId);
+
+      // Se não houver imagem, retorna erro
+      if (!hasAvatar) {
+        throw new BadRequestError("Imagem de perfil não encontrada.");
+      }
+
+      // Se for uma imagem hospedada no Cloudinary, tenta deletar
+      if (hasAvatarId) {
+        try {
+          await processImageService.deleteImageByPublicId(user.avatarId!);
+        } catch (err) {
+          console.warn(
+            "(deleteProfilePicture) Falha ao deletar imagem no Cloudinary:",
+            err
+          );
+        }
+      }
+
+      // Atualiza avatar e avatarId no banco
+      await updateUserByUidLean(uid, {
+        avatar: "",
+        avatarId: null,
+      });
+
+      return { avatar: "", avatarId: null };
+    } catch (err) {
+      const error = err as Error;
+      console.error(error);
+      throw new InternalServerError(error.message);
+    }
+  },
+
+  getPublicProfile: async (username?: string): Promise<ResponsePublicProfileDto> => {
+    if (!username) {
+      throw new BadRequestError("Username não informado.");
+    }
+
+    const user = await findUserByUsernameLean(username);
+
+    if (!user || user.isDeleted) {
+      throw new NotFoundError("Perfil não encontrado.");
+    }
+
+    return {
+      name: user.name,
+      username: user.username,
+      avatar: user.avatar || null,
+      createdAt: user.createdAt,
+      role: user.role,
+    };
+  },
+};

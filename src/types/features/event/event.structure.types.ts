@@ -1,0 +1,55 @@
+import { AppRoles, UserRoleType } from "@app-types/user/role.types";
+
+export const EVENT_STATUSES = [
+  "draft",
+  "upcoming",
+  "in_progress",
+  "completed",
+  "cancelled",
+] as const;
+export type EventStatus = (typeof EVENT_STATUSES)[number];
+
+export const EVENT_VISIBILITIES = ["public", "private", "unlisted"] as const;
+export type EventVisibility = (typeof EVENT_VISIBILITIES)[number];
+
+/** papéis usados nas permissões do evento */
+export type EventRole = "organizador" | AppRoles;
+
+/** imagem de ilustração do evento (url explicita + metadados leves) */
+export interface EventImage {
+  url: string;
+  imageId: string;
+}
+
+export interface EventLocation {
+  name?: string;
+  address?: string;
+}
+
+// validators
+export const isValidEventStatus = (v?: string | null): v is EventStatus =>
+  !!v && (EVENT_STATUSES as readonly string[]).includes(v);
+
+export const isValidEventVisibility = (v?: string | null): v is EventVisibility =>
+  !!v && (EVENT_VISIBILITIES as readonly string[]).includes(v);
+
+// Normalizer: aceita formats comuns de query (single, csv, array)
+export function normalizeStatuses(raw?: string | string[] | null): EventStatus[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+
+  const arr = Array.isArray(raw) ? raw.flatMap(String) : [String(raw)];
+  const flattened = arr
+    .map((s) => (s || "").split(",").map((t) => t.trim()))
+    .flat()
+    .filter(Boolean);
+
+  const valid = (flattened as string[]).filter((s) => isValidEventStatus(s)) as EventStatus[];
+  return valid.length > 0 ? valid : undefined;
+}
+
+// Normalizer for visibility (single only)
+export function normalizeVisibility(raw?: string | null): EventVisibility | undefined {
+  if (!raw) return undefined;
+  const v = String(raw).trim();
+  return isValidEventVisibility(v) ? v : undefined;
+}

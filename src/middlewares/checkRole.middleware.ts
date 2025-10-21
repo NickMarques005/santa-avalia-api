@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { handleError } from "../utils/handlers/response/responseHandler";
-import { UserRoleType } from "../types/user/role";
+import { UserRoleType } from "../types/user/role.types";
 
 /**
  * Middleware para checar se o usuário tem um papel permitido
@@ -14,7 +14,12 @@ export const checkRoleMiddleware = (allowedRoles: UserRoleType[]) => {
         console.log("Check User Role", user);
 
         if (!role || !allowedRoles.includes(role)) {
-            return handleError(res, 403, "Acesso negado. Permissão insuficiente.");
+            return handleError({
+                res, 
+                status: 403, 
+                error: "Acesso negado. Permissão insuficiente.",
+                code: "UNAUTHORIZED_ROLE"
+            });
         }
 
         next();

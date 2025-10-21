@@ -1,0 +1,1 @@
+export { default as settingsProvidersRoutes } from "./providers.routes";

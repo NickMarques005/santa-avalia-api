@@ -1,5 +1,6 @@
-import { mailTemplates } from "../../../utils/mail/mail_templates/mailTemplates";
-import { sendEmail } from "../../../utils/mail/sendMail";
+
+import { sendEmail } from "../base/sendMail";
+import { mailTemplates } from "../mailTemplates/mailTemplates";
 
 interface WelcomeUserMailServiceParams {
     name: string;
