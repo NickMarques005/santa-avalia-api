@@ -8,3 +8,6 @@ export const ROLE_LABELS: Record<AppRoles, string> = {
   avaliador: "Avaliador",
   gerente: "Gerente",
 };
+
+// Roles que precisam de email institucional
+export const institutionalRestrictedRoles: UserRoleType[] = ["administrador", "gerente"];

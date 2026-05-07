@@ -1,4 +1,3 @@
-import { UserRecord } from "firebase-admin/lib/auth/user-record";
 import {
   createVerificationAccountToken,
   deleteVerificationToken,
@@ -22,6 +21,7 @@ import { UserCredentials } from "@app-types/user/credentials.types";
 import { addAccountVerificationEmailJob } from "@resources/queues/workers/mail/accountVerification/accountVerification.mail.job";
 import { addWelcomeUserEmailJob } from "@resources/queues/workers/mail/welcomeUser/welcomeUser.mail.job";
 import { validateInstitutionalUser } from "@utils/user/verifyRole";
+import { UserRecord } from "firebase-admin/auth";
 
 // =============================
 // Serviços de Cadastro de Usuário
@@ -33,6 +33,16 @@ export const signUpService = {
   async execute(credentials: UserCredentials): Promise<void> {
     const { name, username, email, password, role } = credentials;
 
+    // Verificação de permissão de cargo com o e-mail institucional
+    const requireInstitutionalSignup =
+      process.env.REQUIRE_INSTITUTIONAL_SIGNUP === "true";
+
+    if (requireInstitutionalSignup && !validateInstitutionalUser(email, role)) {
+      throw new UnauthorizedError(
+        `Para o cargo ${role}, utilize um e-mail institucional @${process.env.INSTITUTIONAL_DOMAIN || "unisanta.br"}.`,
+      );
+    }
+
     // Verificar existência no banco
     const existingUser = await userRepository.findUserByEmail(email);
     if (existingUser)
@@ -42,7 +52,7 @@ export const signUpService = {
     const existingUsername = await userRepository.findUserByUsername(username);
     if (existingUsername)
       throw new UnprocessableEntityError(
-        "Esse nome de usuário já está em uso!"
+        "Esse nome de usuário já está em uso!",
       );
 
     // Verificar se já existe no Firebase
@@ -66,7 +76,7 @@ export const signUpService = {
     try {
       firebaseUser = await firebaseAuthService.userManagement.createUser(
         email,
-        password
+        password,
       );
     } catch (error) {
       handleFirebaseError(error);
@@ -85,7 +95,7 @@ export const signUpService = {
 
     // Gerar token de verificação
     const verifyAccountToken = await createVerificationAccountToken(
-      newUser._id.toString()
+      newUser._id.toString(),
     );
 
     // Enviar e-mail de verificação
@@ -114,12 +124,12 @@ export const signUpService = {
     if (tokenRecord.expiresAt < new Date()) {
       await deleteVerificationToken(token);
       throw new BadRequestError(
-        "Token expirado. Solicite um novo e-mail de verificação."
+        "Token expirado. Solicite um novo e-mail de verificação.",
       );
     }
 
     const user = await userRepository.findUserById(
-      tokenRecord.userId.toString()
+      tokenRecord.userId.toString(),
     );
     if (!user) throw new NotFoundError("Usuário não encontrado.");
     if (user.isEmailVerified) {
@@ -149,7 +159,7 @@ export const signUpService = {
    * Reenvia a verificação de conta por e-mail
    */
   async resendAccountVerification(
-    email: string
+    email: string,
   ): Promise<{ canResend: boolean; secondsLeft?: number }> {
     if (!email) throw new BadRequestError("E-mail não informado.");
 
@@ -158,18 +168,18 @@ export const signUpService = {
 
     if (user.isEmailVerified) {
       throw new ConflictError(
-        "Essa conta já foi verificada. Faça login normalmente."
+        "Essa conta já foi verificada. Faça login normalmente.",
       );
     }
 
     const existingToken = await findVerificationAccountTokenByUserId(
-      user._id.toString()
+      user._id.toString(),
     );
 
     if (existingToken) {
       const now = new Date();
       const diffInSeconds = Math.floor(
-        (now.getTime() - existingToken.createdAt.getTime()) / 1000
+        (now.getTime() - existingToken.createdAt.getTime()) / 1000,
       );
 
       if (diffInSeconds < 60) {
@@ -195,7 +205,7 @@ export const signUpService = {
     } catch (err) {
       console.error("Erro ao enfileirar email de verificação:", err);
       throw new BadRequestError(
-        "Erro ao tentar enviar o e-mail de verificação. Tente novamente mais tarde."
+        "Erro ao tentar enviar o e-mail de verificação. Tente novamente mais tarde.",
       );
     }
 

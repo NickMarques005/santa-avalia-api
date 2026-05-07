@@ -30,7 +30,7 @@ export const signInService = {
    */
   async checkBeforeSignIn(
     email: string,
-    chosenRole?: UserRoleType
+    chosenRole?: UserRoleType,
   ): Promise<void> {
     if (!chosenRole) {
       throw new BadRequestError("O papél do usuário não foi selecionado.");
@@ -39,9 +39,22 @@ export const signInService = {
     const user = await userRepository.findUserByEmail(email);
     if (!user) throw new NotFoundError("E-mail não encontrado.");
 
+    const requireInstitutionalLogin =
+      process.env.REQUIRE_INSTITUTIONAL_LOGIN === "true";
+
+    // Verificação de permissão de cargo com o e-mail institucional
+    if (
+      requireInstitutionalLogin &&
+      !validateInstitutionalUser(user.email, user.role)
+    ) {
+      throw new UnauthorizedError(
+        "Esta conta não possui permissão para acessar o sistema com esse cargo.",
+      );
+    }
+
     if (!checkUserRole(user, chosenRole))
       throw new UnauthorizedError(
-        `Esse e-mail de usuário não pertence ao cargo de ${chosenRole}`
+        `Esse e-mail de usuário não pertence ao cargo de ${chosenRole}`,
       );
 
     if (!user.isEmailVerified) {
@@ -69,7 +82,7 @@ export const signInService = {
     userIdToken: string,
     ipAddress: string,
     userAgent: string,
-    sessionOnly?: boolean
+    sessionOnly?: boolean,
   ): Promise<{
     sessionCookie: string;
     sessionId: string;
@@ -83,12 +96,11 @@ export const signInService = {
       const sessionCookie =
         await firebaseAuthService.sessionCookies.createSessionCookie(
           userIdToken,
-          expiresIn
+          expiresIn,
         );
 
-      const decodedIdToken = await firebaseAuthService.customToken.verify(
-        userIdToken
-      );
+      const decodedIdToken =
+        await firebaseAuthService.customToken.verify(userIdToken);
 
       // Cria uma sessão do usuário no banco
       const sessionId = await addSessionInternal({
@@ -106,7 +118,7 @@ export const signInService = {
     } catch (err: any) {
       handleFirebaseError(err);
       throw new BadRequestError(
-        "Erro ao criar sessão. Tente novamente mais tarde."
+        "Erro ao criar sessão. Tente novamente mais tarde.",
       );
     }
   },

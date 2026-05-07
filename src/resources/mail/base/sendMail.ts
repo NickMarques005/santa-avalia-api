@@ -1,31 +1,31 @@
-import * as Brevo from '@getbrevo/brevo'
+import * as Brevo from "@getbrevo/brevo";
 
 interface SendEmailParams {
-    to: string;
-    subject: string;
-    html: string;
+  to: string;
+  subject: string;
+  html: string;
 }
 
 export const sendEmail = async ({ to, subject, html }: SendEmailParams) => {
+  const apiKey = process.env.BREVO_API_KEY!;
 
-    const apiKey = process.env.BREVO_API_KEY!;
+  const apiInstance = new Brevo.TransactionalEmailsApi();
+  apiInstance.setApiKey(0, apiKey);
+  const sendSmtpEmail = new Brevo.SendSmtpEmail();
 
-    console.log("Brevo Api Key: ", apiKey);
+  sendSmtpEmail.subject = subject;
+  sendSmtpEmail.htmlContent = html;
+  sendSmtpEmail.sender = {
+    name: process.env.MAIL_FROM_NAME!,
+    email: process.env.MAIL_FROM_SENDER_EMAIL!,
+  };
+  sendSmtpEmail.to = [{ email: to }];
 
-    const apiInstance = new Brevo.TransactionalEmailsApi()
-    apiInstance.setApiKey(0, apiKey);
-    const sendSmtpEmail = new Brevo.SendSmtpEmail();
-
-    sendSmtpEmail.subject = subject;
-    sendSmtpEmail.htmlContent = html;
-    sendSmtpEmail.sender = { name: "Santa Avalia", email: process.env.BREVO_SMTP_USER! };
-    sendSmtpEmail.to = [{ email: to }];
-
-    try {
-        const data = await apiInstance.sendTransacEmail(sendSmtpEmail);
-        console.log("E-mail enviado com sucesso:", data.body.messageId || data);
-    } catch (error) {
-        console.error("Erro ao enviar e-mail:", error);
-        throw new Error("Falha no envio do e-mail.");
-    }
+  try {
+    const data = await apiInstance.sendTransacEmail(sendSmtpEmail);
+    console.log("E-mail enviado com sucesso:", data.body.messageId || data);
+  } catch (error) {
+    console.error("Erro ao enviar e-mail:", error);
+    throw new Error("Falha no envio do e-mail.");
+  }
 };

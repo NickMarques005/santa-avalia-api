@@ -10,6 +10,8 @@ const getFirstName = (fullName: string) => {
   return fullName.split(" ")[0];
 };
 
+const CURRENT_YEAR = new Date().getFullYear();
+
 const SANTA_SOLID_COLOR = "#D23030";
 const HIGHLIGHT_COLOR = "#E83A3A";
 
@@ -24,7 +26,7 @@ const getEmailBaseHTML = ({
           <!-- Header com imagem já contendo logo -->
           <tr>
             <td style="padding: 0; text-align: center;">
-              <img src="${process.env.SMTP_HEADER_BANNER_IMAGE}" alt="Banner Header" width="600" style="display: block; width: 100%; height: auto;" />
+              <img src="${process.env.MAIL_HEADER_BANNER_IMAGE}" alt="Banner Header" width="600" style="display: block; width: 100%; height: auto;" />
             </td>
           </tr>
 
@@ -48,7 +50,7 @@ const getEmailBaseHTML = ({
             <td align="center" style="padding-bottom: 20px;">
               <div style="height: 1px; background-color: #e0e0e0; width: 80%; margin: 0 auto 20px;"></div>
               <div style="color: #999999; width: 80%; font-size: 14px; font-family: Arial, sans-serif;">
-                © 2025 <strong>Santa Avalia</strong>. Todos os direitos reservados.
+                © ${CURRENT_YEAR} <strong>Santa Avalia</strong>. Todos os direitos reservados.
               </div>
             </td>
           </tr>
@@ -56,7 +58,7 @@ const getEmailBaseHTML = ({
           <!-- Footer imagem ilustrativa -->
           <tr>
             <td style="padding: 0; text-align: center;">
-              <img src="${process.env.SMTP_FOOTER_BANNER_IMAGE}" alt="Banner Footer" width="600" style="display: block; width: 100%; height: auto;" />
+              <img src="${process.env.MAIL_FOOTER_BANNER_IMAGE}" alt="Banner Footer" width="600" style="display: block; width: 100%; height: auto;" />
             </td>
           </tr>
 

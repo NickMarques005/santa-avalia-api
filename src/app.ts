@@ -21,11 +21,28 @@ app.use(cors({
     if (!origin || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
-      callback(new Error('Não possui permissão por CORS (Cross Origin) para acessar essa API.'));
+      callback(new Error('Não possui permissão por CORS.'));
     }
   },
   credentials: true,
+  allowedHeaders: ['Content-Type', 'Authorization', 'Access-Control-Request-Private-Network'],
 }));
+
+// Responde o preflight OPTIONS manualmente
+app.options(/.*/, (req, res) => {
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.sendStatus(204);
+});
+
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  next();
+});
+
 app.use(cookieParser());
 
 // Rotas da API Principal

@@ -10,8 +10,8 @@ const PORT = ENV.PORT || 5000;
 const certPath = path.resolve(__dirname, "../../../certs");
 
 const hasCertificates =
-  fs.existsSync(path.join(certPath, "key.pem")) &&
-  fs.existsSync(path.join(certPath, "cert.pem"));
+  fs.existsSync(path.join(certPath, "api.santa-avalia.test-key.pem")) &&
+  fs.existsSync(path.join(certPath, "api.santa-avalia.test-cert.pem"));
 
 const startServer = async () => {
   try {
@@ -19,8 +19,8 @@ const startServer = async () => {
 
     if (hasCertificates) {
       const httpsOptions = {
-        key: fs.readFileSync(path.join(certPath, "key.pem")),
-        cert: fs.readFileSync(path.join(certPath, "cert.pem")),
+        key: fs.readFileSync(path.join(certPath, "api.santa-avalia.test-key.pem")),
+        cert: fs.readFileSync(path.join(certPath, "api.santa-avalia.test-cert.pem")),
       };
 
       server = https.createServer(httpsOptions, app);
