@@ -7,5 +7,7 @@ firebase-account-key.json
 #Environment Variables
 .env
 
+docs/
+
 dist/
 build/

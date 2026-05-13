@@ -3,11 +3,18 @@ export type NotificationType =
   | "form"
   | "event"
   | "solicitation"
-  | "update";
+  | "update"
+  | "account"
+  | "event_invitation";
 
 export type FormNotificationAction = "message" | "edit" | "member_invite";
 
-// Conteúdo específico por tipo
+export type AccountNotificationAction =
+  | "account_created"
+  | "account_deactivated"
+  | "role_changed"
+  | "status_changed";
+
 export interface BaseNotificationContent {
   redirectTo?: string;
   metadata?: Record<string, any>;
@@ -55,6 +62,8 @@ export interface EventNotificationData extends BaseNotificationContent {
 export interface SolicitationNotificationData extends BaseNotificationContent {
   solicitationId: string;
   solicitationStatus: "pending" | "approved" | "rejected";
+  solicitationType?: string;
+  rejectionReason?: string;
 }
 
 // UPDATE
@@ -64,25 +73,39 @@ export interface UpdateNotificationData extends BaseNotificationContent {
   important?: boolean;
 }
 
-// Mapeia o tipo para o conteúdo correspondente
+// ACCOUNT
+export interface AccountNotificationData extends BaseNotificationContent {
+  action: AccountNotificationAction;
+  previousRole?: string;
+  newRole?: string;
+  newStatus?: string;
+}
+
+// EVENT_INVITATION
+export interface EventInvitationNotificationData extends BaseNotificationContent {
+  invitationId: string;
+  eventId: string;
+  eventName: string;
+  invitedById: string;
+  invitedByName: string;
+  invitedByAvatarUrl?: string;
+}
+
 export type NotificationContentMap = {
   chat: ChatNotificationData;
   form: FormNotificationData;
   event: EventNotificationData;
   solicitation: SolicitationNotificationData;
   update: UpdateNotificationData;
+  account: AccountNotificationData;
+  event_invitation: EventInvitationNotificationData;
 };
 
-export interface NotificationProperties<
-  T extends NotificationType = NotificationType
-> {
+export interface NotificationProperties<T extends NotificationType = NotificationType> {
   type: T;
   content: NotificationContentMap[T];
 }
 
-/**
- * A notificação formatada para retorno no frontend.
- */
 export interface NotificationData<T extends NotificationType = NotificationType> {
   id: string;
   title: string;
@@ -92,4 +115,15 @@ export interface NotificationData<T extends NotificationType = NotificationType>
   content: NotificationContentMap[T];
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface ListNotificationsResult {
+  notifications: NotificationData[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+    unread: number;
+  };
 }

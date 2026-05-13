@@ -2,10 +2,12 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { singleSignOnService } from "../services/singleSignOn.service";
+import { SSOSignInSchema, SSOSignUpSchema } from "../dtos/request/sso.dto";
 
 export const singleSignOnController = {
   ssoSignUp: asyncHandler(async (req: Request, res: Response) => {
-    const { credentials, idToken, userRole } = req.body;
+    const { credentials, idToken, userRole } = SSOSignUpSchema.parse(req.body);
+
     const ipAddress =
       req.headers["x-forwarded-for"]?.toString().split(",")[0] ||
       req.socket.remoteAddress ||
@@ -31,7 +33,7 @@ export const singleSignOnController = {
   }),
 
   ssoSignIn: asyncHandler(async (req: Request, res: Response) => {
-    const { credentials, idToken, userRole } = req.body;
+    const { credentials, idToken, userRole } = SSOSignInSchema.parse(req.body);
 
     const ipAddress =
       req.headers["x-forwarded-for"]?.toString().split(",")[0] ||
@@ -45,7 +47,7 @@ export const singleSignOnController = {
       idToken,
       userRole,
       ipAddress,
-      userAgent
+      userAgent,
     });
 
     res.cookie("__session", sessionParams.sessionCookie, sessionParams.options);

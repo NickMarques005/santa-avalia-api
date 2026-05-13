@@ -1,7 +1,4 @@
 import { Router } from "express";
-import {
-    validateCreateUserMiddleware
-} from "@middlewares/authValidation.middleware";
 import { isAuthenticatedMiddleware } from "@middlewares/authenticateUser.middleware";
 import {
     signUpController,
@@ -15,7 +12,7 @@ import { identifyCurrentUserSessionMiddleware } from "@middlewares/identifyCurre
 const authRouter = Router();
 
 /** Cadastro e Verificação */
-authRouter.post("/sign-up", validateCreateUserMiddleware, signUpController.signUp);
+authRouter.post("/sign-up", signUpController.signUp);
 authRouter.get("/verify-account", signUpController.verifyAccount);
 authRouter.post("/resend-verification", signUpController.resendVerification);
 

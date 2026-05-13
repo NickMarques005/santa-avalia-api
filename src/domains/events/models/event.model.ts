@@ -3,6 +3,8 @@ import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plu
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 import { AcademicEventDocument } from "@app-types/models/event.model.types";
 
+// SUB-SCHEMAS
+
 /* Slot meta */
 const SlotMetaSchema = new Schema(
   {
@@ -117,62 +119,61 @@ const EventImageSchema = new Schema(
   { _id: false }
 );
 
-/* ------------------------
-   AcademicEvent schema
-   ------------------------ */
+// ACADEMIC EVENT SCHEMA
 const AcademicEventSchema = new Schema<AcademicEventDocument>(
   {
-    name: { type: String, required: true, index: true },
-    slug: { type: String, required: true, index: true, unique: true },
+    name: { type: String, required: true },
+    slug: { type: String, required: true },
     shortDescription: { type: String, default: "" },
     description: { type: String, default: "" },
     period: { type: EventPeriodSchema, default: null },
     location: { type: EventLocationSchema, default: null },
     image: { type: EventImageSchema, default: null },
-    organizerIds: [
-      { type: Schema.Types.ObjectId, ref: "User", index: true, default: [] },
-    ],
-    memberIds: [
-      { type: Schema.Types.ObjectId, ref: "User", index: true, default: [] },
-    ],
+    organizerIds: [{ type: Schema.Types.ObjectId, ref: "User", default: [] }],
+    memberIds: [{ type: Schema.Types.ObjectId, ref: "User", default: [] }],
     disciplineIds: [
-      {
-        type: Schema.Types.ObjectId,
-        ref: "Discipline",
-        index: true,
-        default: [],
-      },
+      { type: Schema.Types.ObjectId, ref: "Discipline", default: [] },
     ],
-    projectIds: [
-      { type: Schema.Types.ObjectId, ref: "Project", index: true, default: [] },
-    ],
+    projectIds: [{ type: Schema.Types.ObjectId, ref: "Project", default: [] }],
     settings: { type: Schema.Types.Mixed, default: {} },
-    isPublished: { type: Boolean, default: false, index: true },
+    isPublished: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ["draft", "upcoming", "in_progress", "completed", "cancelled"],
       default: "draft",
-      index: true,
     },
   },
   { timestamps: true }
 );
 
-/* plugins */
+// PLUGINS
 AcademicEventSchema.plugin(lifecyclePlugin);
 AcademicEventSchema.plugin(auditPlugin);
 
-/* índices adicionais */
+// ÍNDICES
+
+// Índices simples
+AcademicEventSchema.index({ name: 1 });
+AcademicEventSchema.index({ slug: 1 }, { unique: true, background: true });
+AcademicEventSchema.index({ isPublished: 1 });
+AcademicEventSchema.index({ status: 1 });
+
+// Índices de relacionamento (arrays)
+AcademicEventSchema.index({ organizerIds: 1 });
+AcademicEventSchema.index({ memberIds: 1 });
+AcademicEventSchema.index({ disciplineIds: 1 });
+AcademicEventSchema.index({ projectIds: 1 });
+
+// Índices compostos
+AcademicEventSchema.index({ organizerIds: 1, isPublished: 1 });
+
+// Índice de texto (busca full-text)
 AcademicEventSchema.index({
   name: "text",
   shortDescription: "text",
   description: "text",
 });
-AcademicEventSchema.index({ organizerId: 1, isPublished: 1 });
-AcademicEventSchema.index({ memberIds: 1 });
-AcademicEventSchema.index({ disciplineIds: 1 });
 
-AcademicEventSchema.index({ slug: 1 }, { unique: true, background: true });
-
+//  EXPORT MODEL
 export const AcademicEventModel: Model<AcademicEventDocument> =
   mongoose.model<AcademicEventDocument>("Academic_Event", AcademicEventSchema);

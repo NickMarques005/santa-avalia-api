@@ -12,8 +12,8 @@ import {
 import { handleFirebaseError } from "@utils/handlers/response/errors/firebaseErrorHandler";
 import { sessionCookieDuration } from "@utils/cookies/cookieDuration";
 import {
+  canSignInWithEmail,
   checkUserRole,
-  validateInstitutionalUser,
 } from "@utils/user/verifyRole";
 
 import { UserRoleType } from "@app-types/user/role.types";
@@ -21,17 +21,8 @@ import { addAccountVerificationEmailJob } from "@resources/queues/workers/mail/a
 import { addSessionInternal } from "@domains/sessions/internal/addSession.internal.service";
 import { BASE_COOKIE_OPTIONS } from "../constants/session.constant";
 
-// =============================
-// Serviços de Login / Sessão
-// =============================
 export const signInService = {
-  /**
-   * Checa se o usuário pode fazer login (email existe e está verificado)
-   */
-  async checkBeforeSignIn(
-    email: string,
-    chosenRole?: UserRoleType,
-  ): Promise<void> {
+  async checkBeforeSignIn(email: string, chosenRole?: UserRoleType): Promise<void> {
     if (!chosenRole) {
       throw new BadRequestError("O papél do usuário não foi selecionado.");
     }
@@ -42,13 +33,9 @@ export const signInService = {
     const requireInstitutionalLogin =
       process.env.REQUIRE_INSTITUTIONAL_LOGIN === "true";
 
-    // Verificação de permissão de cargo com o e-mail institucional
-    if (
-      requireInstitutionalLogin &&
-      !validateInstitutionalUser(user.email, user.role)
-    ) {
+    if (requireInstitutionalLogin && !canSignInWithEmail(user.email, user.role)) {
       throw new UnauthorizedError(
-        "Esta conta não possui permissão para acessar o sistema com esse cargo.",
+        "Esta conta não possui permissão para acessar o sistema. Apenas e-mails institucionais podem entrar com esse cargo.",
       );
     }
 
@@ -73,36 +60,36 @@ export const signInService = {
 
       throw new BadRequestError("Sua conta ainda não foi verificada.");
     }
+
+    if (user.status === "awaiting_approval") {
+      throw new UnauthorizedError(
+        "Sua conta aguarda aprovação de um administrador. Você será notificado quando o acesso for liberado.",
+      );
+    }
+
+    if (user.status === "inactive") {
+      throw new UnauthorizedError(
+        "Sua conta foi desativada. Entre em contato com o administrador.",
+      );
+    }
   },
 
-  /**
-   * Cria um cookie de sessão do Firebase baseado no ID Token (enviado pelo client)
-   */
   async createSession(
     userIdToken: string,
     ipAddress: string,
     userAgent: string,
     sessionOnly?: boolean,
-  ): Promise<{
-    sessionCookie: string;
-    sessionId: string;
-    options: CookieOptions;
-  }> {
+  ): Promise<{ sessionCookie: string; sessionId: string; options: CookieOptions }> {
     const expiresIn = sessionOnly
       ? sessionCookieDuration.SHORT
       : sessionCookieDuration.LONG;
 
     try {
       const sessionCookie =
-        await firebaseAuthService.sessionCookies.createSessionCookie(
-          userIdToken,
-          expiresIn,
-        );
+        await firebaseAuthService.sessionCookies.createSessionCookie(userIdToken, expiresIn);
 
-      const decodedIdToken =
-        await firebaseAuthService.customToken.verify(userIdToken);
+      const decodedIdToken = await firebaseAuthService.customToken.verify(userIdToken);
 
-      // Cria uma sessão do usuário no banco
       const sessionId = await addSessionInternal({
         uid: decodedIdToken.uid,
         ipAddress,
@@ -117,9 +104,7 @@ export const signInService = {
       return { sessionCookie, sessionId, options };
     } catch (err: any) {
       handleFirebaseError(err);
-      throw new BadRequestError(
-        "Erro ao criar sessão. Tente novamente mais tarde.",
-      );
+      throw new BadRequestError("Erro ao criar sessão. Tente novamente mais tarde.");
     }
   },
 };

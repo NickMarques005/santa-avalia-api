@@ -7,21 +7,22 @@ import { UserRoleType } from "../types/user/role.types";
  * @param allowedRoles - Array de papéis permitidos para a rota
  */
 export const checkRoleMiddleware = (allowedRoles: UserRoleType[]) => {
-    return (req: Request, res: Response, next: NextFunction) => {
-        const user = req.user;
-        const role = user?.role;
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const user = req.user;
+    const role = user?.role as UserRoleType;
 
-        console.log("Check User Role", user);
+    console.log("Check User Role", user);
 
-        if (!role || !allowedRoles.includes(role)) {
-            return handleError({
-                res, 
-                status: 403, 
-                error: "Acesso negado. Permissão insuficiente.",
-                code: "UNAUTHORIZED_ROLE"
-            });
-        }
+    if (!role || !allowedRoles.includes(role)) {
+      handleError({
+        res,
+        status: 403,
+        error: "Acesso negado. Permissão insuficiente.",
+        code: "UNAUTHORIZED_ROLE",
+      });
+      return;
+    }
 
-        next();
-    };
+    next();
+  };
 };

@@ -1,22 +1,12 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleError, handleSuccess } from "@utils/handlers/response/responseHandler";
-import { BadRequestError } from "@utils/errors";
 import { signUpService } from "../services/signUp.service";
-import { UserCredentials } from "@app-types/user/credentials.types";
-import { verifyRole } from "@utils/user/verifyRole";
+import { ResendVerificationSchema, SignUpSchema } from "../dtos/request/signUp.dto";
 
 export const signUpController = {
   signUp: asyncHandler(async (req: Request, res: Response) => {
-    const { credentials }: { credentials: UserCredentials } = req.body;
-
-    if (!credentials.name || !credentials.username || !credentials.email || !credentials.password) {
-      throw new BadRequestError("Nome, nome de usuário, e-mail e senha são obrigatórios.");
-    }
-
-    if (!verifyRole(credentials.role)) {
-      throw new BadRequestError("O tipo de papel do usuário é inválido.");
-    }
+    const { credentials } = SignUpSchema.parse(req.body);
 
     await signUpService.execute(credentials);
 
@@ -38,7 +28,7 @@ export const signUpController = {
   }),
 
   resendVerification: asyncHandler(async (req: Request, res: Response) => {
-    const { email } = req.body;
+    const { email } = ResendVerificationSchema.parse(req.body);
     const result = await signUpService.resendAccountVerification(email);
 
     if (!result.canResend) {

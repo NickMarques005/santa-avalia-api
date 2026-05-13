@@ -1,49 +1,36 @@
+import { Types } from "mongoose";
 import { NotificationService } from "@domains/notifications/services/notification.service";
-import { formatNotifications } from "@utils/helpers/format/formatNotification.helper";
 import { Server, Socket } from "socket.io";
 
-
-export const subscribeNotifications = (
-  io: Server,
-  socket: Socket,
-  userId: string
-) => {
+export const subscribeNotifications = (io: Server, socket: Socket, userId: string) => {
   socket.join(`notifications_${userId}`);
-  console.log(`Usuário ${userId} inscrito para notificações`);
 };
 
 export const sendNotification = async (
   io: Server,
   socket: Socket,
-  notificationData: any
+  notificationData: { userId: string; title: string; message?: string; type: string; content: any },
 ) => {
   try {
-    // Cria notificação no banco (service)
-    const createdNotification = await NotificationService.create(
-      notificationData
-    );
-
-    // Formata se precisar
-    const formatted = await formatNotifications([createdNotification]);
-
-    // Envia para o usuário específico
-    io.to(`notifications_${notificationData.userId}`).emit(
-      "receiveNotification",
-      formatted[0]
-    );
+    await NotificationService.dispatchNotification({
+      userId: notificationData.userId,
+      title: notificationData.title,
+      message: notificationData.message,
+      type: notificationData.type as any,
+      content: notificationData.content,
+    });
   } catch (err) {
-    console.error("Erro ao enviar notificação: ", err);
+    console.error("Erro ao despachar notificação via socket:", err);
   }
 };
 
 export const markNotificationAsRead = async (
   io: Server,
   socket: Socket,
-  { notificationId, userId }: any
+  { notificationId, userId }: { notificationId: string; userId: string },
 ) => {
   try {
-    await NotificationService.markAsRead(notificationId, userId);
-    // Emitir evento confirmando alteração
+    await NotificationService.markAsRead(notificationId, new Types.ObjectId(userId));
     socket.emit("notificationRead", { notificationId });
   } catch (err) {
     console.error("Erro ao marcar notificação como lida:", err);

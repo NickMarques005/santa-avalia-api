@@ -4,6 +4,10 @@ import { Router } from "express";
 import authRoutes from "@domains/auth/routes/auth.routes";
 import settingsRoutes from "@domains/settings/routes/settings.routes";
 
+// Admin
+
+import adminRoutes from "@domains/admin/routes/admin.routes";
+
 // Usuários
 import userRoutes from "@domains/users/routes/public/user.routes";
 
@@ -13,6 +17,12 @@ import eventRoutes from "@domains/events/routes/event.routes";
 import formRoutes from "@domains/forms/routes/form.routes";
 import storageRoutes from "@domains/storage/storage.routes";
 import templateRoutes from "@domains/templates/template.routes";
+
+// Solicitações (user-facing)
+import userRequestRoutes from "@domains/requests/routes/userRequest.routes";
+
+// Notificações
+import notificationRoutes from "@domains/notifications/routes/notification.routes";
 
 // Dev tools
 import mailPreviewRoutes from "@domains/mail/mail-preview/routes/mailPreview.route";
@@ -24,7 +34,10 @@ export const routesRegistry: {
   label?: string;
 }[] = [
   { path: "/auth", router: authRoutes, label: "Autenticação" },
+  { path: "/admin", router: adminRoutes, label: "Administração" },
   { path: "/user", router: userRoutes, label: "Usuários públicos" },
+  { path: "/requests", router: userRequestRoutes, label: "Solicitações" },
+  { path: "/notifications", router: notificationRoutes, label: "Notificações" },
   { path: "/evaluations", router: evaluationRoutes, label: "Avaliações" },
   { path: "/events", router: eventRoutes, label: "Eventos" },
   { path: "/forms", router: formRoutes, label: "Formulários" },

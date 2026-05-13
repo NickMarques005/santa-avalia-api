@@ -1,6 +1,5 @@
-import { DecodedIdToken } from "firebase-admin/lib/auth/token-verifier";
 import { firebaseAuth } from "../config/firebase.config";
-import { UpdateRequest } from "firebase-admin/lib/auth/auth-config";
+import { DecodedIdToken, UpdateRequest } from "firebase-admin/auth";
 
 /**
  * Serviços relacionados à --gestão de usuários-- no Firebase Auth.

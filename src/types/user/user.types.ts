@@ -1,4 +1,10 @@
+import { ProviderType } from "@app-types/provider/provider.types";
 import { UserRoleType } from "./role.types";
+
+export type AppUserStatus =
+  | "awaiting_approval"   // Conta aguarda aprovação de admin (usuários sem email @unisanta.br)
+  | "active"              // Conta ativa
+  | "inactive";           // Conta inativa (desligada por admin)
 
 export interface UserData {
   uid: string;
@@ -7,6 +13,7 @@ export interface UserData {
   email: string;
   role: UserRoleType;
   isEmailVerified?: boolean;
+  status: AppUserStatus;
   avatar?: string;
   avatarId?: string | null;
   isDeleted?: boolean;
@@ -25,6 +32,7 @@ export interface FormattedUserData {
   name: string;
   username: string;
   email: string;
+  status: AppUserStatus;
   role: UserRoleType;
   isEmailVerified?: boolean;
   avatar?: string;
@@ -37,11 +45,18 @@ export interface FormattedUserData {
 
 
 export interface AppUser {
-    id: string;
-    username: string;
-    email: string;
-    name: string;
-    avatar?: string;
-    role: UserRoleType;
-    recentEvents?: string[];
+  id: string;
+  uid?: string; // mantido pois o admin precisa (usado em operações Firebase futuras)
+  username: string;
+  email: string;
+  name: string;
+  avatar?: string;
+  role: UserRoleType;
+  status?: AppUserStatus;
+  isEmailVerified?: boolean;
+  providers?: ProviderType[];
+  recentEvents?: string[];
+  createdAt?: Date;
+  updatedAt?: Date;
+  deletedAt?: Date | null;
 }

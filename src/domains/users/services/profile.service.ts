@@ -15,7 +15,7 @@ import {
   ResponseDeleteProfilePictureDto,
   ResponsePublicProfileDto,
   ResponseUpdateProfileDto,
-} from "../types/dtos/response/profile.dto";
+} from "../dtos/response/profile.dto";
 
 export const profileService = {
   updateProfile: async (

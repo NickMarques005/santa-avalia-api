@@ -3,6 +3,7 @@ import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { Request, Response } from "express";
 import { providersService } from "../services/providers.service";
 import { UnauthorizedError } from "@utils/errors";
+import { LinkProviderSchema, UnlinkProviderSchema } from "../dtos/request/providers.dto";
 
 export const providersController = {
   getLinkedProviders: asyncHandler(async (req: Request, res: Response) => {
@@ -17,7 +18,7 @@ export const providersController = {
   }),
 
   linkProvider: asyncHandler(async (req: Request, res: Response) => {
-    const { idToken } = req.body;
+    const { idToken } = LinkProviderSchema.parse(req.body);
     const sessionUid = req.user?.uid;
 
     await providersService.linkProviderWithIdToken(sessionUid, idToken);
@@ -29,7 +30,7 @@ export const providersController = {
   }),
 
   unlinkProvider: asyncHandler(async (req: Request, res: Response) => {
-    const { providerId } = req.body;
+    const { providerId } = UnlinkProviderSchema.parse(req.body);
     const sessionUid = req.user?.uid;
 
     await providersService.unlinkProvider(sessionUid, providerId);

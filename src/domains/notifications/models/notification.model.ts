@@ -1,4 +1,7 @@
-import { INotification, NotificationDocument } from "@app-types/models/notification.model.types";
+import {
+  INotification,
+  NotificationDocument,
+} from "@app-types/models/notification.model.types";
 import { Schema, model, Types, Model } from "mongoose";
 
 const BaseNotificationContentSchema = {
@@ -6,44 +9,102 @@ const BaseNotificationContentSchema = {
   metadata: { type: Schema.Types.Mixed },
 };
 
-const ChatContentSchema = new Schema({
-  ...BaseNotificationContentSchema,
-  sender: { type: Schema.Types.Mixed, required: true },
-  messagePreview: String,
-  conversationId: { type: String, required: true },
-}, { _id: false });
+const ChatContentSchema = new Schema(
+  {
+    ...BaseNotificationContentSchema,
+    sender: { type: Schema.Types.Mixed, required: true },
+    messagePreview: String,
+    conversationId: { type: String, required: true },
+  },
+  { _id: false },
+);
 
-const FormContentSchema = new Schema({
-  ...BaseNotificationContentSchema,
-  formId: { type: String, required: true },
-  formTitle: String,
-  action: { type: String, enum: ["message", "edit", "member_invite"], required: true },
-  sender: Schema.Types.Mixed,
-  messagePreview: String,
-  invite: Schema.Types.Mixed,
-  changedFields: [String],
-}, { _id: false });
+const FormContentSchema = new Schema(
+  {
+    ...BaseNotificationContentSchema,
+    formId: { type: String, required: true },
+    formTitle: String,
+    action: {
+      type: String,
+      enum: ["message", "edit", "member_invite"],
+      required: true,
+    },
+    sender: Schema.Types.Mixed,
+    messagePreview: String,
+    invite: Schema.Types.Mixed,
+    changedFields: [String],
+  },
+  { _id: false },
+);
 
-const EventContentSchema = new Schema({
-  ...BaseNotificationContentSchema,
-  eventId: { type: String, required: true },
-  eventName: { type: String, required: true },
-  eventDate: { type: String, required: true },
-  eventLocation: String,
-}, { _id: false });
+const EventContentSchema = new Schema(
+  {
+    ...BaseNotificationContentSchema,
+    eventId: { type: String, required: true },
+    eventName: { type: String, required: true },
+    eventDate: { type: String, required: true },
+    eventLocation: String,
+  },
+  { _id: false },
+);
 
-const SolicitationContentSchema = new Schema({
-  ...BaseNotificationContentSchema,
-  solicitationId: { type: String, required: true },
-  solicitationStatus: { type: String, enum: ["pending", "approved", "rejected"], required: true },
-}, { _id: false });
+const SolicitationContentSchema = new Schema(
+  {
+    ...BaseNotificationContentSchema,
+    solicitationId: { type: String, required: true },
+    solicitationStatus: {
+      type: String,
+      enum: ["pending", "approved", "rejected"],
+      required: true,
+    },
+    solicitationType: String,
+    rejectionReason: String,
+  },
+  { _id: false },
+);
 
-const UpdateContentSchema = new Schema({
-  ...BaseNotificationContentSchema,
-  version: { type: String, required: true },
-  changelogUrl: String,
-  important: Boolean,
-}, { _id: false });
+const UpdateContentSchema = new Schema(
+  {
+    ...BaseNotificationContentSchema,
+    version: { type: String, required: true },
+    changelogUrl: String,
+    important: Boolean,
+  },
+  { _id: false },
+);
+
+const AccountContentSchema = new Schema(
+  {
+    ...BaseNotificationContentSchema,
+    action: {
+      type: String,
+      enum: [
+        "account_created",
+        "account_deactivated",
+        "role_changed",
+        "status_changed",
+      ],
+      required: true,
+    },
+    previousRole: String,
+    newRole: String,
+    newStatus: String,
+  },
+  { _id: false },
+);
+
+const EventInvitationContentSchema = new Schema(
+  {
+    ...BaseNotificationContentSchema,
+    invitationId: { type: String, required: true },
+    eventId: { type: String, required: true },
+    eventName: { type: String, required: true },
+    invitedById: { type: String, required: true },
+    invitedByName: { type: String, required: true },
+    invitedByAvatarUrl: String,
+  },
+  { _id: false },
+);
 
 const ContentSchemaMap = {
   chat: ChatContentSchema,
@@ -51,15 +112,26 @@ const ContentSchemaMap = {
   event: EventContentSchema,
   solicitation: SolicitationContentSchema,
   update: UpdateContentSchema,
+  account: AccountContentSchema,
+  event_invitation: EventInvitationContentSchema,
 };
 
-const NotificationSchema = new Schema<NotificationDocument>({
-  userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-  title: { type: String, required: true },
-  message: { type: String },
-  type: { type: String, enum: Object.keys(ContentSchemaMap), required: true },
-  content: { type: Schema.Types.Mixed, required: true },
-  new: { type: Boolean, default: true },
-}, { timestamps: true });
+const NotificationSchema = new Schema<NotificationDocument>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    title: { type: String, required: true },
+    message: { type: String },
+    type: { type: String, enum: Object.keys(ContentSchemaMap), required: true },
+    content: { type: Schema.Types.Mixed, required: true },
+    new: { type: Boolean, default: true },
+  },
+  { timestamps: true },
+);
 
-export const NotificationModel: Model<NotificationDocument> = model("Notification", NotificationSchema);
+NotificationSchema.index({ userId: 1, createdAt: -1 });
+NotificationSchema.index({ userId: 1, new: 1 });
+
+export const NotificationModel: Model<NotificationDocument> = model(
+  "Notification",
+  NotificationSchema,
+);

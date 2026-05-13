@@ -3,17 +3,14 @@ import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { UnauthorizedError } from "@utils/errors";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { profileService } from "../services/profile.service";
-import { RequestUpdateProfileDto } from "../types/dtos/request/profile.dto";
+import { UpdateProfileSchema } from "../dtos/request/profile.dto";
 
 export const profileController = {
   updateProfile: asyncHandler(async (req: Request, res: Response) => {
     const userId = req.user?.uid;
-    const valuesToUpdate: RequestUpdateProfileDto = req.body;
+    if (!userId) throw new UnauthorizedError("Você não tem permissão para fazer essa ação. Faça login novamente.");
 
-    if (!userId) {
-      throw new UnauthorizedError("Você não tem permissão para fazer essa ação. Faça login novamente.");
-    }
-
+    const valuesToUpdate = UpdateProfileSchema.parse(req.body);
     const updatedValues = await profileService.updateProfile(userId, valuesToUpdate);
 
     return handleSuccess({
@@ -47,4 +44,3 @@ export const profileController = {
     });
   }),
 };
-

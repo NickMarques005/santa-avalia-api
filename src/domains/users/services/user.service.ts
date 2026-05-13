@@ -5,7 +5,7 @@
 import { firebaseAuthService } from "@resources/firebase";
 import { findUserByIdLean, findUserByUidLean } from "../repositories/user.repository";
 import { InternalServerError, NotFoundError } from "@utils/errors";
-import { UserResponseDto } from "../types/dtos/response/user.dto";
+import { UserResponseDto } from "../dtos/response/user.dto";
 import { AppUser } from "@app-types/user/user.types";
 
 const session = {
