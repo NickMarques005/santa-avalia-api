@@ -18,7 +18,7 @@ export type EventRole = "organizador" | AppRoles;
 /** imagem de ilustração do evento (url explicita + metadados leves) */
 export interface EventImage {
   url: string;
-  imageId: string;
+  imageId: string | null;
 }
 
 export interface EventLocation {

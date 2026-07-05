@@ -2,7 +2,7 @@ import { NotificationData, NotificationType } from "@app-types/features/notifica
 import { INotification } from "@app-types/models/notification.model.types";
 
 /**
- * Transforma uma notificação persistida (INotification) em uma notificação formatada (NotificationData),
+ * Transforma uma notificação persistida (INotification) no shape de resposta da API (NotificationData).
  */
 export const formatNotifications = <
   T extends NotificationType = NotificationType
@@ -13,9 +13,13 @@ export const formatNotifications = <
     id: n._id?.toString() ?? "",
     title: n.title,
     message: n.message,
-    new: n.new,
-    type: n.type,
-    content: n.content,
+    read: n.read,
+    readAt: n.readAt ? n.readAt.toISOString() : null,
+    requiresAction: n.requiresAction ?? false,
+    properties: {
+      type: n.type,
+      content: n.content,
+    },
     createdAt: n.createdAt.toISOString(),
     updatedAt: n.updatedAt?.toISOString(),
   }));

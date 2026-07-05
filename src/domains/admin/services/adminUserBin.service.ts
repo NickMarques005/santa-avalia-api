@@ -2,9 +2,12 @@ import {
   findBinUsers,
   countBinUsers,
   findBinUserById,
+  findBinUsersByIds,
   restoreBinUserById,
   restoreAllBinUsers,
+  restoreBinUsersByIds,
   anonymizeBinUserById,
+  anonymizeBinUsersByIds,
   findAllBinUsersForDeletion,
   anonymizeAllBinUsers,
 } from "../repositories/adminUserBin.repository";
@@ -15,6 +18,7 @@ import {
 } from "../helpers/adminUser.helpers";
 import { firebaseAuthService } from "@resources/firebase";
 import { NotFoundError } from "@utils/errors";
+import { addAccountRestoredEmailJob } from "@resources/queues/workers/mail/accountRestored/accountRestored.mail.job";
 import {
   ADMIN_USER_DEFAULT_PAGE_LIMIT,
   ADMIN_USER_MAX_PAGE_LIMIT,
@@ -78,6 +82,11 @@ const restoreUser = async (id: string): Promise<BinUserResponseDto> => {
   const restored = await restoreBinUserById(id);
   if (!restored) throw new NotFoundError("Falha ao restaurar o usuário.");
 
+  addAccountRestoredEmailJob({
+    name: user.name,
+    email: user.email,
+  }).catch(() => {});
+
   return mapToBinUserDto(restored);
 };
 
@@ -91,6 +100,14 @@ const restoreAllUsers = async (): Promise<{ restoredCount: number }> => {
   );
 
   const result = await restoreAllBinUsers();
+
+  for (const user of binUsers) {
+    addAccountRestoredEmailJob({
+      name: user.name,
+      email: user.email,
+    }).catch(() => {});
+  }
+
   return { restoredCount: result.modifiedCount };
 };
 
@@ -122,10 +139,63 @@ const emptyBin = async (): Promise<{ deletedCount: number }> => {
   return { deletedCount: binUsers.length };
 };
 
+const restoreManyUsers = async (
+  ids: string[],
+): Promise<{ restoredCount: number; notFoundIds: string[] }> => {
+  const existingUsers = await findBinUsersByIds(ids);
+  const foundIdSet = new Set(existingUsers.map((u) => String(u._id)));
+  const notFoundIds = ids.filter((id) => !foundIdSet.has(id));
+
+  if (existingUsers.length > 0) {
+    const foundIds = existingUsers.map((u) => String(u._id));
+
+    await Promise.allSettled(
+      existingUsers
+        .filter((u) => u.uid)
+        .map((u) => firebaseAuthService.userManagement.reactivateUser(u.uid)),
+    );
+
+    await restoreBinUsersByIds(foundIds);
+
+    for (const user of existingUsers) {
+      addAccountRestoredEmailJob({
+        name: user.name,
+        email: user.email,
+      }).catch(() => {});
+    }
+  }
+
+  return { restoredCount: existingUsers.length, notFoundIds };
+};
+
+const permanentDeleteManyUsers = async (
+  ids: string[],
+): Promise<{ deletedCount: number; notFoundIds: string[] }> => {
+  const existingUsers = await findBinUsersByIds(ids);
+  const foundIdSet = new Set(existingUsers.map((u) => String(u._id)));
+  const notFoundIds = ids.filter((id) => !foundIdSet.has(id));
+
+  if (existingUsers.length > 0) {
+    const foundIds = existingUsers.map((u) => String(u._id));
+
+    await Promise.allSettled(
+      existingUsers
+        .filter((u) => u.uid)
+        .map((u) => firebaseAuthService.userManagement.deleteUser(u.uid)),
+    );
+
+    await anonymizeBinUsersByIds(foundIds);
+  }
+
+  return { deletedCount: existingUsers.length, notFoundIds };
+};
+
 export const adminUserBinService = {
   listBinUsers,
   restoreUser,
   restoreAllUsers,
   permanentDeleteUser,
   emptyBin,
+  restoreManyUsers,
+  permanentDeleteManyUsers,
 };

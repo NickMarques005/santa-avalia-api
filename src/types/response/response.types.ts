@@ -1,6 +1,13 @@
 import { Response } from "express";
 
-export type ErrorCode = "SESSION_EXPIRED" | "UNAUTHORIZED_ROLE" | "TOO_MANY_REQUESTS";
+export type ErrorCode =
+  | "SESSION_EXPIRED"
+  | "UNAUTHORIZED_ROLE"
+  | "TOO_MANY_REQUESTS"
+  | "USER_NOT_FOUND"
+  | "NOT_ORGANIZER"
+  | "INSUFFICIENT_EVENT_PERMISSION"
+  | "ACCOUNT_INACTIVE";
 
 export interface HandleErrorOptions {
   res: Response;

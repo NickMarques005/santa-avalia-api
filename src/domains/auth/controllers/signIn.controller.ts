@@ -36,6 +36,7 @@ export const signInController = {
       res,
       status: 201,
       message: "Sessão criada com sucesso.",
+      data: { userStatus: sessionParams.userStatus },
     });
   }),
 

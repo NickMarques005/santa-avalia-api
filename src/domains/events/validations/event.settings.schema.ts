@@ -4,19 +4,19 @@ import { z } from "zod";
  * Permissões por cargo
  * - canEditEvent / canManageMembers são obrigatórias (booleans). Os demais são opcionais booleans.
  */
-export const RolePermissionsSchema = z
-  .object({
-    canEditEvent: z.boolean(),
-    canManageMembers: z.boolean(),
-    canPublish: z.boolean().optional(),
-    canManageSettings: z.boolean().optional(),
-    canGrade: z.boolean().optional(),
-    canSubmitProject: z.boolean().optional(),
-    canModerateChat: z.boolean().optional(),
-    canInviteGuests: z.boolean().optional(),
-    canViewAnalytics: z.boolean().optional(),
-  })
-  .catchall(z.boolean().optional()); // permite customPermission: boolean
+export const RolePermissionsSchema = z.object({
+  canEditEvent: z.boolean(),
+  canManageMembers: z.boolean(),
+  canPublish: z.boolean().optional(),
+  canManageSettings: z.boolean().optional(),
+  canGrade: z.boolean().optional(),
+  canManageProjects: z.boolean().optional(),
+  canManageForms: z.boolean().optional(),
+  canModerateChat: z.boolean().optional(),
+  canInviteGuests: z.boolean().optional(),
+  canViewActivities: z.boolean().optional(),
+  canExportData: z.boolean().optional(),
+});
 
 // Aqui usamos keyType + valueType para compatibilidade com algumas versões do zod.
 export const EventRolePermissionsMapSchema = z.record(z.string(), RolePermissionsSchema).optional();

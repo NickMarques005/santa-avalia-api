@@ -104,13 +104,6 @@ export const updateAdminUserById = async (
 //  Soft delete (move para lixeira)
 // ─────────────────────────────────────────
 
-/**
- * Move o usuário para a lixeira:
- * - isDeleted: true
- * - status: "inactive" (desativado automaticamente conforme regra de negócio)
- * - deletedAt: now
- * - uid limpo para evitar colisão em buscas por uid ativo
- */
 export const softDeleteAdminUserById = async (id: string, deletedBy?: string) =>
   UserModel.findOneAndUpdate(
     { _id: id, isDeleted: false },
@@ -124,3 +117,33 @@ export const softDeleteAdminUserById = async (id: string, deletedBy?: string) =>
     },
     { new: true },
   ).lean();
+
+export const getUserManagementStats = async () => {
+  const base = { isDeleted: false };
+
+  const [totalUsers, activeUsers, pendingUsers] = await Promise.all([
+    UserModel.countDocuments(base).exec(),
+    UserModel.countDocuments({ ...base, status: "active" }).exec(),
+    UserModel.countDocuments({ ...base, status: "awaiting_approval" }).exec(),
+  ]);
+
+  return { totalUsers, activeUsers, pendingUsers };
+};
+
+export const findAdminUsersByIds = async (ids: string[]) =>
+  UserModel.find({ _id: { $in: ids }, isDeleted: false })
+    .select("_id uid name email")
+    .lean();
+
+export const softDeleteAdminUsersByIds = async (ids: string[], deletedBy?: string) =>
+  UserModel.updateMany(
+    { _id: { $in: ids }, isDeleted: false },
+    {
+      $set: {
+        isDeleted: true,
+        status: "inactive",
+        deletedAt: new Date(),
+        deletedBy: deletedBy ?? null,
+      },
+    },
+  );

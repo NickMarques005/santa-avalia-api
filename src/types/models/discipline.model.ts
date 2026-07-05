@@ -11,9 +11,9 @@ export interface IDiscipline {
   isTemplate?: boolean;
   templateId?: string | null;
   templateVersion?: number | null;
-  // snapshot opcional do template (resumido) para preservar histórico
   templateSnapshot?: Partial<Pick<GeneralTemplate, "id" | "name" | "version" | "createdAt">> | null;
   eventId?: string | null;
+  image?: { url: string; imageId: string | null } | null;
 }
 
 export type DisciplineDocument = AuditableDocument<WithLifecycle<IDiscipline>>;

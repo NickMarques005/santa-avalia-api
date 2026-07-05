@@ -1,11 +1,11 @@
 import { Types } from "mongoose";
-import { NotificationRepository } from "../repositories/notification.repository";
+import { NotificationRepository, NotificationListFilter } from "../repositories/notification.repository";
 import {
   addNotificationJob,
   NotificationJobData,
 } from "@resources/queues/workers/notifications/notification.job";
 import { formatNotifications } from "@utils/helpers/format/formatNotification.helper";
-import { ListNotificationsResult } from "@app-types/features/notification/notification.types";
+import { ListNotificationsResult, NotificationType } from "@app-types/features/notification/notification.types";
 import { NotFoundError } from "@utils/errors";
 
 // Adiciona um novo Job de notificação (tarefa em segundo plano de forma assincrona no servidor)
@@ -17,15 +17,19 @@ const dispatchNotification = async (
 
 const listForUser = async (
   userId: Types.ObjectId,
-  opts: { page?: number; limit?: number },
+  opts: { page?: number; limit?: number; types?: NotificationType[]; isRead?: boolean },
 ): Promise<ListNotificationsResult> => {
   const page = Math.max(1, opts.page ?? 1);
   const limit = Math.min(Math.max(1, opts.limit ?? 20), 50);
   const skip = (page - 1) * limit;
 
+  const filter: NotificationListFilter = {};
+  if (opts.types?.length) filter.types = opts.types;
+  if (opts.isRead !== undefined) filter.isRead = opts.isRead;
+
   const [notifications, total, unread] = await Promise.all([
-    NotificationRepository.findByUser(userId, skip, limit),
-    NotificationRepository.countByUser(userId),
+    NotificationRepository.findByUser(userId, skip, limit, filter),
+    NotificationRepository.countByUser(userId, filter),
     NotificationRepository.countUnread(userId),
   ]);
 
@@ -33,6 +37,10 @@ const listForUser = async (
     notifications: formatNotifications(notifications as any),
     meta: { total, page, limit, totalPages: Math.ceil(total / limit), unread },
   };
+};
+
+const getUnreadCount = async (userId: Types.ObjectId): Promise<number> => {
+  return NotificationRepository.countUnread(userId);
 };
 
 const markAsRead = async (notificationId: string, userId: Types.ObjectId) => {
@@ -48,6 +56,10 @@ const markAllAsRead = async (userId: Types.ObjectId) => {
   return NotificationRepository.markAllAsRead(userId);
 };
 
+const markBatchAsRead = async (ids: string[], userId: Types.ObjectId) => {
+  return NotificationRepository.markBatchAsRead(ids, userId);
+};
+
 const deleteNotification = async (
   notificationId: string,
   userId: Types.ObjectId,
@@ -58,7 +70,9 @@ const deleteNotification = async (
 export const NotificationService = {
   dispatchNotification,
   listForUser,
+  getUnreadCount,
   markAsRead,
+  markBatchAsRead,
   markAllAsRead,
   deleteNotification,
 };

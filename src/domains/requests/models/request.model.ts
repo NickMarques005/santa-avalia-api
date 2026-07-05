@@ -1,4 +1,4 @@
-import { Schema, model, Model, Types } from "mongoose";
+import { Schema, model, Model } from "mongoose";
 import { RequestDocument } from "../types/request.local.types";
 
 const RequestSchema = new Schema<RequestDocument>(
@@ -6,10 +6,11 @@ const RequestSchema = new Schema<RequestDocument>(
     type: {
       type: String,
       enum: [
-        "role_change_request",
         "account_validation",
-        "team_join_request",
-        "permission_request",
+        "account_reactivation",
+        "role_change",
+        "event_access",
+        "project_evaluation",
       ],
       required: true,
     },
@@ -25,19 +26,29 @@ const RequestSchema = new Schema<RequestDocument>(
       default: "medium",
       required: true,
     },
+    priorityOrder: { type: Number, default: 2 },
     requesterId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    requesterName: { type: String, default: "" },
     title: { type: String, required: true },
     message: { type: String, required: true },
-    requestedRole: { type: String, default: null },
-    requestedTeam: { type: String, default: null },
-    requestedPermissions: { type: [String], default: [] },
-    expiresAt: { type: Date, default: null },
-    reviewedAt: { type: Date, default: null },
-    reviewedById: { type: String, default: null }, // Firebase UID do admin que revisou
-    rejectionReason: { type: String, default: null },
+    requestedRole: { type: String },
+    eventId: { type: String },
+    eventTitle: { type: String },
+    projectId: { type: String },
+    projectTitle: { type: String },
+    formId: { type: String },
+    formTitle: { type: String },
+    expiresAt: { type: Date },
+    reviewedAt: { type: Date },
+    reviewedById: { type: Schema.Types.ObjectId, ref: "User" },
+    rejectionReason: { type: String },
   },
   { timestamps: true },
 );
+
+RequestSchema.index({ requesterName: 1 });
+RequestSchema.index({ priorityOrder: -1 });
+RequestSchema.index({ title: "text", requesterName: "text" });
 
 export const RequestModel: Model<RequestDocument> = model<RequestDocument>(
   "Request",

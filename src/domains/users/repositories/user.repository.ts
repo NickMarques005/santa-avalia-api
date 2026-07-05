@@ -222,6 +222,22 @@ export const updateUserByUidLean = async (
   return formatUserLean(user);
 };
 
+// Inicializa staticPopups para usuários que ainda não possuem o campo (migração)
+export const initializeStaticPopupsByUid = (uid: string) =>
+  UserModel.findOneAndUpdate(
+    { uid, staticPopups: { $exists: false } },
+    { $set: { staticPopups: { welcome: { completedAt: null } } } },
+    { new: true }
+  ).lean();
+
+// Marca o welcome popup como concluído (completedAt = agora)
+export const completeWelcomePopupByUid = (uid: string) =>
+  UserModel.findOneAndUpdate(
+    { uid },
+    { $set: { "staticPopups.welcome.completedAt": new Date() } },
+    { new: true }
+  ).lean();
+
 /**
  * ========================================
  *        Soft Delete / Reativação

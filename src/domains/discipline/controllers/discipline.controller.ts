@@ -5,22 +5,23 @@ import {
   handleSuccess,
 } from "@utils/handlers/response/responseHandler";
 import { DisciplineService } from "../services/discipline.services";
+import {
+  CreateDisciplineDto,
+  UpdateDisciplineDto,
+} from "../dtos/discipline.dto";
+import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
 
 export const disciplineController = {
   createDiscipline: asyncHandler(async (req: Request, res: Response) => {
     try {
-      const { name, description, templateId, isTemplate } = req.body;
-      const { eventId } = req.params;
-      const createdBy = (req as any).user?.uid || null;
+      const eventId = req.params.eventId;
+      const uid = req.user!.uid;
+      const dto = CreateDisciplineDto.parse(req.body);
       const created = await DisciplineService.createDisciplineService({
-        name,
-        description,
+        ...dto,
         eventId,
-        templateId,
-        createdBy,
-        isTemplate,
+        createdBy: uid,
       });
-
       return handleSuccess({
         res,
         status: 201,
@@ -29,10 +30,9 @@ export const disciplineController = {
         type: "discipline",
       });
     } catch (err: any) {
-      const status = err.statusCode || 500;
       return handleError({
         res,
-        status,
+        status: err.statusCode || 500,
         error: err.message || "Erro ao criar disciplina",
       });
     }
@@ -41,14 +41,13 @@ export const disciplineController = {
   updateDiscipline: asyncHandler(async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
-      const updates = req.body;
-      const updatedBy = (req as any).user?.uid || null;
+      const uid = req.user!.uid;
+      const dto = UpdateDisciplineDto.parse(req.body);
       const updated = await DisciplineService.updateDisciplineService(
         id,
-        updates,
-        updatedBy
+        dto,
+        uid,
       );
-
       return handleSuccess({
         res,
         message: "Disciplina atualizada",
@@ -56,10 +55,9 @@ export const disciplineController = {
         type: "discipline",
       });
     } catch (err: any) {
-      const status = err.statusCode || 500;
       return handleError({
         res,
-        status,
+        status: err.statusCode || 500,
         error: err.message || "Erro ao atualizar disciplina",
       });
     }
@@ -68,53 +66,48 @@ export const disciplineController = {
   deleteDiscipline: asyncHandler(async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
+      const uid = req.user!.uid;
       const hard = req.query.hard === "true";
-      const deletedBy = (req as any).user?.uid || null;
-      await DisciplineService.deleteDisciplineService(id, deletedBy, hard);
-
-      return handleSuccess({
-        res,
-        message: "Disciplina removida",
-      });
+      await DisciplineService.deleteDisciplineService(id, uid, hard);
+      return handleSuccess({ res, message: "Disciplina removida" });
     } catch (err: any) {
-      const status = err.statusCode || 500;
       return handleError({
         res,
-        status,
-        error: err.message || "Erro ao deletar disciplina",
+        status: err.statusCode || 500,
+        error: err.message || "Erro ao remover disciplina",
       });
     }
   }),
 
   getAllDisciplines: asyncHandler(async (req: Request, res: Response) => {
     try {
-      const page = Math.max(1, parseInt((req.query.page as string) || "1", 10));
-      const limit = Math.min(
-        100,
-        Math.max(1, parseInt((req.query.limit as string) || "10", 10))
-      );
+      const { page, limit } = parsePageLimit(req);
       const search = (req.query.search as string) || "";
-      const eventId = (req.query.eventId as string) || null;
-
+      // Prioriza o eventId do param de rota (contexto de sub-rota de evento)
+      const eventId =
+        req.params.eventId || (req.query.eventId as string) || null;
       const result = await DisciplineService.listDisciplinesService({
         search,
         eventId,
         page,
         limit,
       });
-
       return handleSuccess({
         res,
         message: "Disciplinas listadas",
         data: result.items,
-        meta: { page: result.page, limit: result.limit, total: result.total },
+        meta: {
+          page: result.page,
+          limit: result.limit,
+          total: result.total,
+          totalPages: result.totalPages,
+        },
         type: "discipline",
       });
     } catch (err: any) {
-      const status = err.statusCode || 500;
       return handleError({
         res,
-        status,
+        status: err.statusCode || 500,
         error: err.message || "Erro ao listar disciplinas",
       });
     }
@@ -124,7 +117,6 @@ export const disciplineController = {
     try {
       const { id } = req.params;
       const item = await DisciplineService.getDisciplineByIdService(id);
-
       return handleSuccess({
         res,
         message: "Disciplina encontrada",
@@ -132,10 +124,9 @@ export const disciplineController = {
         type: "discipline",
       });
     } catch (err: any) {
-      const status = err.statusCode || 500;
       return handleError({
         res,
-        status,
+        status: err.statusCode || 500,
         error: err.message || "Erro ao buscar disciplina",
       });
     }

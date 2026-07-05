@@ -4,22 +4,18 @@ import { AdminUserResponseDto } from "../dtos/response/adminUserManagement.dto";
 import { providersService } from "@domains/auth/services/providers.service";
 import { findRecentEventsByUserId } from "./adminUserEvents.helper";
 import { ProviderId } from "@app-types/provider/provider.types";
+import { logError } from "@utils/errors/log/logError";
 
-/**
- * Busca providers do Firebase para um usuário específico
- * Retorna array vazio em caso de erro (fail gracefully)
- */
 const getProvidersForUser = async (uid?: string): Promise<ProviderId[]> => {
   if (!uid) return [];
 
   try {
     const result = await providersService.getLinkedProviders(uid);
     return result.providers as ProviderId[];
-  } catch (error) {
-    console.error(
-      `[adminUser] Erro ao buscar providers para uid ${uid}:`,
-      error,
-    );
+  } catch (error: any) {
+    // Esperado para usuários criados manualmente sem conta Firebase
+    if (error?.errorInfo?.code === "auth/user-not-found") return [];
+    logError(error);
     return [];
   }
 };

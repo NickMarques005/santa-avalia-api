@@ -3,8 +3,9 @@ declare namespace Express {
     user?: {
       uid: string;
       email?: string;
-      role?: string; // ou UserRoleType, se der para importar sem erro
+      role: string;
     };
-    currentSession?: any; // ou UserSessionData
+    currentSession?: any;
+    event?: import("@app-types/features/event/event.types").AcademicEvent;
   }
 }

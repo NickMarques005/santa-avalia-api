@@ -1,13 +1,15 @@
 export const GLOBAL_SORTER_VALUES = [
-  "recent",
-  "oldest",
-  "name_asc",
-  "name_desc",
-  "created_at",
-  "updated_at",
-  "most_used",
-  "most_answered",
-  "least_answered",
+  "dateDesc",
+  "dateAsc",
+  "nameAsc",
+  "nameDesc",
+  "createdAt",
+  "updatedAt",
+  "mostUsed",
+  "mostAnswered",
+  "leastAnswered",
+  "gradeDesc",
+  "gradeAsc",
 ] as const;
 
 export type GlobalSorterValue = (typeof GLOBAL_SORTER_VALUES)[number];

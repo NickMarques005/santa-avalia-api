@@ -6,12 +6,30 @@ import {
 } from "@utils/handlers/response/responseHandler";
 import { adminUserManagementService } from "../services/adminUserManagement.service";
 import {
+  BulkRemoveUsersSchema,
   CreateUserSchema,
   ListUsersQuerySchema,
   UpdateUserSchema,
 } from "../dtos/request/adminUserManagement.dto";
 
 export const adminUserManagementController = {
+  getUserManagementStats: asyncHandler(async (_req: Request, res: Response) => {
+    try {
+      const stats = await adminUserManagementService.getUserManagementStats();
+      return handleSuccess({
+        res,
+        message: "Estatísticas de usuários.",
+        data: stats,
+      });
+    } catch (error: any) {
+      return handleError({
+        res,
+        status: error.statusCode ?? 500,
+        error: error.message ?? "Erro ao buscar estatísticas de usuários.",
+      });
+    }
+  }),
+
   listUsers: asyncHandler(async (req: Request, res: Response) => {
     const query = ListUsersQuerySchema.parse(req.query);
 
@@ -21,7 +39,8 @@ export const adminUserManagementController = {
       return handleSuccess({
         res,
         message: "Usuários listados com sucesso.",
-        data: result,
+        data: result.users,
+        meta: result.meta,
         type: "users",
       });
     } catch (error: any) {
@@ -119,6 +138,26 @@ export const adminUserManagementController = {
         res,
         status: error.statusCode ?? 500,
         error: error.message ?? "Erro ao remover usuário.",
+      });
+    }
+  }),
+
+  removeManyUsersToTrash: asyncHandler(async (req: Request, res: Response) => {
+    const { ids } = BulkRemoveUsersSchema.parse(req.body);
+
+    try {
+      const result = await adminUserManagementService.removeManyUsersToTrash(ids);
+
+      return handleSuccess({
+        res,
+        message: `${result.movedCount} usuário(s) movido(s) para a lixeira.`,
+        data: result,
+      });
+    } catch (error: any) {
+      return handleError({
+        res,
+        status: error.statusCode ?? 500,
+        error: error.message ?? "Erro ao mover usuários para a lixeira.",
       });
     }
   }),

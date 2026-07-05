@@ -1,16 +1,20 @@
 import { v4 as uuidv4 } from "uuid";
 import { firebaseAuthService } from "@resources/firebase";
 import { addNotificationJob } from "@resources/queues/workers/notifications/notification.job";
+import { addAccountDeactivatedEmailJob } from "@resources/queues/workers/mail/accountDeactivated/accountDeactivated.mail.job";
 
 import {
   findAdminUsers,
   countAdminUsers,
   findAdminUserById,
+  findAdminUsersByIds,
   findAdminUserByEmail,
   findAdminUserByUsername,
   createAdminUser,
   updateAdminUserById,
   softDeleteAdminUserById,
+  softDeleteAdminUsersByIds,
+  getUserManagementStats as getUserManagementStatsRepo,
 } from "../repositories/adminUserManagement.repository";
 
 import { generateUniqueUsername } from "@domains/users/repositories/user.repository";
@@ -24,6 +28,7 @@ import {
 import {
   AdminUserResponseDto,
   ListUsersResponseDto,
+  UserManagementStatsDto,
 } from "../dtos/response/adminUserManagement.dto";
 
 import {
@@ -182,14 +187,44 @@ const removeUserToTrash = async (
     }
   }
 
-  addNotificationJob({
-    userId: user._id.toString(),
-    title: "Conta movida para a lixeira",
-    message:
-      "Sua conta foi desativada por um administrador e está marcada para remoção.",
-    type: "account",
-    content: { action: "account_deactivated" },
+  addAccountDeactivatedEmailJob({
+    name: user.name,
+    email: user.email,
   }).catch(() => {});
+};
+
+//  Stats gerais de gerenciamento
+const getUserManagementStats = async (): Promise<UserManagementStatsDto> => {
+  return getUserManagementStatsRepo();
+};
+
+//  Soft delete em lote - lixeira
+const removeManyUsersToTrash = async (
+  ids: string[],
+): Promise<{ movedCount: number; notFoundIds: string[] }> => {
+  const existingUsers = await findAdminUsersByIds(ids);
+  const foundIdSet = new Set(existingUsers.map((u) => String(u._id)));
+  const notFoundIds = ids.filter((id) => !foundIdSet.has(id));
+
+  if (existingUsers.length > 0) {
+    const foundIds = existingUsers.map((u) => String(u._id));
+    await softDeleteAdminUsersByIds(foundIds);
+
+    await Promise.allSettled(
+      existingUsers
+        .filter((u) => u.uid)
+        .map((u) => firebaseAuthService.userManagement.softDeleteUser(u.uid)),
+    );
+
+    for (const user of existingUsers) {
+      addAccountDeactivatedEmailJob({
+        name: user.name,
+        email: user.email,
+      }).catch(() => {});
+    }
+  }
+
+  return { movedCount: existingUsers.length, notFoundIds };
 };
 
 //  Export do service
@@ -199,4 +234,6 @@ export const adminUserManagementService = {
   createUser,
   updateUser,
   removeUserToTrash,
+  removeManyUsersToTrash,
+  getUserManagementStats,
 };

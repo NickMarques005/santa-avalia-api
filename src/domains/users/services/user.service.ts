@@ -3,7 +3,12 @@
 // =============================
 
 import { firebaseAuthService } from "@resources/firebase";
-import { findUserByIdLean, findUserByUidLean } from "../repositories/user.repository";
+import {
+  findUserByIdLean,
+  findUserByUidLean,
+  initializeStaticPopupsByUid,
+  completeWelcomePopupByUid,
+} from "../repositories/user.repository";
 import { InternalServerError, NotFoundError } from "@utils/errors";
 import { UserResponseDto } from "../dtos/response/user.dto";
 import { AppUser } from "@app-types/user/user.types";
@@ -23,6 +28,12 @@ const session = {
 
       if (!user) {
         throw new NotFoundError("Usuário não encontrado");
+      }
+
+      // Migração: inicializa staticPopups para usuários que ainda não possuem o campo
+      if (!user.staticPopups) {
+        await initializeStaticPopupsByUid(decodedClaims.uid);
+        user.staticPopups = { welcome: { completedAt: null } };
       }
 
       return user;
@@ -45,7 +56,14 @@ const getAppUser = async (userId: string): Promise<AppUser> => {
   };
 };
 
+const staticPopups = {
+  completeWelcome: async (uid: string): Promise<void> => {
+    await completeWelcomePopupByUid(uid);
+  },
+};
+
 export const userService = {
   session,
-  getAppUser
+  getAppUser,
+  staticPopups,
 };

@@ -22,3 +22,9 @@ export type UpdateUserPayload = {
   role?: UserRoleType;
   status?: AppUserStatus;
 };
+
+export type FindBinUsersOpts = {
+  search?: string;
+  skip?: number;
+  limit?: number;
+};

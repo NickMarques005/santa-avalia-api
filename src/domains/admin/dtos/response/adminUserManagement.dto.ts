@@ -32,3 +32,9 @@ export interface ListUsersResponseDto {
   users: AdminUserResponseDto[];
   meta: PaginationMeta;
 }
+
+export interface UserManagementStatsDto {
+  totalUsers: number;
+  activeUsers: number;
+  pendingUsers: number;
+}

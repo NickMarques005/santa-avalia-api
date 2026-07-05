@@ -76,6 +76,7 @@ export const singleSignOnService = {
             type: "account_validation",
             priority: "high",
             requesterId: new Types.ObjectId(user._id.toString()),
+            requesterName: user.name,
             title: `Validação de conta — ${user.name}`,
             message: `${user.name} (${user.email}) realizou cadastro via SSO e aguarda aprovação para acessar o sistema.`,
             expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
@@ -133,12 +134,6 @@ export const singleSignOnService = {
 
     const user = await userRepository.findUserByEmail(email);
     if (!user) throw new NotFoundError("Usuário não encontrado");
-
-    if (user.status === "awaiting_approval") {
-      throw new UnauthorizedError(
-        "Sua conta aguarda aprovação de um administrador. Você será notificado quando o acesso for liberado.",
-      );
-    }
 
     if (user.status === "inactive") {
       throw new UnauthorizedError(

@@ -1,6 +1,7 @@
 import express from "express";
 import { isAuthenticatedMiddleware } from "../../../../middlewares/authenticateUser.middleware";
 import { userController } from "../../controllers/user.controller";
+import { staticPopupsController } from "../../controllers/staticPopups.controller";
 import collaboratorRouter from "./collaborator.routes";
 import profileRouter from "./profile.routes";
 
@@ -19,6 +20,13 @@ userRouter.get(
   "/check",
   isAuthenticatedMiddleware,
   userController.checkCurrentUserSession
+);
+
+// Rota para marcar o welcome popup como concluído
+userRouter.patch(
+  "/me/static-popups/welcome",
+  isAuthenticatedMiddleware,
+  staticPopupsController.completeWelcome
 );
 
 userRouter.use("/profile", profileRouter);

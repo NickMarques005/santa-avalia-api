@@ -1,5 +1,6 @@
 import { firebaseAuth } from "../config/firebase.config";
 import { DecodedIdToken, UpdateRequest } from "firebase-admin/auth";
+import { logError } from "@utils/errors/log/logError";
 
 /**
  * Serviços relacionados à --gestão de usuários-- no Firebase Auth.
@@ -61,7 +62,6 @@ export const userManagement = {
    */
   async deleteUser(uid: string) {
     await firebaseAuth().deleteUser(uid);
-    console.log("Usuário deletado com sucesso do Firebase");
   },
 
   /**
@@ -73,27 +73,25 @@ export const userManagement = {
     try {
       await firebaseAuth().updateUser(uid, { disabled: true });
       await firebaseAuth().revokeRefreshTokens(uid);
-      console.log(`Usuário ${uid} desativado no Firebase`);
     } catch (err) {
-      console.error("(softDeleteUser) Falha ao desativar usuário:", err);
+      logError(err);
       throw err;
     }
   },
 
   /**
- * Reativa um usuário no Firebase Auth.
- * - Define `disabled: false`
- * - Remove marcações locais de soft delete, se aplicável (em outro serviço)
- */
-async reactivateUser(uid: string) {
-  try {
-    await firebaseAuth().updateUser(uid, { disabled: false });
-    console.log(`Usuário ${uid} reativado no Firebase`);
-  } catch (err) {
-    console.error("(reactivateUser) Falha ao reativar usuário:", err);
-    throw err;
+   * Reativa um usuário no Firebase Auth.
+   * - Define `disabled: false`
+   * - Remove marcações locais de soft delete, se aplicável (em outro serviço)
+   */
+  async reactivateUser(uid: string) {
+    try {
+      await firebaseAuth().updateUser(uid, { disabled: false });
+    } catch (err) {
+      logError(err);
+      throw err;
+    }
   }
-}
 };
 
 /**

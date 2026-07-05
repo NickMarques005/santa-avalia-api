@@ -11,6 +11,7 @@ import {
 import { EditProfileValues } from "@app-types/profile/profile.types";
 import { extractUpdatedFields } from "@utils/helpers/extract/extractUpdatedFields";
 import { processImageService } from "@resources/cloudinary/services/processImageService";
+import { TEMP_FOLDER } from "@app-types/storage/storagePaths.types";
 import {
   ResponseDeleteProfilePictureDto,
   ResponsePublicProfileDto,
@@ -22,6 +23,25 @@ export const profileService = {
     uid: string,
     values: EditProfileValues
   ): Promise<ResponseUpdateProfileDto> => {
+    // Mover avatar de temp para pasta permanente se necessário
+    if (values.avatarId?.startsWith(`${TEMP_FOLDER}/`)) {
+      const currentUser = await findUserByUid(uid);
+      if (!currentUser) throw new NotFoundError("Usuário não encontrado.");
+      const oldAvatarId = currentUser.avatarId ?? null;
+
+      const moved = await processImageService.moveImageFromTemp(values.avatarId, "profile");
+      values.avatarId = moved.newPublicId;
+      values.avatar = moved.newUrl;
+
+      if (oldAvatarId && oldAvatarId !== moved.newPublicId) {
+        try {
+          await processImageService.deleteImage(oldAvatarId);
+        } catch (err) {
+          console.warn("(updateProfile) Falha ao deletar avatar antigo do Cloudinary:", err);
+        }
+      }
+    }
+
     try {
       const updatedUser = await updateUserByUidLean(uid, values);
 
@@ -32,7 +52,7 @@ export const profileService = {
       const updatedFields: ResponseUpdateProfileDto = extractUpdatedFields(
         updatedUser,
         values
-      ); // Extrai os valores que foram atualizados no usuário
+      );
       return updatedFields;
     } catch (err) {
       console.error("Houve um erro ao atualizar perfil: ", err);

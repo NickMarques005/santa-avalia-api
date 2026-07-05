@@ -12,16 +12,15 @@ export function mapEventSortToDatabase(
   const s = String(sort).trim();
 
   switch (s) {
-    case "recent":
-    case "created_at":
+    case "dateDesc":
       return { createdAt: -1 };
-    case "oldest":
+    case "dateAsc":
       return { createdAt: 1 };
-    case "name_asc":
+    case "nameAsc":
       return { name: 1 };
-    case "name_desc":
+    case "nameDesc":
       return { name: -1 };
-    case "updated_at":
+    case "updatedAt":
       return { updatedAt: -1 };
     default:
       return undefined;

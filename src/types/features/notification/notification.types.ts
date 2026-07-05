@@ -20,13 +20,16 @@ export interface BaseNotificationContent {
   metadata?: Record<string, any>;
 }
 
+/** Representa um usuário referenciado dentro do conteúdo de uma notificação. */
+export interface NotificationAppUser {
+  id: string;
+  name: string;
+  avatarUrl?: string;
+}
+
 // CHAT
 export interface ChatNotificationData extends BaseNotificationContent {
-  sender: {
-    id: string;
-    name: string;
-    avatarUrl?: string;
-  };
+  sender: NotificationAppUser;
   messagePreview?: string;
   conversationId: string;
 }
@@ -36,11 +39,7 @@ export interface FormNotificationData extends BaseNotificationContent {
   formId: string;
   formTitle?: string;
   action: FormNotificationAction;
-  sender?: {
-    id: string;
-    name: string;
-    avatarUrl?: string;
-  };
+  sender?: NotificationAppUser;
   messagePreview?: string;
   invite?: {
     invitedById: string;
@@ -54,8 +53,10 @@ export interface FormNotificationData extends BaseNotificationContent {
 export interface EventNotificationData extends BaseNotificationContent {
   eventId: string;
   eventName: string;
-  eventDate: string;
+  eventDate?: string;
   eventLocation?: string;
+  /** Usuário que executou a ação que gerou a notificação */
+  actor?: NotificationAppUser;
 }
 
 // SOLICITATION
@@ -86,9 +87,8 @@ export interface EventInvitationNotificationData extends BaseNotificationContent
   invitationId: string;
   eventId: string;
   eventName: string;
-  invitedById: string;
-  invitedByName: string;
-  invitedByAvatarUrl?: string;
+  /** Usuário que originou o convite (organizer no entry_invite; solicitante no entry_request). */
+  invitedBy: NotificationAppUser;
 }
 
 export type NotificationContentMap = {
@@ -101,6 +101,21 @@ export type NotificationContentMap = {
   event_invitation: EventInvitationNotificationData;
 };
 
+/**
+ * Define quais tipos de notificação requerem ação explícita do usuário.
+ * true  → permanece não lida até ação manual (ex: aceitar/recusar convite)
+ * false → marcada como lida automaticamente quando entra no viewport
+ */
+export const NOTIFICATION_REQUIRES_ACTION: Record<NotificationType, boolean> = {
+  chat: false,
+  form: false,
+  event: false,
+  solicitation: true,
+  update: false,
+  account: false,
+  event_invitation: true,
+};
+
 export interface NotificationProperties<T extends NotificationType = NotificationType> {
   type: T;
   content: NotificationContentMap[T];
@@ -110,9 +125,10 @@ export interface NotificationData<T extends NotificationType = NotificationType>
   id: string;
   title: string;
   message?: string;
-  new: boolean;
-  type: T;
-  content: NotificationContentMap[T];
+  read: boolean;
+  readAt: string | null;
+  requiresAction: boolean;
+  properties: NotificationProperties<T>;
   createdAt: string;
   updatedAt?: string;
 }

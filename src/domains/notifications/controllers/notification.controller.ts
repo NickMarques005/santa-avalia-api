@@ -7,6 +7,12 @@ import {
 } from "@utils/handlers/response/responseHandler";
 import { NotificationService } from "../services/notification.service";
 import { UserModel } from "@domains/users/models/user.model";
+import {
+  ListNotificationsQueryDTO,
+  ReadBatchDTO,
+  VALID_NOTIFICATION_TYPES,
+} from "../dtos/notification.dto";
+import { NotificationType } from "@app-types/features/notification/notification.types";
 
 const resolveMongoUserId = async (
   uid: string,
@@ -29,18 +35,44 @@ export const notificationController = {
         error: "Usuário não encontrado.",
       });
 
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 20;
+    const query = ListNotificationsQueryDTO.parse(req.query);
+
+    const types = query.types
+      ? (query.types
+          .split(",")
+          .filter((t) =>
+            VALID_NOTIFICATION_TYPES.includes(t as NotificationType),
+          ) as NotificationType[])
+      : undefined;
+
+    const isRead =
+      query.isRead !== undefined ? query.isRead === "true" : undefined; // Converte "true"/"false" para booleano ou undefined
 
     const result = await NotificationService.listForUser(userId, {
-      page,
-      limit,
+      page: query.page,
+      limit: query.limit,
+      types,
+      isRead,
     });
     return handleSuccess({
       res,
       message: "Notificações listadas.",
-      data: result,
+      data: result.notifications,
+      meta: result.meta,
     });
+  }),
+
+  getUnreadCount: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user?.uid;
+    if (!uid)
+      return handleError({ res, status: 401, error: "Não autenticado." });
+
+    const userId = await resolveMongoUserId(uid);
+    if (!userId)
+      return handleError({ res, status: 404, error: "Usuário não encontrado." });
+
+    const unread = await NotificationService.getUnreadCount(userId);
+    return handleSuccess({ res, message: "Contagem de não lidas.", data: { unread } });
   }),
 
   markAsRead: asyncHandler(async (req: Request, res: Response) => {
@@ -79,6 +111,24 @@ export const notificationController = {
       res,
       message: "Todas as notificações marcadas como lidas.",
     });
+  }),
+
+  markBatchAsRead: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user?.uid;
+    if (!uid)
+      return handleError({ res, status: 401, error: "Não autenticado." });
+
+    const userId = await resolveMongoUserId(uid);
+    if (!userId)
+      return handleError({
+        res,
+        status: 404,
+        error: "Usuário não encontrado.",
+      });
+
+    const body = ReadBatchDTO.parse(req.body);
+    await NotificationService.markBatchAsRead(body.ids, userId);
+    return handleSuccess({ res, message: "Notificações marcadas como lidas." });
   }),
 
   deleteNotification: asyncHandler(async (req: Request, res: Response) => {

@@ -5,6 +5,7 @@ import https from "https";
 import http from "http";
 import fs from "fs";
 import path from "path";
+import { registerServerShutdownProcess } from "@resources/server/serverShutdown";
 
 const PORT = ENV.PORT || 5000;
 const certPath = path.resolve(__dirname, "../../../certs");
@@ -40,6 +41,9 @@ const startServer = async () => {
         `🚀 [${protocol.toUpperCase()}] Servidor rodando em ${protocol}://${host}:${PORT}`
       );
     });
+
+    // Procedimento durante desligamento do servidor
+    registerServerShutdownProcess(server);
   } catch (error) {
     console.error("❌ Falha ao iniciar o servidor:", error);
     process.exit(1);

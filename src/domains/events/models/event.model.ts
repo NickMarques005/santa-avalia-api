@@ -137,6 +137,7 @@ const AcademicEventSchema = new Schema<AcademicEventDocument>(
     projectIds: [{ type: Schema.Types.ObjectId, ref: "Project", default: [] }],
     settings: { type: Schema.Types.Mixed, default: {} },
     isPublished: { type: Boolean, default: false },
+    isFeatured: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ["draft", "upcoming", "in_progress", "completed", "cancelled"],
@@ -156,6 +157,7 @@ AcademicEventSchema.plugin(auditPlugin);
 AcademicEventSchema.index({ name: 1 });
 AcademicEventSchema.index({ slug: 1 }, { unique: true, background: true });
 AcademicEventSchema.index({ isPublished: 1 });
+AcademicEventSchema.index({ isFeatured: 1 });
 AcademicEventSchema.index({ status: 1 });
 
 // Índices de relacionamento (arrays)

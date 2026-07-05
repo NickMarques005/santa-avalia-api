@@ -1,4 +1,4 @@
-import { Types } from "mongoose";
+import { Types, FilterQuery } from "mongoose";
 import { ProjectModel } from "../models/project.model";
 import { ProjectDocument } from "@app-types/models/project.model.types";
 
@@ -26,9 +26,9 @@ export const findProjectsPaged = async (opts: {
   skip?: number;
 }) => {
   const { eventId, page = 1, limit = 10 } = opts;
-  const skip = (opts.skip ?? (page - 1) * limit);
+  const skip = opts.skip ?? (page - 1) * limit;
 
-  const query: any = { isDeleted: false };
+  const query: FilterQuery<ProjectDocument> = { isDeleted: false };
   if (eventId) query.eventId = eventId;
 
   const [items, total] = await Promise.all([
@@ -50,11 +50,17 @@ export const findProjectsByEventId = async (eventId: string) => {
 
 /** Busca por líder (groupMembers.id) */
 export const findProjectsByLeader = async (memberId: string) => {
-  return ProjectModel.find({ "groupMembers.id": memberId, isDeleted: false }).exec();
+  return ProjectModel.find({
+    "groupMembers.id": memberId,
+    isDeleted: false,
+  }).exec();
 };
 
 /** Atualiza e retorna novo documento */
-export const updateProjectById = async (id: string, update: Partial<ProjectDocument>) => {
+export const updateProjectById = async (
+  id: string,
+  update: Partial<ProjectDocument>,
+) => {
   return ProjectModel.findByIdAndUpdate(id, update, { new: true }).exec();
 };
 
@@ -62,8 +68,14 @@ export const updateProjectById = async (id: string, update: Partial<ProjectDocum
 export const softDeleteById = async (id: string, deletedBy?: string | null) => {
   return ProjectModel.findByIdAndUpdate(
     id,
-    { $set: { isDeleted: true, deletedAt: new Date(), deletedBy: deletedBy || null } },
-    { new: true }
+    {
+      $set: {
+        isDeleted: true,
+        deletedAt: new Date(),
+        deletedBy: deletedBy || null,
+      },
+    },
+    { new: true },
   ).exec();
 };
 
@@ -73,7 +85,11 @@ export const hardDeleteById = async (id: string) => {
 };
 
 /** Arquiva / desarquiva */
-export const setArchived = async (id: string, archived: boolean, archivedBy?: string | null) => {
+export const setArchived = async (
+  id: string,
+  archived: boolean,
+  archivedBy?: string | null,
+) => {
   return ProjectModel.findByIdAndUpdate(
     id,
     {
@@ -84,16 +100,19 @@ export const setArchived = async (id: string, archived: boolean, archivedBy?: st
         isActive: !archived,
       },
     },
-    { new: true }
+    { new: true },
   ).exec();
 };
 
 /** Liga uma disciplina ao projeto (idempotente) */
-export const addDisciplineToProject = async (projectId: string, disciplineId: string) => {
+export const addDisciplineToProject = async (
+  projectId: string,
+  disciplineId: string,
+) => {
   return ProjectModel.findByIdAndUpdate(
     projectId,
     { $addToSet: { disciplineIds: new Types.ObjectId(disciplineId) } },
-    { new: true }
+    { new: true },
   ).exec();
 };
 

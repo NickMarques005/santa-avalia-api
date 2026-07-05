@@ -6,6 +6,12 @@ export type AppUserStatus =
   | "active"              // Conta ativa
   | "inactive";           // Conta inativa (desligada por admin)
 
+export interface StaticPopupsData {
+  welcome: {
+    completedAt: Date | null;
+  };
+}
+
 export interface UserData {
   uid: string;
   name: string;
@@ -24,6 +30,7 @@ export interface UserData {
 
 export interface StoredUserData extends UserData {
   _id: string;
+  staticPopups?: StaticPopupsData;
 }
 
 export interface FormattedUserData {
@@ -41,6 +48,7 @@ export interface FormattedUserData {
   deletedAt?: Date | null;
   createdAt?: Date;
   updatedAt?: Date;
+  staticPopups?: StaticPopupsData;
 }
 
 
@@ -59,4 +67,11 @@ export interface AppUser {
   createdAt?: Date;
   updatedAt?: Date;
   deletedAt?: Date | null;
+}
+
+export interface CompactAppUser {
+  id: string;
+  name: string;
+  avatar?: string;
+  role: UserRoleType;
 }

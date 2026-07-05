@@ -9,6 +9,7 @@ export interface IProjectGroupMember {
   email?: string | null;
   ra?: string | null;
   avatar?: string | null;
+  avatarId?: string | null;
   isLeader?: boolean;
 }
 
@@ -16,11 +17,12 @@ export interface IProjectGroupMember {
 export interface IProject {
   name: string;
   description?: string | null;
+  image?: { url: string; imageId: string | null } | null;
   groupMembers: IProjectGroupMember[];
   eventId: Types.ObjectId | string;
   disciplineIds?: (Types.ObjectId | string)[];
   formIds?: (Types.ObjectId | string)[];
-  evaluationIds?: (Types.ObjectId | string)[]; // avaliações do projeto (caso exista)
+  evaluationIds?: (Types.ObjectId | string)[];
   totalGrade?: number | null;
   status: ProjectStatus;
   submissionDate?: Date | null;

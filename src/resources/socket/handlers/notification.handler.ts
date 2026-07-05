@@ -2,14 +2,24 @@ import { Types } from "mongoose";
 import { NotificationService } from "@domains/notifications/services/notification.service";
 import { Server, Socket } from "socket.io";
 
-export const subscribeNotifications = (io: Server, socket: Socket, userId: string) => {
+export const subscribeNotifications = (
+  io: Server,
+  socket: Socket,
+  userId: string,
+) => {
   socket.join(`notifications_${userId}`);
 };
 
 export const sendNotification = async (
   io: Server,
   socket: Socket,
-  notificationData: { userId: string; title: string; message?: string; type: string; content: any },
+  notificationData: {
+    userId: string;
+    title: string;
+    message?: string;
+    type: string;
+    content: any;
+  },
 ) => {
   try {
     await NotificationService.dispatchNotification({
@@ -30,7 +40,10 @@ export const markNotificationAsRead = async (
   { notificationId, userId }: { notificationId: string; userId: string },
 ) => {
   try {
-    await NotificationService.markAsRead(notificationId, new Types.ObjectId(userId));
+    await NotificationService.markAsRead(
+      notificationId,
+      new Types.ObjectId(userId),
+    );
     socket.emit("notificationRead", { notificationId });
   } catch (err) {
     console.error("Erro ao marcar notificação como lida:", err);

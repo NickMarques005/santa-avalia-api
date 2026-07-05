@@ -42,8 +42,9 @@ const EventContentSchema = new Schema(
     ...BaseNotificationContentSchema,
     eventId: { type: String, required: true },
     eventName: { type: String, required: true },
-    eventDate: { type: String, required: true },
+    eventDate: String,
     eventLocation: String,
+    actor: Schema.Types.Mixed,
   },
   { _id: false },
 );
@@ -99,9 +100,7 @@ const EventInvitationContentSchema = new Schema(
     invitationId: { type: String, required: true },
     eventId: { type: String, required: true },
     eventName: { type: String, required: true },
-    invitedById: { type: String, required: true },
-    invitedByName: { type: String, required: true },
-    invitedByAvatarUrl: String,
+    invitedBy: { type: Schema.Types.Mixed, required: true },
   },
   { _id: false },
 );
@@ -123,13 +122,15 @@ const NotificationSchema = new Schema<NotificationDocument>(
     message: { type: String },
     type: { type: String, enum: Object.keys(ContentSchemaMap), required: true },
     content: { type: Schema.Types.Mixed, required: true },
-    new: { type: Boolean, default: true },
+    read: { type: Boolean, default: false },
+    readAt: { type: Date, default: null },
+    requiresAction: { type: Boolean, default: false },
   },
   { timestamps: true },
 );
 
 NotificationSchema.index({ userId: 1, createdAt: -1 });
-NotificationSchema.index({ userId: 1, new: 1 });
+NotificationSchema.index({ userId: 1, read: 1 });
 
 export const NotificationModel: Model<NotificationDocument> = model(
   "Notification",

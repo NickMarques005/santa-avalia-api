@@ -1,0 +1,176 @@
+import { Types } from "mongoose";
+import {
+  AppEventItemResponse,
+  CalendarEventItemResponse,
+  FeaturedEventItemResponse,
+  MyEventItemResponse,
+} from "../dtos/event.dto";
+import { EventRolePermissions } from "@app-types/features/event/event.permissions.types";
+
+function toStringId(id: unknown): string {
+  return String(id);
+}
+
+function isInObjectIdArray(arr: unknown[], userObjectId: Types.ObjectId): boolean {
+  const target = userObjectId.toString();
+  return arr.some((id) => toStringId(id) === target);
+}
+
+function resolvePermissions(
+  doc: any,
+  userObjectId: Types.ObjectId,
+  userRole: string
+): Partial<EventRolePermissions> | null {
+  const isOrganizer = isInObjectIdArray(doc.organizerIds ?? [], userObjectId);
+  if (isOrganizer) {
+    return {
+      canEditEvent: true,
+      canManageMembers: true,
+      canPublish: true,
+      canManageSettings: true,
+      canModerateChat: true,
+      canExportData: true,
+    };
+  }
+
+  const isMember = isInObjectIdArray(doc.memberIds ?? [], userObjectId);
+  if (!isMember) return null;
+
+  return (doc.settings?.roles as any)?.[userRole] ?? {};
+}
+
+export function mapToFeaturedEventItem(
+  doc: any,
+  userObjectId?: Types.ObjectId
+): FeaturedEventItemResponse {
+  const reg = doc.settings?.registration;
+  const isOpenForRegistration = reg?.enabled === true;
+  const allowsDirectJoin = isOpenForRegistration && reg?.requireApproval !== true;
+  const maxParticipants = reg?.maxParticipants ?? null;
+  const memberCount = (doc.memberIds ?? []).length;
+  const availableVacancies =
+    maxParticipants != null ? Math.max(0, maxParticipants - memberCount) : null;
+  const isUserMember = userObjectId
+    ? isInObjectIdArray(doc.memberIds ?? [], userObjectId)
+    : false;
+
+  return {
+    id: toStringId(doc._id),
+    name: doc.name,
+    slug: doc.slug,
+    status: doc.status,
+    imageUrl: doc.image?.url ?? null,
+    startDate: doc.period?.startDate ?? null,
+    endDate: doc.period?.endDate ?? null,
+    locationName: doc.location?.name ?? null,
+    projectCount: (doc.projectIds ?? []).length,
+    memberCount,
+    shortDescription: doc.shortDescription ?? null,
+    isPublished: doc.isPublished ?? false,
+    isOpenForRegistration,
+    availableVacancies,
+    allowsDirectJoin,
+    isUserMember,
+  };
+}
+
+export function mapToMyEventItem(
+  doc: any,
+  userObjectId?: Types.ObjectId,
+  userRole?: string
+): MyEventItemResponse {
+  const base = mapToAppEventItem(doc, userObjectId, userRole);
+
+  let alertType: "upcoming_soon" | null = null;
+  if (doc.status === "upcoming" && doc.period?.startDate) {
+    const diffDays =
+      (new Date(`${doc.period.startDate}T00:00:00`).getTime() - Date.now()) /
+      86_400_000;
+    if (diffDays >= 0 && diffDays <= 7) alertType = "upcoming_soon";
+  }
+
+  return { ...base, alertType };
+}
+
+export function mapToCalendarEventItem(
+  doc: any,
+  userObjectId?: Types.ObjectId,
+): CalendarEventItemResponse {
+  const isUserOrganizer = userObjectId
+    ? isInObjectIdArray(doc.organizerIds ?? [], userObjectId)
+    : false;
+
+  return {
+    id: toStringId(doc._id),
+    name: doc.name,
+    slug: doc.slug,
+    status: doc.status,
+    isPublished: doc.isPublished ?? false,
+    startDate: doc.period?.startDate,
+    endDate: doc.period?.endDate ?? null,
+    imageUrl: doc.image?.url ?? null,
+    locationName: doc.location?.name ?? null,
+    isUserOrganizer,
+    updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : undefined,
+  };
+}
+
+export function mapToAppEventItem(
+  doc: any,
+  userObjectId?: Types.ObjectId,
+  userRole?: string
+): AppEventItemResponse {
+  const memberIds: unknown[] = doc.memberIds ?? [];
+  const memberCount = memberIds.length;
+  const projectCount = (doc.projectIds ?? []).length;
+
+  const isEventMember = userObjectId
+    ? isInObjectIdArray(memberIds, userObjectId)
+    : false;
+  const isUserOrganizer = userObjectId
+    ? isInObjectIdArray(doc.organizerIds ?? [], userObjectId)
+    : false;
+
+  const reg = doc.settings?.registration;
+  const isOpenForRegistration = reg?.enabled === true;
+  const allowsDirectJoin = isOpenForRegistration && reg?.requireApproval !== true;
+
+  const perms =
+    userObjectId && userRole
+      ? resolvePermissions(doc, userObjectId, userRole)
+      : isUserOrganizer
+        ? ({
+            canEditEvent: true,
+            canManageMembers: true,
+            canPublish: true,
+            canManageSettings: true,
+            canModerateChat: true,
+            canExportData: true,
+          } as Partial<EventRolePermissions>)
+        : null;
+
+  return {
+    id: toStringId(doc._id),
+    name: doc.name,
+    slug: doc.slug,
+    status: doc.status,
+    isPublished: doc.isPublished ?? false,
+    imageUrl: doc.image?.url ?? null,
+    startDate: doc.period?.startDate ?? null,
+    endDate: doc.period?.endDate ?? null,
+    locationName: doc.location?.name ?? null,
+    projectCount,
+    memberCount,
+    updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : undefined,
+    isUserOrganizer,
+    isEventMember,
+    canEditEvent: perms?.canEditEvent,
+    canManageMembers: perms?.canManageMembers,
+    canPublish: perms?.canPublish,
+    canManageSettings: perms?.canManageSettings,
+    canModerateChat: perms?.canModerateChat,
+    canExportData: perms?.canExportData,
+    allowsDirectJoin,
+    isOpenForRegistration,
+  };
+}

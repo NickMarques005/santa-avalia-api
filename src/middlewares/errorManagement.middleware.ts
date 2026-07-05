@@ -28,7 +28,7 @@ export const errorManagementMiddleware: ErrorRequestHandler = (
 
   // Errors de http
   if (err instanceof HttpError) {
-    handleError({ res, status: err.statusCode, error: err.message });
+    handleError({ res, status: err.statusCode, error: err.message, code: err.code as any });
     return;
   }
 

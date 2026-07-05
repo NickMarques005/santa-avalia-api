@@ -27,6 +27,7 @@ export interface IAcademicEvent {
   projectIds?: Types.ObjectId[]; // projetos vinculados
   settings?: EventSettings | null;
   isPublished: boolean;
+  isFeatured: boolean;
   status?: EventStatus | null;
 }
 

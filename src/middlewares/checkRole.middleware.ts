@@ -11,8 +11,6 @@ export const checkRoleMiddleware = (allowedRoles: UserRoleType[]) => {
     const user = req.user;
     const role = user?.role as UserRoleType;
 
-    console.log("Check User Role", user);
-
     if (!role || !allowedRoles.includes(role)) {
       handleError({
         res,

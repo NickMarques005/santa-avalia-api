@@ -1,16 +1,20 @@
-
 import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
 import { WithAudit } from "../../audit/audit.types";
 
-export type ProjectStatus = "draft" | "submitted" | "presented" | "not_presented";
+export type ProjectStatus =
+  | "draft"
+  | "submitted"
+  | "presented"
+  | "not_presented";
 
 /** Membro do grupo */
 export interface ProjectGroupMember {
   id: string;
   name: string;
   email?: string | null;
-  ra?: string | null;      // registro acadêmico (caso necessário)
+  ra?: string | null;
   avatar?: string | null;
+  avatarId?: string | null;
   isLeader?: boolean;
 }
 
@@ -19,13 +23,14 @@ export interface ProjectBase {
   id: string;
   name: string;
   description?: string | null;
+  image?: { url: string; imageId: string | null } | null;
   groupMembers: ProjectGroupMember[];
-  formIds: string[];       // forms aplicados ao projeto
-  eventId: string;         // evento
-  disciplineIds?: string[]; // disciplinas relacionadas
+  formIds: string[];
+  eventId: string;
+  disciplineIds?: string[];
   totalGrade?: number | null;
   status?: ProjectStatus;
-  submissionDate?: string | null; // ISO string
+  submissionDate?: string | null;
 }
 
 /** Projeto com audit (createdAt/updatedAt) */

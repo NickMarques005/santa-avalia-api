@@ -6,6 +6,7 @@ import { firebaseAuthService } from "@resources/firebase";
 
 import {
   BadRequestError,
+  ForbiddenError,
   NotFoundError,
   UnauthorizedError,
 } from "@utils/errors";
@@ -61,15 +62,10 @@ export const signInService = {
       throw new BadRequestError("Sua conta ainda não foi verificada.");
     }
 
-    if (user.status === "awaiting_approval") {
-      throw new UnauthorizedError(
-        "Sua conta aguarda aprovação de um administrador. Você será notificado quando o acesso for liberado.",
-      );
-    }
-
     if (user.status === "inactive") {
-      throw new UnauthorizedError(
-        "Sua conta foi desativada. Entre em contato com o administrador.",
+      throw new ForbiddenError(
+        "Sua conta foi desativada. Solicite a reativação pelo link enviado ao seu e-mail.",
+        "ACCOUNT_INACTIVE",
       );
     }
   },
@@ -79,16 +75,26 @@ export const signInService = {
     ipAddress: string,
     userAgent: string,
     sessionOnly?: boolean,
-  ): Promise<{ sessionCookie: string; sessionId: string; options: CookieOptions }> {
+  ): Promise<{ sessionCookie: string; sessionId: string; options: CookieOptions; userStatus: string }> {
     const expiresIn = sessionOnly
       ? sessionCookieDuration.SHORT
       : sessionCookieDuration.LONG;
 
     try {
+      const decodedIdToken = await firebaseAuthService.customToken.verify(userIdToken);
+
+      // Proteção contra bypass: verifica status antes de criar o cookie
+      const user = await userRepository.findUserByUid(decodedIdToken.uid);
+      if (!user) throw new NotFoundError("Usuário não encontrado.");
+      if (user.status === "inactive") {
+        throw new ForbiddenError(
+          "Sua conta foi desativada. Solicite a reativação pelo link enviado ao seu e-mail.",
+          "ACCOUNT_INACTIVE",
+        );
+      }
+
       const sessionCookie =
         await firebaseAuthService.sessionCookies.createSessionCookie(userIdToken, expiresIn);
-
-      const decodedIdToken = await firebaseAuthService.customToken.verify(userIdToken);
 
       const sessionId = await addSessionInternal({
         uid: decodedIdToken.uid,
@@ -101,8 +107,9 @@ export const signInService = {
         maxAge: sessionOnly ? undefined : expiresIn,
       };
 
-      return { sessionCookie, sessionId, options };
+      return { sessionCookie, sessionId, options, userStatus: user.status };
     } catch (err: any) {
+      if (err instanceof ForbiddenError || err instanceof NotFoundError) throw err;
       handleFirebaseError(err);
       throw new BadRequestError("Erro ao criar sessão. Tente novamente mais tarde.");
     }

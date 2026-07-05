@@ -2,6 +2,13 @@ import { Request, Response, NextFunction } from "express";
 import { firebaseAuthService } from "../resources/firebase";
 import { handleError } from "../utils/handlers/response/responseHandler";
 import { asyncHandler } from "../utils/handlers/async/asyncHandler";
+import { getUserRoleByUid } from "@domains/users/services/userRole.service";
+import { BASE_COOKIE_OPTIONS } from "@domains/auth/constants/session.constant";
+
+const clearSessionCookies = (res: Response) => {
+  res.clearCookie("__session", BASE_COOKIE_OPTIONS);
+  res.clearCookie("__sessionId", BASE_COOKIE_OPTIONS);
+};
 
 export const isAuthenticatedMiddleware = asyncHandler(
   async (req: Request, res: Response, next: NextFunction) => {
@@ -19,24 +26,49 @@ export const isAuthenticatedMiddleware = asyncHandler(
 
       const decodedClaims =
         await firebaseAuthService.sessionCookies.verifySessionCookie(
-          sessionCookie
+          sessionCookie,
         );
-      req.user = decodedClaims;
+
+      const userInfo = await getUserRoleByUid(decodedClaims.uid);
+
+      if (!userInfo) {
+        return handleError({
+          res,
+          status: 401,
+          error: "Usuário não encontrado ou inativo.",
+          code: "USER_NOT_FOUND",
+        });
+      }
+
+      if (userInfo.status === "inactive") {
+        try {
+          await firebaseAuthService.sessionCookies.revokeRefreshTokens(decodedClaims.uid);
+        } catch (revokeErr) {
+          // Falha na revogação não impede o logout — cookie é limpo de qualquer forma
+          console.error("Erro ao revogar tokens Firebase:", revokeErr);
+        }
+        clearSessionCookies(res);
+        return handleError({
+          res,
+          status: 401,
+          error: "Sua conta foi desativada. Você foi desconectado.",
+          code: "ACCOUNT_INACTIVE",
+        });
+      }
+
+      req.user = {
+        uid: decodedClaims.uid,
+        email: decodedClaims.email,
+        role: userInfo.role,
+      };
+
       next();
     } catch (err) {
       console.error("Erro na verificação da autenticação: ", err);
 
       const error = err as { code?: string; message?: string };
 
-      // Limpa o cookie se houver erro e o cookie existir
-      if (req.cookies?.__session) {
-        res.clearCookie("__session", {
-          path: "/",
-          httpOnly: true,
-          secure: true,
-          sameSite: "strict",
-        });
-      }
+      clearSessionCookies(res);
 
       const isSessionError =
         error.code === "auth/session-cookie-expired" ||
@@ -52,5 +84,5 @@ export const isAuthenticatedMiddleware = asyncHandler(
         code: "SESSION_EXPIRED",
       });
     }
-  }
+  },
 );

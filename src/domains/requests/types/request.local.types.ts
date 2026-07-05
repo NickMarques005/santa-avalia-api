@@ -1,38 +1,63 @@
 import { WithDocument } from "@app-types/models/generic.model.types";
-import { Types, Document } from "mongoose";
+import { Types } from "mongoose";
 
 export type RequestType =
-  | "role_change_request"
   | "account_validation"
-  | "team_join_request"
-  | "permission_request";
+  | "account_reactivation"
+  | "role_change"
+  | "event_access"
+  | "project_evaluation";
 
-export type RequestStatus = "pending" | "approved" | "rejected" | "expired";
+export type RequestStatus = "pending" | "approved" | "rejected";
+
+export type RequestStatusFilterType = "pending" | "answered" | "expired";
 
 export type RequestPriority = "low" | "medium" | "high" | "urgent";
+
+export const REQUEST_SORT_VALUES = [
+  "dateDesc",
+  "dateAsc",
+  "nameAsc",
+  "nameDesc",
+  "priorityDesc",
+  "priorityAsc",
+] as const;
+
+// dateDesc/dateAsc/nameAsc/nameDesc herdam de GlobalSorterValue; priorityDesc/Asc são específicos de requests
+export type RequestSortType = (typeof REQUEST_SORT_VALUES)[number];
 
 export interface IRequest {
   type: RequestType;
   status: RequestStatus;
   priority: RequestPriority;
+  priorityOrder: number;
   requesterId: Types.ObjectId;
+  requesterName: string;
   title: string;
   message: string;
-  requestedRole?: string | null;
-  requestedTeam?: string | null;
-  requestedPermissions?: string[];
-  expiresAt?: Date | null;
-  reviewedAt?: Date | null;
-  reviewedById?: string | null; // Firebase UID do admin que revisou
-  rejectionReason?: string | null;
+  // role_change_request
+  requestedRole?: string;
+  // event_access_request
+  eventId?: string;
+  eventTitle?: string;
+  // project_evaluation_request
+  projectId?: string;
+  projectTitle?: string;
+  formId?: string;
+  formTitle?: string;
+  expiresAt?: Date;
+  reviewedAt?: Date;
+  reviewedById?: Types.ObjectId;
+  rejectionReason?: string;
 }
 
-export type RequestDocument = WithDocument<IRequest>
+export type RequestDocument = WithDocument<IRequest>;
 
 export type FindRequestsOpts = {
   type?: RequestType;
-  status?: RequestStatus;
+  statusFilter?: RequestStatusFilterType;
   priority?: RequestPriority;
+  sort?: RequestSortType;
   search?: string;
   skip?: number;
   limit?: number;
@@ -42,14 +67,15 @@ export type CreateRequestPayload = {
   type: RequestType;
   priority: RequestPriority;
   requesterId: Types.ObjectId | string;
+  requesterName: string;
   title: string;
   message: string;
   requestedRole?: string;
+  eventId?: string;
+  eventTitle?: string;
+  projectId?: string;
+  projectTitle?: string;
+  formId?: string;
+  formTitle?: string;
   expiresAt?: Date;
-};
-
-export type FindBinUsersOpts = {
-  search?: string;
-  skip?: number;
-  limit?: number;
 };

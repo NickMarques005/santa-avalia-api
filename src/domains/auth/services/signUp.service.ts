@@ -131,6 +131,7 @@ export const signUpService = {
           type: "account_validation",
           priority: "high",
           requesterId: new Types.ObjectId(user._id.toString()),
+          requesterName: user.name,
           title: `Validação de conta — ${user.name}`,
           message: `${user.name} (${user.email}) concluiu o cadastro e aguarda aprovação para acessar o sistema.`,
           expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),

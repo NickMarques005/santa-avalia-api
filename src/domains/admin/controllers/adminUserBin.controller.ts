@@ -5,17 +5,24 @@ import {
   handleSuccess,
 } from "@utils/handlers/response/responseHandler";
 import { adminUserBinService } from "../services/adminUserBin.service";
-import { ListBinQuerySchema } from "../dtos/request/adminUserBin.dto";
+import {
+  ListBinQuerySchema,
+  BulkRestoreUsersSchema,
+  BulkDeleteUsersSchema,
+} from "../dtos/request/adminUserBin.dto";
 
 export const adminUserBinController = {
   listBinUsers: asyncHandler(async (req: Request, res: Response) => {
     const query = ListBinQuerySchema.parse(req.query);
+
     try {
       const result = await adminUserBinService.listBinUsers(query);
+
       return handleSuccess({
         res,
         message: "Lixeira listada com sucesso.",
-        data: result,
+        data: result.users,
+        meta: result.meta,
         type: "users",
       });
     } catch (error: any) {
@@ -29,6 +36,8 @@ export const adminUserBinController = {
 
   restoreUser: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
+
+    console.log(id);
     try {
       const user = await adminUserBinService.restoreUser(id);
       return handleSuccess({
@@ -93,6 +102,42 @@ export const adminUserBinController = {
         res,
         status: error.statusCode ?? 500,
         error: error.message ?? "Erro ao esvaziar lixeira.",
+      });
+    }
+  }),
+
+  restoreManyUsers: asyncHandler(async (req: Request, res: Response) => {
+    const { ids } = BulkRestoreUsersSchema.parse(req.body);
+    try {
+      const result = await adminUserBinService.restoreManyUsers(ids);
+      return handleSuccess({
+        res,
+        message: `${result.restoredCount} usuário(s) restaurado(s) com sucesso.`,
+        data: result,
+      });
+    } catch (error: any) {
+      return handleError({
+        res,
+        status: error.statusCode ?? 500,
+        error: error.message ?? "Erro ao restaurar usuários.",
+      });
+    }
+  }),
+
+  permanentDeleteManyUsers: asyncHandler(async (req: Request, res: Response) => {
+    const { ids } = BulkDeleteUsersSchema.parse(req.body);
+    try {
+      const result = await adminUserBinService.permanentDeleteManyUsers(ids);
+      return handleSuccess({
+        res,
+        message: `${result.deletedCount} usuário(s) excluído(s) permanentemente.`,
+        data: result,
+      });
+    } catch (error: any) {
+      return handleError({
+        res,
+        status: error.statusCode ?? 500,
+        error: error.message ?? "Erro ao excluir usuários permanentemente.",
       });
     }
   }),

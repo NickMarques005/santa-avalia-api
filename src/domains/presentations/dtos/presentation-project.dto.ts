@@ -1,0 +1,34 @@
+import { z } from "zod";
+
+const PresentationProjectMemberDto = z.object({
+  name: z.string().min(1, "Nome do membro obrigatório"),
+  email: z.string().email("Email inválido").optional().nullable(),
+  ra: z.string().optional().nullable(),
+  isLeader: z.boolean().default(false),
+});
+
+const PresentationImageDto = z.object({
+  url: z.string().url("URL inválida"),
+  imageId: z.string().min(1),
+});
+
+export const CreatePresentationProjectDto = z.object({
+  name: z.string().min(2, "Nome deve ter no mínimo 2 caracteres").max(120),
+  description: z.string().max(1000).optional().nullable(),
+  image: PresentationImageDto.optional().nullable(),
+  groupMembers: z.array(PresentationProjectMemberDto).optional(),
+});
+
+export const UpdatePresentationProjectDto = z
+  .object({
+    name: z.string().min(2).max(120).optional(),
+    description: z.string().max(1000).optional().nullable(),
+    image: PresentationImageDto.optional().nullable(),
+    groupMembers: z.array(PresentationProjectMemberDto).optional(),
+  })
+  .refine((data) => Object.values(data).some((v) => v !== undefined), {
+    message: "Nenhum campo para atualizar.",
+  });
+
+export type CreatePresentationProjectInput = z.infer<typeof CreatePresentationProjectDto>;
+export type UpdatePresentationProjectInput = z.infer<typeof UpdatePresentationProjectDto>;

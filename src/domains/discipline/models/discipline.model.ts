@@ -19,9 +19,13 @@ const DisciplineSchema = new Schema<DisciplineDocument>(
     templateId: { type: String, default: null },
     templateVersion: { type: Number, default: null },
     templateSnapshot: { type: Schema.Types.Mixed, default: null }, // snapshot resumido do template para preservar histórico quando necessário
-    eventId: { type: String, default: null }, // evento ao qual a disciplina pertence (opcional)
+    eventId: { type: String, default: null },
+    image: {
+      type: new Schema({ url: { type: String, required: true }, imageId: { type: String, default: null } }, { _id: false }),
+      default: null,
+    },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 // plugins
@@ -35,7 +39,7 @@ DisciplineSchema.plugin(auditPlugin);
  */
 DisciplineSchema.index(
   { eventId: 1, name: 1 },
-  { unique: true, partialFilterExpression: { isDeleted: false } }
+  { unique: true, partialFilterExpression: { isDeleted: false } },
 );
 
 // índice para busca global por nome

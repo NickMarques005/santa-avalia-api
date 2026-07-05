@@ -1,0 +1,49 @@
+import { z } from "zod";
+import { Types } from "mongoose";
+
+const ProjectImageDto = z
+  .object({
+    url: z.string().url("URL de imagem inválida"),
+    imageId: z.string().nullable().default(null),
+  })
+  .optional()
+  .nullable();
+
+const ProjectGroupMemberDto = z.object({
+  name: z.string().min(1, "Nome do membro obrigatório"),
+  email: z.email("Email inválido").optional().nullable(),
+  ra: z.string().optional().nullable(),
+  avatar: z.string().url("URL de avatar inválida").optional().nullable(),
+  avatarId: z.string().optional().nullable(),
+  isLeader: z.boolean().default(false),
+});
+
+const objectIdField = z.string().refine((v) => Types.ObjectId.isValid(v), {
+  message: "ID inválido",
+});
+
+export const CreateProjectDto = z.object({
+  name: z.string().min(1, "Nome obrigatório").max(150),
+  description: z.string().max(1000).optional(),
+  image: ProjectImageDto,
+  groupMembers: z
+    .array(ProjectGroupMemberDto)
+    .min(1, "Pelo menos um membro é obrigatório"),
+  disciplineIds: z.array(objectIdField).optional(),
+});
+
+export const UpdateProjectDto = z
+  .object({
+    name: z.string().min(1).max(150).optional(),
+    description: z.string().max(1000).optional(),
+    image: ProjectImageDto,
+    groupMembers: z.array(ProjectGroupMemberDto).min(1).optional(),
+    disciplineIds: z.array(objectIdField).optional(),
+    submissionDate: z.string().datetime({ offset: true }).optional().nullable(),
+  })
+  .refine((data) => Object.values(data).some((v) => v !== undefined), {
+    message: "Nenhum campo para atualizar.",
+  });
+
+export type CreateProjectInput = z.infer<typeof CreateProjectDto>;
+export type UpdateProjectInput = z.infer<typeof UpdateProjectDto>;

@@ -5,7 +5,8 @@ import {
     signInController,
     singleSignOnController,
     resetPasswordController,
-    customTokenController
+    customTokenController,
+    accountReactivationController,
 } from "../controllers";
 import { identifyCurrentUserSessionMiddleware } from "@middlewares/identifyCurrentUserSession.middleware";
 
@@ -29,6 +30,10 @@ authRouter.post("/sso/sign-in", singleSignOnController.ssoSignIn);
 authRouter.post("/password/request-reset", resetPasswordController.requestReset);
 authRouter.get("/password/validate-token", resetPasswordController.validateToken);
 authRouter.post("/password/change", resetPasswordController.changePassword);
+
+/** Reativação de Conta (inactive) */
+authRouter.post("/reactivation/request-token", accountReactivationController.requestReactivationToken);
+authRouter.post("/reactivation/confirm", accountReactivationController.confirmReactivationToken);
 
 /** Custom Token */
 authRouter.get("/token/custom", isAuthenticatedMiddleware, customTokenController.getCustomToken);
