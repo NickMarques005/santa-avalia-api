@@ -1,16 +1,84 @@
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
 import { IProjectGroupMember } from "@app-types/models/project.model.types";
-import { Project } from "@app-types/features/project/project.types";
+import { CompactDisciplineLink, Project, ProjectStatus } from "@app-types/features/project/project.types";
 import { ProjectRepository } from "../repositories/project.repository";
 import { CreateProjectInput, UpdateProjectInput } from "../dtos/project.dto";
 import * as userRepo from "@domains/users/repositories/user.repository";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
-import { processImageService } from "@resources/cloudinary/services/processImageService";
+import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
+import { objectStorageService } from "@resources/storage/services/objectStorage.service";
 import { TEMP_FOLDER } from "@app-types/storage/storagePaths.types";
+import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
+import { getRecentActivityForResource, recordEventActivity } from "@domains/activities/services/eventActivity.service";
+import { recordBulkActivity } from "@domains/activities/helpers/recordBulkActivity.helper";
+import { buildBulkActivityMessage } from "@domains/activities/helpers/bulkActivityMessage.helper";
+import { emitResourceSocket } from "@domains/events/helpers/emitResourceSocket.helper";
+import { checkAndNotifyMainTaskProgress } from "@domains/events/services/eventMainTasks.service";
+import { EventActivityKind, EventActivityLogEntry } from "@app-types/features/activity/activity.types";
+import { EventResourceSubType } from "@app-types/features/event/event.socket.types";
+import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
+import { FormAssignmentService } from "@domains/formAssignments/services/formAssignment.service";
+import { FormModel } from "@domains/forms/models/form.model";
+import { DisciplineRepository } from "@domains/discipline/repositories/discipline.repository";
+import { withAvatarUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
+import { createEntityFormatter } from "@utils/helpers/format/entityFormatter.helper";
 
-const fmt = <T = Project>(doc: unknown): T =>
-  formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as T;
+const fmt = createEntityFormatter<Project>(withAvatarUrl);
+
+/**
+ * EventActivity + socket kind:"resource" para mudanças em Project.
+ * Best-effort — nunca derruba a resposta da request.
+ */
+const notifyProjectChange = async (
+  project: Project,
+  userId: string | null | undefined,
+  subType: EventResourceSubType,
+  kind: EventActivityKind,
+  message: string,
+  opts?: { skipActivity?: boolean },
+) => {
+  try {
+    const actingUser = userId ? await userRepo.findUserByUid(userId) : null;
+    const actor = actingUser ? buildActivityActor(actingUser) : undefined;
+
+    // skipActivity: usado pelo bulk (deleteManyProjectsService/
+    // archiveManyProjectsService), que grava 1 única EventActivity resumindo
+    // o lote inteiro em vez de 1 por item.
+    if (!opts?.skipActivity) {
+      await recordEventActivity({
+        eventId: project.eventId,
+        kind,
+        scope: "project",
+        message,
+        entity: { type: "project", label: project.name },
+        actor,
+        resources: { projectId: project.id },
+      });
+    }
+
+    emitResourceSocket(
+      project.eventId,
+      "project",
+      subType,
+      project.id,
+      actor?.id ?? userId ?? "system",
+      subType === "project_deleted" ? undefined : project,
+    );
+  } catch (err) {
+    console.error("(notifyProjectChange) Falha ao registrar activity/emitir socket:", err);
+  }
+};
+
+/**
+ * Calcula o status derivado do projeto a partir do agregado de Evaluation
+ * vinculadas. `Evaluation` ainda não existe de verdade no backend (model
+ * quase vazio, sem status/link a FormAssignment) — a Tarefa 4 implementa a
+ * agregação real. Até lá, retorna sempre "scheduled" (mesmo valor default do
+ * schema), deixando o encaixe pronto sem bloquear esta fase.
+ */
+export const computeProjectStatus = async (_projectId: string): Promise<ProjectStatus> => {
+  return "scheduled";
+};
 
 type CreateOpts = CreateProjectInput & {
   eventId: string;
@@ -23,15 +91,7 @@ export const createProjectService = async (opts: CreateOpts): Promise<Project> =
   if (!Types.ObjectId.isValid(eventId)) throw new BadRequestError("eventId inválido.");
 
   // Resolve createdBy: Firebase UID → MongoDB ObjectId
-  let createdByOid: Types.ObjectId | null = null;
-  if (createdBy) {
-    if (Types.ObjectId.isValid(createdBy)) {
-      createdByOid = new Types.ObjectId(createdBy);
-    } else {
-      const user = await userRepo.findUserByUid(createdBy);
-      if (user) createdByOid = user._id as Types.ObjectId;
-    }
-  }
+  const createdByOid = await resolveUserObjectId(createdBy);
 
   // Evita duplicidade por (eventId + name) — complementa o índice único do modelo
   const existing = await ProjectRepository.findPaged({ eventId, page: 1, limit: 1 });
@@ -48,7 +108,7 @@ export const createProjectService = async (opts: CreateOpts): Promise<Project> =
     ? { url: rawImage.url, imageId: rawImage.imageId ?? null }
     : null;
   if (projectImage?.imageId?.startsWith(`${TEMP_FOLDER}/`)) {
-    const moved = await processImageService.moveImageFromTemp(projectImage.imageId, "project");
+    const moved = await objectStorageService.moveImageFromTemp(projectImage.imageId, "project");
     projectImage = { url: moved.newUrl, imageId: moved.newPublicId };
   }
 
@@ -57,7 +117,7 @@ export const createProjectService = async (opts: CreateOpts): Promise<Project> =
     groupMembers.map(async (m) => {
       const avatarId = (m as any).avatarId as string | null | undefined;
       if (!avatarId?.startsWith(`${TEMP_FOLDER}/`)) return m as unknown as IProjectGroupMember;
-      const moved = await processImageService.moveImageFromTemp(avatarId, "project-group-member");
+      const moved = await objectStorageService.moveImageFromTemp(avatarId, "project-group-member");
       return { ...m, avatar: moved.newUrl, avatarId: moved.newPublicId } as unknown as IProjectGroupMember;
     }),
   );
@@ -71,31 +131,156 @@ export const createProjectService = async (opts: CreateOpts): Promise<Project> =
     disciplineIds: disciplineOids,
     formIds: [],
     evaluationIds: [],
-    status: "draft",
+    // status não é setado aqui — sempre derivado (default "scheduled" do schema).
+    isPublished: false,
     createdBy: createdByOid,
   });
 
-  return fmt(created);
+  const projectOut = fmt<Project>(created);
+  notifyProjectChange(projectOut, createdBy, "project_created", "project-created", `Projeto "${projectOut.name}" foi criado.`);
+  // resources (EventMainTask) pode ter virado true com essa criação.
+  checkAndNotifyMainTaskProgress(projectOut.eventId, createdBy);
+  return projectOut;
 };
 
 export const getProjectByIdService = async (id: string): Promise<Project> => {
   if (!Types.ObjectId.isValid(id)) throw new BadRequestError("ID inválido.");
   const project = await ProjectRepository.findById(id);
   if (!project) throw new NotFoundError("Projeto não encontrado.");
-  return fmt(project);
+  const out = fmt<Project>(project);
+  const isScheduled = out.isPublished && (await FormAssignmentRepository.isProjectScheduled(id));
+  return { ...out, isScheduled };
+};
+
+/**
+ * Toda rota de projeto é aninhada em `/events/:eventId/projects` — sem isso,
+ * alguém com permissão no evento A poderia ler/editar/remover um projeto do
+ * evento B só sabendo o id.
+ */
+export const assertProjectBelongsToEvent = async (id: string, eventId: string): Promise<Project> => {
+  const project = await getProjectByIdService(id);
+  if (project.eventId !== eventId) {
+    throw new NotFoundError("Projeto não encontrado neste evento.");
+  }
+  return project;
+};
+
+/**
+ * Detail page (GET by id): mesma coisa que `assertProjectBelongsToEvent`,
+ * mais `recentActivity`. Separado do assert de ownership porque este último
+ * também é usado nos caminhos de escrita, onde essa query extra seria
+ * desperdício.
+ */
+export const getProjectDetailService = async (
+  id: string,
+  eventId: string,
+): Promise<Project & { recentActivity: EventActivityLogEntry[] }> => {
+  const project = await assertProjectBelongsToEvent(id, eventId);
+  const recentActivity = await getRecentActivityForResource(eventId, "projectId", project.id);
+  return { ...project, recentActivity };
+};
+
+/**
+ * Resolve `compactDisciplines` (tag reduzida, sem projectsCount/etc — ver
+ * `CompactDisciplineLink`) para uma página já paginada de projetos, numa
+ * única query pela união dos `disciplineIds` da página (não por projeto —
+ * evita N+1). Só chamada quando `?include=compactDisciplines` é pedido,
+ * já que a maioria dos consumidores de `listProjectsService` não precisa.
+ */
+const attachCompactDisciplines = async (items: Project[], eventId?: string | null): Promise<Project[]> => {
+  const unionIds = Array.from(new Set(items.flatMap((p) => p.disciplineIds ?? [])));
+  if (unionIds.length === 0) return items;
+
+  const disciplines = await DisciplineRepository.findPaged({
+    eventId: eventId ?? undefined,
+    ids: unionIds,
+    limit: unionIds.length,
+  });
+  const disciplineMap = new Map<string, CompactDisciplineLink>(
+    disciplines.map((d: any) => [
+      String(d._id),
+      {
+        id: String(d._id),
+        name: d.name,
+        avatarUrl: d.image?.url ?? null,
+        academicResponsibleName: d.academicResponsibles?.[0]?.name ?? null,
+      },
+    ]),
+  );
+
+  return items.map((p) => ({
+    ...p,
+    compactDisciplines: (p.disciplineIds ?? [])
+      .map((id) => disciplineMap.get(id))
+      .filter((d): d is CompactDisciplineLink => Boolean(d)),
+  }));
 };
 
 export const listProjectsService = async (opts: {
   eventId?: string | null;
+  search?: string;
+  status?: string | null;
+  disciplineId?: string | null;
+  sort?: string | null;
+  needsAttention?: boolean | null;
+  isPublished?: boolean | null;
+  // "Agendado" de verdade hoje (ver `Project.isScheduled`) — true/false
+  // filtra, undefined/null não filtra por isso.
+  scheduled?: boolean | null;
   page?: number;
   limit?: number;
+  includeCompactDisciplines?: boolean;
+  ids?: string[] | null;
 }): Promise<{ items: Project[]; total: number; page: number; limit: number; totalPages: number }> => {
   const page = Math.max(1, opts.page ?? 1);
   const limit = Math.min(100, opts.limit ?? 10);
-  const result = await ProjectRepository.findPaged({ eventId: opts.eventId ?? undefined, page, limit });
+
+  // "Em atenção" = não publicado e sem nenhum FormAssignment vinculado. O 2º
+  // critério cruza outra collection, então resolvemos os ids a excluir aqui
+  // (fora do escopo de ProjectRepository) e passamos como $nin.
+  const needsAttention = Boolean(opts.needsAttention) && !!opts.eventId;
+  const excludeIds: string[] = needsAttention
+    ? await FormAssignmentRepository.findProjectIdsWithAssignmentByEvent(opts.eventId!)
+    : [];
+
+  // Calculado 1x pro evento inteiro (mesmo custo já aceito pra
+  // needsAttention acima) — serve tanto pro filtro `scheduled` quanto pra
+  // anotar `isScheduled` em cada item retornado, sem query por projeto.
+  const scheduledProjectIds = opts.eventId
+    ? new Set(await FormAssignmentRepository.findScheduledProjectIdsByEvent(opts.eventId))
+    : null;
+
+  let includeIds = opts.ids ?? null;
+  if (opts.scheduled === true && scheduledProjectIds) {
+    const scheduledArr = Array.from(scheduledProjectIds);
+    includeIds = includeIds ? includeIds.filter((id) => scheduledProjectIds.has(id)) : scheduledArr;
+  } else if (opts.scheduled === false && scheduledProjectIds) {
+    excludeIds.push(...Array.from(scheduledProjectIds));
+  }
+
+  const result = await ProjectRepository.findPaged({
+    eventId: opts.eventId ?? undefined,
+    search: opts.search,
+    status: opts.status,
+    disciplineId: opts.disciplineId,
+    sort: opts.sort,
+    isPublished: needsAttention ? false : opts.isPublished,
+    excludeIds: excludeIds.length > 0 ? excludeIds : null,
+    ids: includeIds,
+    page,
+    limit,
+  });
+  let items = result.items.map((p) => fmt<Project>(p));
+  items = items.map((p) => ({
+    ...p,
+    isScheduled: Boolean(p.isPublished && scheduledProjectIds?.has(p.id)),
+  }));
+  if (opts.includeCompactDisciplines) {
+    items = await attachCompactDisciplines(items, opts.eventId);
+  }
   return {
     ...result,
-    items: result.items.map((p) => fmt(p)),
+    items,
   };
 };
 
@@ -117,12 +302,12 @@ export const updateProjectService = async (
       const current = await ProjectRepository.findById(id);
       const oldImageId = (current as any)?.image?.imageId ?? null;
 
-      const moved = await processImageService.moveImageFromTemp(newImage.imageId, "project");
+      const moved = await objectStorageService.moveImageFromTemp(newImage.imageId, "project");
       newImage = { url: moved.newUrl, imageId: moved.newPublicId };
 
       if (oldImageId && oldImageId !== moved.newPublicId) {
         try {
-          await processImageService.deleteImage(oldImageId);
+          await objectStorageService.deleteImage(oldImageId);
         } catch (err) {
           console.warn("(updateProjectService) Falha ao deletar imagem antiga do Cloudinary:", err);
         }
@@ -137,7 +322,7 @@ export const updateProjectService = async (
       updates.groupMembers.map(async (m) => {
         const avatarId = (m as any).avatarId as string | null | undefined;
         if (!avatarId?.startsWith(`${TEMP_FOLDER}/`)) return m;
-        const moved = await processImageService.moveImageFromTemp(avatarId, "project-group-member");
+        const moved = await objectStorageService.moveImageFromTemp(avatarId, "project-group-member");
         return { ...m, avatar: moved.newUrl, avatarId: moved.newPublicId };
       }),
     );
@@ -149,78 +334,266 @@ export const updateProjectService = async (
   if (updates.submissionDate !== undefined) {
     payload.submissionDate = updates.submissionDate ? new Date(updates.submissionDate) : null;
   }
-  if (updatedBy && Types.ObjectId.isValid(updatedBy)) {
-    payload.updatedBy = new Types.ObjectId(updatedBy);
+  const updatedByOid = await resolveUserObjectId(updatedBy);
+  if (updatedByOid) {
+    payload.updatedBy = updatedByOid;
   }
 
   const updated = await ProjectRepository.updateById(id, payload as any);
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
-  return fmt(updated);
+  const projectOut = fmt<Project>(updated);
+  notifyProjectChange(projectOut, updatedBy, "project_updated", "project-updated", `Projeto "${projectOut.name}" foi atualizado.`);
+  return projectOut;
 };
 
-export const publishProjectService = async (
+// publishProjectService antigo (setava status="submitted", semântica de
+// "aluno enviou o projeto") foi removido na Fase 3 — esse conceito não
+// existe mais no modelo novo. Abaixo, a publicação de verdade (RDN 3.6).
+
+/**
+ * Publica o projeto (`isPublished: false → true`) — trava a configuração
+ * (disciplinas/formulários/avaliadores). Exige, nesta ordem:
+ * 1. Ao menos 1 FormAssignment vinculado ao projeto.
+ * 2. Cada FormAssignment referencia um Form com status "published".
+ * 3. Soma de relativeWeight dos FormAssignments = 100, SE algum estiver definido.
+ */
+export const publishProjectService = async (id: string, actorId?: string | null): Promise<Project> => {
+  const project = await getProjectByIdService(id);
+  if (project.isPublished) throw new ConflictError("Projeto já está publicado.");
+
+  const assignments = await FormAssignmentRepository.findByProject(id);
+  if (assignments.length === 0) {
+    throw new BadRequestError("Projeto precisa de ao menos um formulário vinculado (FormAssignment) para ser publicado.");
+  }
+
+  const forms = await FormModel.find({ _id: { $in: assignments.map((a) => a.formId) } })
+    .select("_id status")
+    .lean();
+  const statusByFormId = new Map(forms.map((f) => [String(f._id), f.status]));
+  const unpublished = assignments.find((a) => statusByFormId.get(String(a.formId)) !== "published");
+  if (unpublished) {
+    throw new BadRequestError("Todos os formulários vinculados precisam estar publicados.");
+  }
+
+  const withWeight = assignments.filter((a) => a.relativeWeight != null);
+  if (withWeight.length > 0) {
+    const sum = withWeight.reduce((acc, a) => acc + (a.relativeWeight ?? 0), 0);
+    if (Math.abs(sum - 100) > 0.001) {
+      throw new BadRequestError(`A soma dos pesos relativos definidos precisa ser 100 (atual: ${sum}).`);
+    }
+  }
+
+  const updated = await ProjectRepository.updateById(id, { isPublished: true, publishedAt: new Date() });
+  if (!updated) throw new NotFoundError("Projeto não encontrado.");
+  const projectOut = fmt<Project>(updated);
+  notifyProjectChange(projectOut, actorId, "project_published", "project-published", `Projeto "${projectOut.name}" foi publicado.`);
+  return projectOut;
+};
+
+/**
+ * Checa quantas Evaluation "completed" existem vinculadas a algum
+ * FormAssignment do projeto. `Evaluation` ainda não tem campo `status` nem
+ * link a FormAssignment (Tarefa 4 implementa isso de verdade) — por ora
+ * sempre retorna 0, um no-op preparado que não bloqueia nada ainda.
+ */
+export const countCompletedEvaluationsForProject = async (_projectId: string): Promise<number> => {
+  return 0;
+};
+
+/** Despublica livremente, a menos que já haja Evaluation "completed" vinculada — nesse caso, exige override de emergência. */
+export const unpublishProjectService = async (id: string, actorId?: string | null): Promise<Project> => {
+  const project = await getProjectByIdService(id);
+  if (!project.isPublished) throw new ConflictError("Projeto não está publicado.");
+
+  const completedCount = await countCompletedEvaluationsForProject(id);
+  if (completedCount > 0) {
+    throw new ConflictError(
+      "Este projeto tem avaliações concluídas vinculadas — use o override de emergência (organizador/admin).",
+    );
+  }
+
+  const updated = await ProjectRepository.updateById(id, { isPublished: false, publishedAt: null });
+  if (!updated) throw new NotFoundError("Projeto não encontrado.");
+  const projectOut = fmt<Project>(updated);
+  notifyProjectChange(projectOut, actorId, "project_unpublished", "project-unpublished", `Projeto "${projectOut.name}" foi despublicado.`);
+  return projectOut;
+};
+
+/**
+ * Despublica ignorando a checagem de Evaluation completed — ação de risco
+ * elevado, só organizer/admin (garantido pelo middleware de rota, não
+ * `canManageResources`). Sempre grava EventActivity com kind próprio para
+ * ficar destacado no histórico.
+ */
+export const emergencyUnpublishProjectService = async (id: string, actorId?: string | null): Promise<Project> => {
+  const project = await getProjectByIdService(id);
+  if (!project.isPublished) throw new ConflictError("Projeto não está publicado.");
+
+  const updated = await ProjectRepository.updateById(id, { isPublished: false, publishedAt: null });
+  if (!updated) throw new NotFoundError("Projeto não encontrado.");
+  const projectOut = fmt<Project>(updated);
+  notifyProjectChange(
+    projectOut,
+    actorId,
+    "project_unpublished",
+    "project-emergency-unpublished",
+    `Projeto "${projectOut.name}" foi despublicado via override de emergência.`,
+  );
+  return projectOut;
+};
+
+export const archiveProjectService = async (
   id: string,
-  updatedBy?: string | null,
+  archivedBy?: string | null,
+  opts?: { skipActivity?: boolean },
 ): Promise<Project> => {
-  if (!Types.ObjectId.isValid(id)) throw new BadRequestError("ID inválido.");
-
-  const project = await ProjectRepository.findById(id);
-  if (!project) throw new NotFoundError("Projeto não encontrado.");
-  if (project.status === "submitted") throw new ConflictError("Projeto já está submetido.");
-
-  const payload: Record<string, unknown> = { status: "submitted", submissionDate: new Date() };
-  if (updatedBy && Types.ObjectId.isValid(updatedBy)) {
-    payload.updatedBy = new Types.ObjectId(updatedBy);
-  }
-
-  const updated = await ProjectRepository.updateById(id, payload as any);
-  if (!updated) throw new NotFoundError("Projeto não encontrado.");
-  return fmt(updated);
-};
-
-export const archiveProjectService = async (id: string, archivedBy?: string | null): Promise<Project> => {
-  const archived = await ProjectRepository.setArchived(id, true, archivedBy);
+  const archivedByOid = await resolveUserObjectId(archivedBy);
+  const archived = await ProjectRepository.setArchived(id, true, archivedByOid);
   if (!archived) throw new NotFoundError("Projeto não encontrado.");
-  return fmt(archived);
+  const projectOut = fmt<Project>(archived);
+  notifyProjectChange(projectOut, archivedBy, "project_archived", "project-archived", `Projeto "${projectOut.name}" foi arquivado.`, opts);
+  return projectOut;
 };
 
-export const unarchiveProjectService = async (id: string, archivedBy?: string | null): Promise<Project> => {
-  const unarchived = await ProjectRepository.setArchived(id, false, archivedBy);
+export const unarchiveProjectService = async (
+  id: string,
+  archivedBy?: string | null,
+  opts?: { skipActivity?: boolean },
+): Promise<Project> => {
+  const archivedByOid = await resolveUserObjectId(archivedBy);
+  const unarchived = await ProjectRepository.setArchived(id, false, archivedByOid);
   if (!unarchived) throw new NotFoundError("Projeto não encontrado.");
-  return fmt(unarchived);
+  const projectOut = fmt<Project>(unarchived);
+  notifyProjectChange(projectOut, archivedBy, "project_unarchived", "project-unarchived", `Projeto "${projectOut.name}" foi desarquivado.`, opts);
+  return projectOut;
 };
 
 export const deleteProjectService = async (
   id: string,
   deletedBy?: string | null,
   hard = false,
+  opts?: { skipActivity?: boolean },
 ): Promise<Project | null> => {
   if (!Types.ObjectId.isValid(id)) throw new BadRequestError("ID inválido.");
 
   if (hard) {
     const d = await ProjectRepository.deleteById(id);
-    if (d) {
-      const imageId = (d as any)?.image?.imageId;
-      if (imageId) {
-        try { await processImageService.deleteImage(imageId); } catch {}
-      }
+    if (!d) return null;
+
+    // Rompe FormAssignments/ProjectSessionAssignments do projeto — sem isso
+    // ficariam órfãos, apontando pra um projeto que não existe mais.
+    await FormAssignmentService.cascadeUnlinkFormAssignmentsByProject(id);
+
+    const imageId = (d as any)?.image?.imageId;
+    if (imageId) {
+      try { await objectStorageService.deleteImage(imageId); } catch {}
     }
-    return d ? fmt(d) : null;
+    const projectOut = fmt<Project>(d);
+    notifyProjectChange(projectOut, deletedBy, "project_deleted", "project-deleted", `Projeto "${projectOut.name}" foi removido.`, opts);
+    return projectOut;
   }
 
-  const d = await ProjectRepository.softDeleteById(id, deletedBy ?? null);
+  const deletedByOid = await resolveUserObjectId(deletedBy);
+  const d = await ProjectRepository.softDeleteById(id, deletedByOid);
   if (!d) throw new NotFoundError("Projeto não encontrado.");
+
+  // Mesmo em soft delete, os vínculos precisam ser rompidos de verdade (não
+  // só "escondidos") — se o projeto for restaurado depois, os vínculos têm
+  // que ser refeitos do zero, não ressurgir sozinhos.
+  await FormAssignmentService.cascadeUnlinkFormAssignmentsByProject(id);
 
   const imageId = (d as any)?.image?.imageId;
   if (imageId) {
     try {
-      await processImageService.deleteImage(imageId);
+      await objectStorageService.deleteImage(imageId);
     } catch (err) {
       console.warn("(deleteProjectService) Falha ao deletar imagem do Cloudinary:", err);
     }
   }
 
-  return fmt(d);
+  const projectOut = fmt<Project>(d);
+  notifyProjectChange(projectOut, deletedBy, "project_deleted", "project-deleted", `Projeto "${projectOut.name}" foi removido.`, opts);
+  return projectOut;
+};
+
+/**
+ * Bulk-delete — mesmo padrão de `deleteManyFormsService`/
+ * `deleteManyDisciplinesService`: 1 endpoint só, loop sequencial não-
+ * transacional, 1 EventActivity resumindo o lote no fim (cada item ainda
+ * emite seu socket individual via `skipActivity`).
+ */
+export type DeleteManyProjectsResult = {
+  deleted: string[];
+  failed: { id: string; reason: string }[];
+};
+
+export const deleteManyProjectsService = async (
+  ids: string[],
+  eventId: string,
+  deletedBy?: string | null,
+  hard = false,
+): Promise<DeleteManyProjectsResult> => {
+  const deleted: string[] = [];
+  const failed: { id: string; reason: string }[] = [];
+
+  for (const id of ids) {
+    try {
+      await assertProjectBelongsToEvent(id, eventId);
+      await deleteProjectService(id, deletedBy, hard, { skipActivity: true });
+      deleted.push(id);
+    } catch (err: any) {
+      failed.push({ id, reason: err?.message || "Erro ao remover projeto" });
+    }
+  }
+
+  if (deleted.length > 0) {
+    await recordBulkActivity(
+      eventId,
+      deletedBy,
+      "project-deleted",
+      "project",
+      buildBulkActivityMessage(deleted.length, "projeto", "projetos", "removido", "removidos"),
+    );
+  }
+
+  return { deleted, failed };
+};
+
+export type ArchiveManyProjectsResult = {
+  archived: string[];
+  failed: { id: string; reason: string }[];
+};
+
+/** Bulk-archive — mesmo padrão de `deleteManyProjectsService`. */
+export const archiveManyProjectsService = async (
+  ids: string[],
+  eventId: string,
+  archivedBy?: string | null,
+): Promise<ArchiveManyProjectsResult> => {
+  const archived: string[] = [];
+  const failed: { id: string; reason: string }[] = [];
+
+  for (const id of ids) {
+    try {
+      await assertProjectBelongsToEvent(id, eventId);
+      await archiveProjectService(id, archivedBy, { skipActivity: true });
+      archived.push(id);
+    } catch (err: any) {
+      failed.push({ id, reason: err?.message || "Erro ao arquivar projeto" });
+    }
+  }
+
+  if (archived.length > 0) {
+    await recordBulkActivity(
+      eventId,
+      archivedBy,
+      "project-archived",
+      "project",
+      buildBulkActivityMessage(archived.length, "projeto", "projetos", "arquivado", "arquivados"),
+    );
+  }
+
+  return { archived, failed };
 };
 
 export const linkDisciplineService = async (
@@ -232,17 +605,34 @@ export const linkDisciplineService = async (
   }
   const updated = await ProjectRepository.addDisciplineToProject(projectId, disciplineId);
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
-  return fmt(updated);
+  const projectOut = fmt<Project>(updated);
+  const discipline = await DisciplineRepository.findByIdLean(disciplineId);
+  notifyProjectChange(
+    projectOut,
+    null,
+    "project_updated",
+    "project-updated",
+    `Disciplina "${discipline?.name ?? ""}" vinculada ao projeto "${projectOut.name}".`,
+  );
+  return projectOut;
 };
 
 export const ProjectService = {
   createProjectService,
+  computeProjectStatus,
   getProjectByIdService,
+  assertProjectBelongsToEvent,
+  getProjectDetailService,
   listProjectsService,
   updateProjectService,
   publishProjectService,
+  countCompletedEvaluationsForProject,
+  unpublishProjectService,
+  emergencyUnpublishProjectService,
   archiveProjectService,
+  archiveManyProjectsService,
   unarchiveProjectService,
   deleteProjectService,
+  deleteManyProjectsService,
   linkDisciplineService,
 };

@@ -60,6 +60,7 @@ export const isAuthenticatedMiddleware = asyncHandler(
         uid: decodedClaims.uid,
         email: decodedClaims.email,
         role: userInfo.role,
+        status: userInfo.status,
       };
 
       next();

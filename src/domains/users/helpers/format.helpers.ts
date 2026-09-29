@@ -1,4 +1,4 @@
-import { AppUser, FormattedUserData } from "@app-types/user/user.types";
+import { AppUser, CompactAppUser, FormattedUserData } from "@app-types/user/user.types";
 import {
   formatStoredUserFromDocument,
   formatUserData,
@@ -19,6 +19,23 @@ export const mapToAppUser = (user: any): AppUser => {
     avatar: user.avatar || "",
     role: user.role,
     recentEvents: user.recentEvents || undefined, // undefined se não existir
+  };
+};
+
+/**
+ * mapToCompactAppUser
+ * - Mesmo espírito de mapToAppUser, mas sem email — usado em listagens de
+ *   busca (ex: colaboradores pra adicionar num evento) onde o resultado é
+ *   exibido pra qualquer usuário que pesquisa, e email é dado sensível
+ *   demais pra aparecer numa lista de seleção.
+ */
+export const mapToCompactAppUser = (user: any): CompactAppUser => {
+  return {
+    id: user.id || user._id?.toString() || user.uid || "",
+    username: user.username,
+    name: user.name,
+    avatar: user.avatar || "",
+    role: user.role,
   };
 };
 

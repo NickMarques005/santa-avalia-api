@@ -20,6 +20,8 @@ export interface UserData {
   role: UserRoleType;
   isEmailVerified?: boolean;
   status: AppUserStatus;
+  /** true quando a conta foi criada pelo admin e o usuário ainda não definiu sua senha real */
+  requiresPasswordSetup?: boolean;
   avatar?: string;
   avatarId?: string | null;
   isDeleted?: boolean;
@@ -71,6 +73,7 @@ export interface AppUser {
 
 export interface CompactAppUser {
   id: string;
+  username?: string;
   name: string;
   avatar?: string;
   role: UserRoleType;

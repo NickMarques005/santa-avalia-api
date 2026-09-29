@@ -37,8 +37,6 @@ export const mapToRequestDto = (r: Record<string, any>): RequestResponseDto => {
     title: r.title,
     message: r.message,
     requestedRole: r.requestedRole ?? undefined,
-    eventId: r.eventId ?? undefined,
-    eventTitle: r.eventTitle ?? undefined,
     projectId: r.projectId ?? undefined,
     projectTitle: r.projectTitle ?? undefined,
     formId: r.formId ?? undefined,

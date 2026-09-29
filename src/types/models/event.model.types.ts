@@ -17,8 +17,16 @@ export interface IAcademicEvent {
   name: string;
   shortDescription?: string | null;
   slug?: string;
+  slugHistorico?: string[];
   description?: string | null;
   period?: EventPeriod | null;
+  /**
+   * Derivados de period/slots, recalculados sempre que period muda (ver
+   * effectiveEventDates.helper.ts). Não editáveis diretamente — existem para
+   * permitir sort/filter/status eficientes sem resolver recorrência em tempo de leitura.
+   */
+  effectiveStartAt?: Date | null;
+  effectiveEndAt?: Date | null;
   location?: EventLocation | null;
   image?: EventImage | null;
   organizerIds?: Types.ObjectId[]; // ids dos usuários organizadores (ObjectId)
@@ -27,8 +35,17 @@ export interface IAcademicEvent {
   projectIds?: Types.ObjectId[]; // projetos vinculados
   settings?: EventSettings | null;
   isPublished: boolean;
+  publishedAt?: Date | null;
   isFeatured: boolean;
   status?: EventStatus | null;
+  /**
+   * Guarda idempotência dos toasts de "marco"/"fase" concluídos
+   * (EventMainTask — checklist automático de progresso, sempre calculado ao
+   * vivo em computeEventMainTaskStatuses, nunca a fonte de verdade). Só
+   * evita re-disparar a celebração; nunca lido pra decidir o progresso em si.
+   */
+  completedMainTasks?: string[];
+  completedMainPhases?: number[];
 }
 
 /**
@@ -39,37 +56,3 @@ export interface IAcademicEvent {
 export type AcademicEventDocument = AuditableDocument<
   WithLifecycle<IAcademicEvent>
 >;
-
-/**
- * EVENT SCHEDULE
- */
-
-export type EventScheduleStatus =
-  | "scheduled"
-  | "started"
-  | "completed"
-  | "cancelled"
-  | "failed";
-
-export interface EventScheduleMeta {
-  location?: string | null;
-  meetingLink?: string | null;
-  note?: string | null;
-  [k: string]: any;
-}
-
-/**
- * EventSchedule - documento que representa uma ocorrência agendada (occurrence)
- */
-export interface IEventSchedule {
-  eventId: string | Types.ObjectId; // referência ao evento
-  slotId?: string | null; // opcional: id do slot que originou
-  slotSnapshot?: any | null; // snapshot do slot (denormalizado) para histórico
-  startsAt: Date; // data em UTC
-  endsAt: Date; // data em UTC
-  timezone?: string | null; // IANA timezone do slot/period (para display)
-  status: EventScheduleStatus;
-  meta?: EventScheduleMeta | null; // roomId, meetingLink, etc
-}
-
-export type EventScheduleDocument = AuditableDocument<IEventSchedule>;

@@ -11,7 +11,7 @@ const allowedOrigins = [
   process.env.FRONTEND_BASE_URL, // app principal
   process.env.FRONTEND_AUTH_URL, // app de autenticação
   "http://localhost:5173",        // Url de teste,
-  "https://192.168.1.164:443"    // Url host de teste
+  "https://localhost:443/"    // Url host de teste
 ];
 
 // Middlewares
@@ -25,7 +25,7 @@ app.use(cors({
     }
   },
   credentials: true,
-  allowedHeaders: ['Content-Type', 'Authorization', 'Access-Control-Request-Private-Network'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Google-Access-Token', 'Access-Control-Request-Private-Network'],
 }));
 
 // Responde o preflight OPTIONS manualmente
@@ -33,7 +33,7 @@ app.options(/.*/, (req, res) => {
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
   res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
   res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Google-Access-Token');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.sendStatus(204);
 });

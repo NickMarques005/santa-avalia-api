@@ -38,7 +38,8 @@ export const presentationController = {
       const { page, limit } = parsePageLimit(req);
       const status = req.query.status as string | undefined;
       const result = await presentationService.listPresentationsService({ uid, status, page, limit });
-      return handleSuccess({ res, data: result, type: "presentation" });
+      const { items, ...meta } = result;
+      return handleSuccess({ res, data: items, meta, type: "presentation" });
     } catch (error: any) {
       return handleError({ res, status: error.statusCode || 500, error: error.message });
     }
@@ -49,7 +50,8 @@ export const presentationController = {
       const { page, limit } = parsePageLimit(req);
       const status = req.query.status as string | undefined;
       const result = await presentationService.listAllPresentationsService({ status, page, limit });
-      return handleSuccess({ res, data: result, type: "presentation" });
+      const { items, ...meta } = result;
+      return handleSuccess({ res, data: items, meta, type: "presentation" });
     } catch (error: any) {
       return handleError({ res, status: error.statusCode || 500, error: error.message });
     }

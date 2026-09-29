@@ -9,7 +9,18 @@ export const EVENT_STATUSES = [
 ] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
 
-export const EVENT_VISIBILITIES = ["public", "private", "unlisted"] as const;
+/**
+ * Cruza dois eixos: listado (aparece em busca/listagem pra usuário logado) e
+ * exposto na rota pública sem auth (ainda não implementada — ver
+ * eventAvailable.repository.ts e retrieveEventById para o que já é aplicado).
+ *
+ *              | listado (logado) | link direto | rota pública sem auth |
+ * public       | sim               | sim          | sim                    |
+ * internal     | sim               | sim          | não                    |
+ * unlisted     | não               | sim          | sim, só por link       |
+ * private      | não               | não          | não                    |
+ */
+export const EVENT_VISIBILITIES = ["public", "internal", "unlisted", "private"] as const;
 export type EventVisibility = (typeof EVENT_VISIBILITIES)[number];
 
 /** papéis usados nas permissões do evento */
@@ -24,6 +35,8 @@ export interface EventImage {
 export interface EventLocation {
   name?: string;
   address?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 // validators

@@ -1,26 +1,70 @@
 import { Router } from "express";
-import { isAuthenticatedMiddleware } from "@middlewares/authenticateUser.middleware";
 import { loadEvent } from "@middlewares/loadEvent.middleware";
 import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
+import { requireEventMember } from "@middlewares/requireEventMember.middleware";
+import { requireEventNotArchived } from "@middlewares/requireEventNotArchived.middleware";
 import { eventInvitationController } from "../controllers/eventInvitation.controller";
 
-// Rotas montadas em /invitations
-const invitationRouter = Router();
-
-invitationRouter.use(isAuthenticatedMiddleware);
-
-// Responder a um convite ou solicitação (o targetId responde)
-invitationRouter.patch("/:invitationId", eventInvitationController.respondToInvitation);
-
-export default invitationRouter;
-
-// Rotas montadas em /events/:id/members pelo eventRouter
+/**
+ * Montado em /events/:id/invitations pelo eventRouter (mergeParams). Nesting
+ * sob /events/:id/... — não /events/:invitationId/... como o rascunho do RDN
+ * sugeriu — consistente com o resto do router de eventos, e o próprio
+ * service confere invitation.eventId contra req.params.id de graça.
+ */
 export const eventInvitationSubRouter = Router({ mergeParams: true });
 
-// POST /events/:id/members/invite — convidar usuário (requer canManageMembers)
+// Qualquer autenticado — checagens (membro já, registration.enabled,
+// !isPublished, etc.) são internas ao service.
 eventInvitationSubRouter.post(
-  "/invite",
+  "/entry-request",
   loadEvent,
-  requireEventPermission("canManageMembers"),
-  eventInvitationController.inviteMember
+  requireEventNotArchived,
+  eventInvitationController.createEntryRequest,
 );
+
+// Organizador ou canInviteGuests.
+eventInvitationSubRouter.post(
+  "/entry-invite",
+  loadEvent,
+  requireEventPermission("canInviteGuests"),
+  requireEventNotArchived,
+  eventInvitationController.createEntryInvite,
+);
+
+// Qualquer membro do evento (leitura).
+eventInvitationSubRouter.get(
+  "/",
+  loadEvent,
+  requireEventMember,
+  eventInvitationController.listInvitations,
+);
+
+eventInvitationSubRouter.post(
+  "/:invitationId/accept",
+  loadEvent,
+  requireEventNotArchived,
+  eventInvitationController.acceptInvitation,
+);
+
+eventInvitationSubRouter.post(
+  "/:invitationId/reject",
+  loadEvent,
+  requireEventNotArchived,
+  eventInvitationController.rejectInvitation,
+);
+
+eventInvitationSubRouter.delete(
+  "/:invitationId",
+  loadEvent,
+  requireEventNotArchived,
+  eventInvitationController.cancelInvitation,
+);
+
+eventInvitationSubRouter.post(
+  "/:invitationId/resend",
+  loadEvent,
+  requireEventNotArchived,
+  eventInvitationController.resendInvitation,
+);
+
+export default eventInvitationSubRouter;

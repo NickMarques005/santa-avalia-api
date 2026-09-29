@@ -12,7 +12,7 @@ import {
   updateUserByUidLean,
 } from "@domains/users/repositories/user.repository";
 import { userManagement } from "@resources/firebase/services/firebaseAuth.service";
-import { processImageService } from "@resources/cloudinary/services/processImageService";
+import { objectStorageService } from "@resources/storage/services/objectStorage.service";
 
 const USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,20}$/;
 
@@ -49,7 +49,7 @@ export const accountService = {
     // Deletar imagem do Cloudinary, se houver
     if (user.avatarId) {
       try {
-        await processImageService.deleteImageByPublicId(user.avatarId);
+        await objectStorageService.deleteImageByPublicId(user.avatarId);
       } catch (err) {
         console.warn(
           "(deleteAccount) Falha ao deletar imagem do Cloudinary:",

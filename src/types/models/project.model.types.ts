@@ -26,6 +26,8 @@ export interface IProject {
   totalGrade?: number | null;
   status: ProjectStatus;
   submissionDate?: Date | null;
+  isPublished: boolean;
+  publishedAt?: Date | null;
 }
 
 /** Documento mongoose — inclui createdAt/updatedAt via WithDocument e audit + lifecycle */

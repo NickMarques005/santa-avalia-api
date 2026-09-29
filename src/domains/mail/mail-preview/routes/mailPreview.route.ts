@@ -1,7 +1,10 @@
 import { mailTemplates } from '@resources/mail/mailTemplates/mailTemplates';
 import express from 'express';
+import { systemRateLimitMiddleware } from '@middlewares/rateLimit.middleware';
 
 const mailPreviewRouter = express.Router();
+
+mailPreviewRouter.use(systemRateLimitMiddleware);
 
 mailPreviewRouter.get('/reset-password', (req, res) => {
     const html = mailTemplates.resetPassword({

@@ -18,7 +18,7 @@ import {
 } from "@utils/user/verifyRole";
 
 import { UserRoleType } from "@app-types/user/role.types";
-import { addAccountVerificationEmailJob } from "@resources/queues/workers/mail/accountVerification/accountVerification.mail.job";
+import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import { addSessionInternal } from "@domains/sessions/internal/addSession.internal.service";
 import { BASE_COOKIE_OPTIONS } from "../constants/session.constant";
 
@@ -40,7 +40,7 @@ export const signInService = {
       );
     }
 
-    if (!checkUserRole(user, chosenRole))
+    if (!(await checkUserRole(user, chosenRole)))
       throw new UnauthorizedError(
         `Esse e-mail de usuário não pertence ao cargo de ${chosenRole}`,
       );
@@ -49,11 +49,14 @@ export const signInService = {
       const token = await createVerificationAccountToken(user._id.toString());
 
       try {
-        await addAccountVerificationEmailJob({
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          verifyLink: `${process.env.FRONTEND_BASE_URL}/auth/verificar-conta?token=${token}`,
+        await addTransactionalEmailJob({
+          type: "account-verification",
+          payload: {
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            verifyLink: `${process.env.FRONTEND_BASE_URL}/auth/verificar-conta?token=${token}`,
+          },
         });
       } catch (err) {
         console.error(err);

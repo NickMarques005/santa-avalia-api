@@ -1,12 +1,14 @@
 import { Router } from "express";
 import { sessionController } from "../../controllers/session.controller";
 import { isAuthenticatedMiddleware } from "@middlewares/authenticateUser.middleware";
+import { requireActiveAccountMiddleware } from "@middlewares/requireActiveAccount.middleware";
 import { identifyCurrentUserSessionMiddleware } from "@middlewares/identifyCurrentUserSession.middleware";
 
 const router = Router();
 
 // Aplica autenticação
 router.use(isAuthenticatedMiddleware);
+router.use(requireActiveAccountMiddleware);
 router.use(identifyCurrentUserSessionMiddleware);
 
 // GET /sessions - Lista todas as sessões do usuário

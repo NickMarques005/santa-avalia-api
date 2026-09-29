@@ -1,12 +1,99 @@
-import { Types, Document } from "mongoose";
-import { WithDocument } from "./generic.model.types";
+import { Types } from "mongoose";
+import { AuditableDocument } from "./audit.types";
 
-export interface IEvaluation extends Document {
-    projectId: Types.ObjectId;
-    evaluatorId: Types.ObjectId;
-    comment: string;
-    createdAt: Date;
-    updatedAt: Date;
+export type EvaluationContextType = "event" | "presentation";
+
+/**
+ * `scheduled`/`available` só fazem sentido no contexto Evento (janela de
+ * EventSession) — Apresentação nasce sempre em `available` (Fase C).
+ */
+export const EVALUATION_STATUSES = [
+    "scheduled",
+    "available",
+    "in_progress",
+    "paused",
+    "completed",
+    "not_evaluated",
+    "no_show",
+] as const;
+export type EvaluationStatus = (typeof EVALUATION_STATUSES)[number];
+
+/** Status terminais — condição para abrir um novo round (RDN Tarefa 4, 4.2). */
+export const EVALUATION_TERMINAL_STATUSES: EvaluationStatus[] = ["completed", "not_evaluated", "no_show"];
+
+/**
+ * Espelha `QuestionResponseValue` do frontend (form.response.types.ts) — só
+ * o valor fornecido pelo avaliador, sem metadado de pontuação.
+ */
+export type QuestionResponseValue =
+    | string
+    | number
+    | boolean
+    | string[]
+    | Record<string, string> // grid: linha -> coluna única selecionada
+    | Record<string, string[]> // grid: linha -> colunas múltiplas selecionadas
+    | null
+    | undefined;
+
+/** Seleção de rubrica feita pelo avaliador numa questão manual (scoringType: "manual"). */
+export interface IRubricResponseData {
+    selectedLevelId: string;
+    levelLabel: string;
+    points: number;
+    justification?: string;
 }
 
-export type EvaluationDocument = WithDocument<IEvaluation>;
+/**
+ * Dados de pontuação de UMA questão — paralelo à resposta em si, nunca
+ * misturado nela (mesma separação usada no frontend: responses vs. scoringData).
+ */
+export interface IQuestionScoringData {
+    questionId: string;
+    /** Preenchido quando a questão usa rubrica. */
+    rubric?: IRubricResponseData;
+    /** Pontuação manual direta, sem rubrica. */
+    manualScore?: {
+        points: number;
+        justification?: string;
+    };
+}
+
+export interface IEvaluationAnswer {
+    questionId: string;
+    sectionId: string;
+    /** FormQuestionType do domínio forms — string aqui pra não acoplar os dois módulos. */
+    questionType: string;
+    answer: QuestionResponseValue;
+    /** Sem isto, finalGrade não é calculável em questão manual/rubrica. */
+    scoringData?: IQuestionScoringData;
+    notes?: string;
+}
+
+export interface IEvaluation {
+    contextType: EvaluationContextType;
+    /** Obrigatório se contextType === "event" — validado no DTO (XOR com presentationId). */
+    eventId?: Types.ObjectId | null;
+    /** Obrigatório se contextType === "presentation" (Fase C). */
+    presentationId?: Types.ObjectId | null;
+    formId: Types.ObjectId;
+    /** Project (evento) OU PresentationProject (apresentação, Fase C). */
+    projectId: Types.ObjectId;
+    /** FormAssignment (evento) OU PresentationFormAssignment (apresentação, Fase C). */
+    formAssignmentId: Types.ObjectId;
+    evaluatorId: Types.ObjectId;
+    round: number;
+    answers: IEvaluationAnswer[];
+    generalFeedback?: string;
+    status: EvaluationStatus;
+    /** Snapshot de FormAssignedEvaluator.scheduledAt na criação — só contexto Evento. */
+    scheduledAt?: Date | null;
+    lockedAt?: Date | null;
+    lockedById?: Types.ObjectId | null;
+    /** Descarte manual na consolidação (Fase B) — nunca automático. */
+    discarded?: boolean;
+    finalGrade?: number | null;
+    createdAt?: Date;
+    updatedAt?: Date;
+}
+
+export type EvaluationDocument = AuditableDocument<IEvaluation>;

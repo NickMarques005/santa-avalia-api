@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import { UserModel } from "@domains/users/models/user.model";
 import {
   FindAdminUsersOpts,
@@ -14,11 +15,16 @@ import { escapeRegex } from "@domains/users/helpers/format.helpers";
 const buildUserSearchQuery = (
   search?: string,
   status?: AppUserStatus | "all",
+  isEmailVerified?: boolean,
 ) => {
   const query: Record<string, any> = { isDeleted: false };
 
   if (status && status !== "all") {
     query.status = status;
+  }
+
+  if (isEmailVerified !== undefined) {
+    query.isEmailVerified = isEmailVerified;
   }
 
   if (search && search.trim().length > 0) {
@@ -39,8 +45,9 @@ export const findAdminUsers = async ({
   skip = 0,
   limit = 10,
   status,
+  isEmailVerified,
 }: FindAdminUsersOpts) => {
-  const query = buildUserSearchQuery(search, status);
+  const query = buildUserSearchQuery(search, status, isEmailVerified);
 
   return UserModel.find(query)
     .sort({ createdAt: -1 })
@@ -52,8 +59,12 @@ export const findAdminUsers = async ({
 export const countAdminUsers = async ({
   search = "",
   status,
-}: Pick<FindAdminUsersOpts, "search" | "status">): Promise<number> => {
-  const query = buildUserSearchQuery(search, status);
+  isEmailVerified,
+}: Pick<
+  FindAdminUsersOpts,
+  "search" | "status" | "isEmailVerified"
+>): Promise<number> => {
+  const query = buildUserSearchQuery(search, status, isEmailVerified);
   return UserModel.countDocuments(query).exec();
 };
 
@@ -80,6 +91,7 @@ export const createAdminUser = async (
     uid: string;
     status: AppUserStatus;
     isEmailVerified: boolean;
+    requiresPasswordSetup: boolean;
   },
 ) => {
   const user = new UserModel(data);
@@ -104,7 +116,7 @@ export const updateAdminUserById = async (
 //  Soft delete (move para lixeira)
 // ─────────────────────────────────────────
 
-export const softDeleteAdminUserById = async (id: string, deletedBy?: string) =>
+export const softDeleteAdminUserById = async (id: string, deletedBy?: Types.ObjectId | null) =>
   UserModel.findOneAndUpdate(
     { _id: id, isDeleted: false },
     {
@@ -135,7 +147,7 @@ export const findAdminUsersByIds = async (ids: string[]) =>
     .select("_id uid name email")
     .lean();
 
-export const softDeleteAdminUsersByIds = async (ids: string[], deletedBy?: string) =>
+export const softDeleteAdminUsersByIds = async (ids: string[], deletedBy?: Types.ObjectId | null) =>
   UserModel.updateMany(
     { _id: { $in: ids }, isDeleted: false },
     {

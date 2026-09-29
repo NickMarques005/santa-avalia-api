@@ -1,13 +1,16 @@
 import { DisciplineDocument } from "@app-types/models/discipline.model";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
-import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
+import { softDeletePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
+import { academicResponsibleSchema } from "@resources/database/mongo/schemas/academicResponsible.schema";
 import mongoose, { Model, Schema } from "mongoose";
 
 /**
  * DisciplineSchema
  *
  * - timestamps adicionam createdAt/updatedAt automaticamente
- * - plugin lifecycle adiciona isDeleted/isArchived/isActive + índices
+ * - plugin softDelete adiciona isDeleted/isActive + índices — Discipline de
+ *   evento só tem delete, arquivamento é conceito exclusivo de Template
+ *   (RDN de Disciplinas, bug de arquivamento indevido)
  * - plugin audit adiciona createdBy/updatedBy + índices
  */
 
@@ -17,19 +20,20 @@ const DisciplineSchema = new Schema<DisciplineDocument>(
     description: { type: String, default: "" },
     isTemplate: { type: Boolean, default: false },
     templateId: { type: String, default: null },
-    templateVersion: { type: Number, default: null },
     templateSnapshot: { type: Schema.Types.Mixed, default: null }, // snapshot resumido do template para preservar histórico quando necessário
     eventId: { type: String, default: null },
     image: {
       type: new Schema({ url: { type: String, required: true }, imageId: { type: String, default: null } }, { _id: false }),
       default: null,
     },
+    // Informativo — não aciona nenhum comportamento (RDN de Disciplinas seção 3).
+    academicResponsibles: { type: [academicResponsibleSchema], default: [] },
   },
   { timestamps: true },
 );
 
 // plugins
-DisciplineSchema.plugin(lifecyclePlugin);
+DisciplineSchema.plugin(softDeletePlugin);
 DisciplineSchema.plugin(auditPlugin);
 
 /**

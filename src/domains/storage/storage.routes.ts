@@ -2,8 +2,13 @@ import { Router } from "express";
 import multer from "multer";
 import { storageController } from "./controllers/storage.controller";
 import { isAuthenticatedMiddleware } from "@middlewares/authenticateUser.middleware";
+import { requireActiveAccountMiddleware } from "@middlewares/requireActiveAccount.middleware";
+import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
+import { formScreenshotThrottleMiddleware } from "./middlewares/formScreenshotThrottle.middleware";
 
 const router = Router();
+
+router.use(apiRateLimitMiddleware);
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -14,7 +19,9 @@ const upload = multer({
 router.post(
   "/upload",
   isAuthenticatedMiddleware,
+  requireActiveAccountMiddleware,
   upload.single("file"),
+  formScreenshotThrottleMiddleware,
   storageController.uploadFile,
 );
 
@@ -22,6 +29,7 @@ router.post(
 router.delete(
   "/image",
   isAuthenticatedMiddleware,
+  requireActiveAccountMiddleware,
   storageController.deleteImage,
 );
 

@@ -1,16 +1,28 @@
-import { TemplateType } from "@app-types/features/template/template.types";
+import { Types } from "mongoose";
+import { TemplateType, TemplateVisibility } from "@app-types/features/template/template.types";
+import { AcademicResponsible } from "@app-types/shared/academicResponsible.types";
 import { AuditableDocument } from "./audit.types";
 import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
 
-export interface ITemplateDiscipline {
+/**
+ * Campos do plugin generalTemplatePlugin — compartilhados por
+ * ITemplateDiscipline e IFormTemplate.
+ */
+export interface IGeneralTemplateFields {
+  ownerId?: Types.ObjectId | null;
+  visibility: TemplateVisibility;
+  isEditableByOthers?: boolean;
+  tags?: string[];
+  usageCount: number;
+  lastUsedAt?: Date | string | null;
+}
+
+export interface ITemplateDiscipline extends IGeneralTemplateFields {
   name: string;
   description?: string | null;
-  templateType: TemplateType; // "discipline" | "form" | "report"
-  payloadSchema?: Record<string, any>; // payload do template
-  tags?: string[];
-  usageCount?: number;
-  version?: number;
-  metadata?: Record<string, any> | null;
+  templateType: TemplateType; // fixo "discipline" neste model
+  avatarUrl?: string | null;
+  academicResponsibles?: AcademicResponsible[];
 }
 
 export type TemplateDisciplineDocument = AuditableDocument<WithLifecycle<ITemplateDiscipline>>;

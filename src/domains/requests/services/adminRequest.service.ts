@@ -10,13 +10,11 @@ import {
 } from "../repositories/request.repository";
 import { findUserByUid, findUserById } from "@domains/users/repositories/user.repository";
 import { UserModel } from "@domains/users/models/user.model";
-import { findEventById } from "@domains/events/repositories/event.repository";
 import { findProjectById } from "@domains/projects/repositories/project.repository";
 import { FormModel } from "@domains/forms/models/form.model";
 import { NotFoundError, BadRequestError } from "@utils/errors";
 import { addNotificationJob } from "@resources/queues/workers/notifications/notification.job";
-import { addAccountRestoredEmailJob } from "@resources/queues/workers/mail/accountRestored/accountRestored.mail.job";
-import { addRequestRejectedEmailJob } from "@resources/queues/workers/mail/requestRejected/requestRejected.mail.job";
+import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import { APP_ROLE_KEYS } from "@app-types/user/role.types";
 import { FindRequestsOpts } from "../types/request.local.types";
 import { ListRequestsQueryDto } from "../dtos/request/request.dto";
@@ -38,7 +36,10 @@ const executeApprovalSideEffects = async (request: any): Promise<void> => {
     const user = await findUserById(requesterId);
     if (!user) throw new NotFoundError("Usuário solicitante não encontrado.");
     await UserModel.findByIdAndUpdate(requesterId, { $set: { status: "active" } });
-    addAccountRestoredEmailJob({ name: user.name, email: user.email }).catch(() => {});
+    addTransactionalEmailJob({
+      type: "account-restored",
+      payload: { name: user.name, email: user.email },
+    }).catch(() => {});
   }
 
   if (request.type === "role_change") {
@@ -48,13 +49,6 @@ const executeApprovalSideEffects = async (request: any): Promise<void> => {
     const user = await findUserById(requesterId);
     if (!user) throw new NotFoundError("Usuário solicitante não encontrado.");
     await UserModel.findByIdAndUpdate(requesterId, { $set: { role: request.requestedRole } });
-  }
-
-  if (request.type === "event_access") {
-    if (!request.eventId) throw new BadRequestError("ID do evento não informado na solicitação.");
-    const event = await findEventById(request.eventId);
-    if (!event) throw new NotFoundError("Evento referenciado não encontrado.");
-    // TODO: implementar lógica de concessão de acesso ao evento
   }
 
   if (request.type === "project_evaluation") {
@@ -167,11 +161,14 @@ const rejectRequest = async (
     },
   }).catch(() => {});
 
-  addRequestRejectedEmailJob({
-    name: requester.name,
-    email: requester.email,
-    requestTitle: request.title,
-    rejectionReason,
+  addTransactionalEmailJob({
+    type: "request-rejected",
+    payload: {
+      name: requester.name,
+      email: requester.email,
+      requestTitle: request.title,
+      rejectionReason,
+    },
   }).catch(() => {});
 
   return mapToRequestDto(updated);

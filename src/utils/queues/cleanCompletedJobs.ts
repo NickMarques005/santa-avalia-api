@@ -5,10 +5,7 @@ import { Queue } from 'bullmq';
 /**
  * Lista de filas BullMQ a serem limpas.
  */
-const QUEUE_NAMES: MailQueueType[] = [
-    'send-account-verification-email',
-    'send-reset-password-email'
-];
+const QUEUE_NAMES: MailQueueType[] = ['send-transactional-email'];
 
 const CLEANUP_CONFIG = {
     completed: {

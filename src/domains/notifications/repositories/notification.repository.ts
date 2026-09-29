@@ -1,7 +1,7 @@
 import { FilterQuery, Types } from "mongoose";
 import { NotificationModel } from "../models/notification.model";
 import { INotification, NotificationDocument } from "@app-types/models/notification.model.types";
-import { NotificationType } from "@app-types/features/notification/notification.types";
+import { InviteResolutionStatus, NotificationType } from "@app-types/features/notification/notification.types";
 
 export interface NotificationListFilter {
   types?: NotificationType[];
@@ -59,5 +59,21 @@ export const NotificationRepository = {
 
   async deleteById(notificationId: string, userId: Types.ObjectId) {
     return NotificationModel.deleteOne({ _id: notificationId, userId });
+  },
+
+  /**
+   * Atualiza o inviteStatus de todas as notificações (event_invitation e
+   * event_entry_request) atreladas a um convite — cobre tanto o alvo quanto,
+   * no caso de entry_request, os demais organizadores que também receberam
+   * a notificação e não foram quem respondeu.
+   */
+  async resolveInvitationNotifications(invitationId: string, status: InviteResolutionStatus) {
+    return NotificationModel.updateMany(
+      {
+        type: { $in: ["event_invitation", "event_entry_request"] },
+        "content.invitationId": invitationId,
+      },
+      { $set: { "content.inviteStatus": status, requiresAction: false } },
+    );
   },
 };

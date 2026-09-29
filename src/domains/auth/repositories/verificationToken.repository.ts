@@ -27,3 +27,8 @@ export const findVerificationAccountToken = async (token: string) => {
 export const deleteVerificationToken = async (token: string) => {
     await VerificationAccountTokenModel.deleteOne({ token });
 };
+
+/** Remove todos os tokens de verificação pendentes de um usuário — usado pelo job de limpeza de contas admin nunca confirmadas. */
+export const deleteVerificationTokensByUserId = async (userId: string) => {
+    return VerificationAccountTokenModel.deleteMany({ userId });
+};

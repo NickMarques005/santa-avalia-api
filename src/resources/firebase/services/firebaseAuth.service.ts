@@ -36,6 +36,15 @@ export const userManagement = {
   },
 
   /**
+   * Lista uma página de usuários do Firebase Auth — usado por jobs de reconciliação.
+   * @param maxResults - Quantidade máxima por página (limite do Firebase: 1000)
+   * @param pageToken - Token da próxima página, se houver
+   */
+  async listUsers(maxResults?: number, pageToken?: string) {
+    return await firebaseAuth().listUsers(maxResults, pageToken);
+  },
+
+  /**
    * Atualiza o e-mail e/ou senha de um usuário.
    * @param uid - ID do usuário
    * @param email - Novo e-mail (opcional)

@@ -6,11 +6,18 @@ import { v4 as uuidv4 } from "uuid";
  *  - remove caracteres não alfanuméricos (mantém espaços e hífens)
  *  - troca espaços por hífens, multiple hyphens collapsed
  *  - lower case
- * Em seguida anexa um sufixo curto do uuid para garantir unicidade.
+ * Em seguida anexa um sufixo curto (hash). Se `existingHash` for informado, ele é
+ * reaproveitado em vez de gerar um novo — isso mantém a parte final da URL estável
+ * mesmo quando o nome do recurso é regenerado (ver RDN de slugs).
  */
-export function generateEventSlug(name: string, uuidLen = 8): string {
+export function generateEventSlug(
+  name: string,
+  existingHash?: string,
+  uuidLen = 8,
+): string {
+  const suffix = existingHash ?? uuidv4().replace(/-/g, "").slice(0, uuidLen);
+
   if (!name || typeof name !== "string") {
-    const suffix = uuidv4().replace(/-/g, "").slice(0, uuidLen);
     return `event-${suffix}`;
   }
 
@@ -28,8 +35,16 @@ export function generateEventSlug(name: string, uuidLen = 8): string {
     .replace(/-+/g, "-")
     .toLowerCase();
 
-  const suffix = uuidv4().replace(/-/g, "").slice(0, uuidLen);
   return `${normalized || "event"}-${suffix}`;
+}
+
+/**
+ * Extrai o hash (último segmento após o último hífen) de um slug já gerado por
+ * `generateEventSlug`, para reaproveitá-lo em uma regeneração.
+ */
+export function extractSlugHash(slug: string): string {
+  const partes = slug.split("-");
+  return partes[partes.length - 1];
 }
 
 export default generateEventSlug;

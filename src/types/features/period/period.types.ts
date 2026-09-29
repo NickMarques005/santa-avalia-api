@@ -10,13 +10,10 @@ export type Timezone = string; // IANA timezone, ex: "America/Sao_Paulo"
 // Metadados de um slot (informações úteis sem envolver inscrições)
 // -----------------------------
 export interface SlotMeta {
-  id?: string; // id local do meta (opcional)
   title?: string; // ex: "Sessão de Avaliação A"
   description?: string; // descrição curta
-  locationId?: string | null; // referência a local
-  locationName?: string | null; // nome legível da sala/ambiente
+  location?: string; // texto livre — nome do local/sala/ambiente (não há entidade de Local no sistema)
   isVirtual?: boolean; // sessão remota
-  extra?: Record<string, any>; // campo para extensões
 }
 
 // -----------------------------
@@ -78,9 +75,10 @@ export type EventPeriodSlot = SingleSlot | DailySlot | WeeklySlot;
 // -----------------------------
 export interface EventPeriod {
   id?: string; // id para referência dentro do event
-  // limites do período (datas ISO YYYY-MM-DD). startDate sempre existe.
-  startDate?: DateString | null;
-  endDate?: DateString | null; // se null/ausente => período aberto (ou single-day)
+  // limites do período (datas ISO YYYY-MM-DD). Ausente = período ainda não
+  // configurado; quando presente, startDate é sempre uma string (nunca null).
+  startDate?: DateString;
+  endDate?: DateString | null; // null/ausente => período aberto (ou single-day)
   // timezone preferencial do período (IANA). Importante para cálculos/visualização.
   timezone?: Timezone;
   // slots que pertencem a este período
@@ -91,8 +89,7 @@ export interface EventPeriod {
   meta?: {
     name?: string;
     description?: string;
-    defaultLocationId?: string | null;
-    extra?: Record<string, any>;
+    defaultLocation?: string; // texto livre — não há entidade de Local no sistema
   };
 }
 

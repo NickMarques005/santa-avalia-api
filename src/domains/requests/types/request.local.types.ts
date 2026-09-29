@@ -5,7 +5,6 @@ export type RequestType =
   | "account_validation"
   | "account_reactivation"
   | "role_change"
-  | "event_access"
   | "project_evaluation";
 
 export type RequestStatus = "pending" | "approved" | "rejected";
@@ -37,9 +36,6 @@ export interface IRequest {
   message: string;
   // role_change_request
   requestedRole?: string;
-  // event_access_request
-  eventId?: string;
-  eventTitle?: string;
   // project_evaluation_request
   projectId?: string;
   projectTitle?: string;
@@ -71,8 +67,6 @@ export type CreateRequestPayload = {
   title: string;
   message: string;
   requestedRole?: string;
-  eventId?: string;
-  eventTitle?: string;
   projectId?: string;
   projectTitle?: string;
   formId?: string;

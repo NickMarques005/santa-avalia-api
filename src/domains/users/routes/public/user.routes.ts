@@ -2,10 +2,13 @@ import express from "express";
 import { isAuthenticatedMiddleware } from "../../../../middlewares/authenticateUser.middleware";
 import { userController } from "../../controllers/user.controller";
 import { staticPopupsController } from "../../controllers/staticPopups.controller";
+import { apiRateLimitMiddleware } from "../../../../middlewares/rateLimit.middleware";
 import collaboratorRouter from "./collaborator.routes";
 import profileRouter from "./profile.routes";
 
 const userRouter = express.Router();
+
+userRouter.use(apiRateLimitMiddleware);
 
 /**
  * Rota para buscar os dados do usuário autenticado

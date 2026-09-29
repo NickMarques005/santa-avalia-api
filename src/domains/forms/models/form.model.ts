@@ -1,53 +1,324 @@
-import { Schema, model } from "mongoose";
-import { IForm, IFormQuestion, IFormSection } from "@app-types/models/form.model.types";
+import { Model, Schema, model } from "mongoose";
+import { FormDocument, IFormSection } from "@app-types/models/form.model.types";
+import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
+import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
 
-const formQuestionSchema = new Schema<IFormQuestion>(
+const choiceOptionItemSchema = new Schema(
     {
         id: { type: String, required: true },
-        question: { type: String, required: true },
-        type: { type: String, required: true },
-        isRequired: { type: Boolean, required: true },
-        options: [String],
+        label: { type: String, required: true },
+        imageUrl: String,
+        imageId: { type: String, default: null },
+        weight: {
+            enabled: Boolean,
+            points: Number,
+            isCorrect: Boolean,
+        },
+    },
+    { _id: false },
+);
+
+const inlineImageDataSchema = new Schema(
+    {
+        url: { type: String, required: true },
+        imageId: { type: String, default: null },
+        alignment: { type: String, enum: ["start", "center", "end"], required: true },
+        width: Number,
+        height: Number,
+        caption: String,
+        dimensions: {
+            width: Number,
+            height: Number,
+            aspectRatio: Number,
+        },
+        alt: String,
+    },
+    { _id: false },
+);
+
+const questionWeightSchema = new Schema(
+    {
+        enabled: { type: Boolean, required: true },
+        percentage: { type: Number, required: true },
+        maxPoints: { type: Number, required: true },
+        scoringType: { type: String, enum: ["auto", "manual", "none"], required: true },
+        manuallySetAt: { type: Number, required: false },
+    },
+    { _id: false },
+);
+
+const rubricLevelSchema = new Schema(
+    {
+        id: { type: String, required: true },
+        label: { type: String, required: true },
+        description: { type: String, required: true },
+        points: { type: Number, required: true },
         order: { type: Number, required: true },
+    },
+    { _id: false },
+);
+
+const questionRubricSchema = new Schema(
+    {
+        enabled: { type: Boolean, required: true },
+        levels: { type: [rubricLevelSchema], default: [] },
+        requireJustification: { type: Boolean, required: true },
+    },
+    { _id: false },
+);
+
+const gridWeightConfigSchema = new Schema(
+    {
+        enabled: { type: Boolean, required: true },
+        weights: { type: Schema.Types.Mixed, default: {} },
+    },
+    { _id: false },
+);
+
+const visibilityConditionSchema = new Schema(
+    {
+        questionId: { type: String, required: true },
+        operator: {
+            type: String,
+            enum: ["equals", "not_equals", "contains", "not_contains", "gt", "lt"],
+            required: true,
+        },
+        value: { type: Schema.Types.Mixed, required: true },
+    },
+    { _id: false },
+);
+
+/**
+ * Bloco de conteúdo polimórfico de seção (`question` | `title-description` |
+ * `image`) — mesmo padrão de schema único/não-discriminado já usado no
+ * generalTemplatePlugin: os campos das 3 variantes convivem aqui como
+ * opcionais, e `type` decide quais se aplicam. `validation`/`scale` ficam
+ * `Mixed` porque a união muda de formato conforme o tipo de questão.
+ */
+export const formContentSchema = new Schema(
+    {
+        id: { type: String, required: true },
+        order: { type: Number, required: true },
+        type: { type: String, enum: ["question", "title-description", "image"], required: true },
+        activeFeatures: { type: [String], default: [] },
+
+        // title-description / image
+        title: String,
+        description: String,
+
+        // image
+        image: inlineImageDataSchema,
+        caption: String,
+
+        // question (QuestionStructure)
+        questionType: { type: String },
+        question: String,
+        isRequired: Boolean,
+        hasInlineImage: Boolean,
+        inlineImage: inlineImageDataSchema,
+        placeholder: String,
+        options: { type: [choiceOptionItemSchema], default: undefined },
+        optionsConfig: {
+            allowOther: Boolean,
+            otherLabel: String,
+        },
+        validation: Schema.Types.Mixed,
+        scale: Schema.Types.Mixed,
+        fileConfig: {
+            maxFiles: Number,
+            allowedTypes: [String],
+            maxSizeMB: Number,
+        },
+        grid: {
+            rows: [String],
+            cols: [String],
+        },
+        gridWeights: gridWeightConfigSchema,
+        min: Number,
+        max: Number,
+        step: Number,
+        conditional: {
+            visibleIf: { type: [visibilityConditionSchema], default: undefined },
+        },
+        weight: questionWeightSchema,
+        rubric: questionRubricSchema,
+        meta: Schema.Types.Mixed,
+    },
+    { _id: false },
+);
+
+export const formSectionSchema = new Schema<IFormSection>(
+    {
+        id: { type: String, required: true },
+        title: { type: String },
+        description: { type: String },
+        order: { type: Number, required: true },
+        content: { type: [formContentSchema], default: [] },
+        weight: {
+            enabled: Boolean,
+            percentage: Number,
+            maxPoints: Number,
+            manuallySetAt: Number,
+        },
+        settings: {
+            shuffleQuestions: Boolean,
+            showProgress: Boolean,
+        },
+        endAction: { type: String, enum: ["continue", "submit"] },
+    },
+    { _id: false },
+);
+
+/**
+ * Snapshot renderizado do form (Cloudinary, contexto "form-screenshot" —
+ * captura client-side pelo dono/editor do form, ver
+ * CONTEXT_UPLOAD_PERMISSIONS). Mesmo padrão de `image` em Project/Discipline
+ * (url + imageId); move de temp pra permanente é feito em updateFormService.
+ */
+export const formSnapshotSchema = new Schema(
+    {
+        url: { type: String, required: true },
+        imageId: { type: String, default: null },
+        // Hash SHA-256 dos pixels renderizados (client-side) — usado pra
+        // detectar quando uma nova captura é pixel-idêntica à atual (mudança
+        // fora do recorte visível do thumbnail) e evitar subir/reter um asset
+        // redundante. Ver `resolveFormSnapshotField` (syncSectionImages.helper.ts).
+        contentHash: { type: String, default: null },
+    },
+    { _id: false },
+);
+
+export const formThemeSchema = new Schema(
+    {
+        color: {
+            type: String,
+            enum: ["blue", "purple", "wine", "red", "orange", "white", "green", "teal", "indigo", "yellow"],
+        },
+    },
+    { _id: false },
+);
+
+export const formScoringSchema = new Schema(
+    {
+        enabled: Boolean,
+        maxScore: Number,
         scale: {
             min: Number,
             max: Number,
-            minLabel: String,
-            maxLabel: String,
+        },
+        autoDistribute: Boolean,
+        showPointsPreview: Boolean,
+    },
+    { _id: false },
+);
+
+/** `title`/`description` são independentes de `Form.title`/`description` — ver IFormHeader. */
+export const formHeaderSchema = new Schema(
+    {
+        title: String,
+        description: String,
+        bannerUrl: String,
+        bannerImageId: { type: String, default: null },
+        imageReferenceUrl: String,
+        imageReferenceImageId: { type: String, default: null },
+    },
+    { _id: false },
+);
+
+export const formSettingsSchema = new Schema(
+    {
+        visibility: {
+            type: String,
+            enum: ["public", "private", "unlisted"],
+            default: "private",
+        },
+        experience: {
+            showQuestionNumbers: Boolean,
+            oneQuestionPerPage: Boolean,
+            showSectionProgress: Boolean,
+            autoSaveDraft: Boolean,
+            confirmBeforeSubmit: Boolean,
+            shuffleQuestions: Boolean,
+        },
+        evaluation: {
+            scoringMode: { type: String, enum: ["none", "enabled"] },
+            maxScore: Number,
+            setAverageScore: Boolean,
+            averageScore: Number,
+            requireJustificationBelowAverage: Boolean,
+            showWeightsToEvaluator: Boolean,
+        },
+        submission: {
+            mode: { type: String, enum: ["single", "singleWithRevision", "multiple"] },
+            allowSubmissionAfterEvent: Boolean,
+            confirmationMessage: String,
+        },
+        reports: {
+            includeComments: Boolean,
+            aggregationMethod: { type: String, enum: ["mean", "median", "trimmedMean", "weightedMean"] },
+            showScoreBreakdownByCriteria: Boolean,
+            generateComparativeCharts: Boolean,
+        },
+        notifications: {
+            notifyOnSubmission: Boolean,
+            notifyOnBelowAverage: Boolean,
+            channel: { type: String, enum: ["inApp", "email", "both"] },
         },
     },
-    { _id: false }
+    { _id: false },
 );
 
-const formSectionSchema = new Schema<IFormSection>(
-    {
-        id: { type: String, required: true },
-        title: { type: String, required: true },
-        description: { type: String },
-        order: { type: Number, required: true },
-        questions: { type: [formQuestionSchema], required: true },
-    },
-    { _id: false }
-);
-
-const formSchema = new Schema<IForm>(
+const formSchema = new Schema<FormDocument>(
     {
         title: { type: String, required: true },
         description: { type: String },
-        sections: { type: [formSectionSchema], required: true },
-        createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
-        updatedBy: { type: Schema.Types.ObjectId, ref: "User" },
-        eventId: { type: Schema.Types.ObjectId, ref: "Event", required: true },
-        projectId: { type: Schema.Types.ObjectId, ref: "Project", required: true },
+        sections: { type: [formSectionSchema], default: [] },
+        theme: formThemeSchema,
+        settings: formSettingsSchema,
+        scoring: formScoringSchema,
+        header: formHeaderSchema,
+        type: {
+            type: String,
+            enum: ["single", "event", "presentation"],
+            required: true,
+        },
+        // Obrigatório quando type === "event" — validado no service, não no schema
+        // (schema fica permissivo o bastante pra servir os 3 tipos de type).
+        eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", default: null },
+        // Obrigatório quando type === "single".
+        ownerId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+        // Só rastreabilidade — nunca vínculo funcional/vivo.
+        originFormId: { type: Schema.Types.ObjectId, ref: "Form", default: null },
         isPublished: { type: Boolean, default: false },
-        publishedBy: { type: Schema.Types.ObjectId, ref: "User" },
+        publishedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
         status: {
             type: String,
             enum: ["draft", "published", "archived"],
             default: "draft",
         },
+        formSnapshot: { type: formSnapshotSchema, default: null },
+        // Link de visualização — só forms `type:"single"` (validado no service).
+        // Índice esparso único: só entra no índice quando o campo existe, então
+        // múltiplos forms sem link (ausente) não colidem na unicidade.
+        // Sem `default`: se tivesse default null, o campo seria persistido como
+        // null em todo form, entrando no índice esparso e colidindo entre si.
+        viewToken: { type: String },
+        // Denormalizado — todo usuário que já editou este form (RDN Fase O, §3).
+        editorIds: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
     },
     { timestamps: true }
 );
 
-export const FormModel = model<IForm>("Form", formSchema);
+formSchema.plugin(lifecyclePlugin);
+formSchema.plugin(auditPlugin);
+
+formSchema.index({ type: 1 });
+formSchema.index({ eventId: 1 });
+formSchema.index({ ownerId: 1 });
+formSchema.index({ "settings.visibility": 1, type: 1 });
+formSchema.index({ viewToken: 1 }, { unique: true, sparse: true });
+formSchema.index({ editorIds: 1 });
+// Suporta o feed de "editados recentemente" (janela de 48h + exclusões de status/visibility).
+formSchema.index({ updatedAt: -1 });
+
+export const FormModel: Model<FormDocument> = model<FormDocument>("Form", formSchema);

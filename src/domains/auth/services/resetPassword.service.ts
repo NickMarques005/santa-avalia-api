@@ -5,7 +5,7 @@ import { firebaseAuthService } from "@resources/firebase";
 import { BadRequestError, NotFoundError } from "@utils/errors";
 
 import { createResetPasswordToken, deleteResetPasswordToken, findResetPasswordToken } from "../repositories/resetPasswordToken.repository";
-import { addResetPasswordEmailJob } from "@resources/queues/workers/mail/resetPassword/resetPassword.mail.job";
+import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import { handleFirebaseError } from "@utils/handlers/response/errors/firebaseErrorHandler";
 
 
@@ -16,10 +16,13 @@ export const resetPasswordService = {
 
         const token = await createResetPasswordToken(user._id.toString());
 
-        await addResetPasswordEmailJob({
-            name: user.name,
-            email: user.email,
-            resetLink: `${process.env.FRONTEND_BASE_URL}/auth/resetar-senha?token=${token}`
+        await addTransactionalEmailJob({
+            type: "reset-password",
+            payload: {
+                name: user.name,
+                email: user.email,
+                resetLink: `${process.env.FRONTEND_BASE_URL}/auth/resetar-senha?token=${token}`,
+            },
         });
     },
 

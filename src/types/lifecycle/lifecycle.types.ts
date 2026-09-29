@@ -28,3 +28,17 @@ export type LifecycleFields = SoftDeleteFields & ArchiveFields;
  * Helper genérico para usar em tipos de documento
  */
 export type WithLifecycle<T> = T & LifecycleFields;
+
+/**
+ * Campo de disponibilidade — acompanha soft-delete mesmo em modelos sem
+ * arquivamento (ver softDeletePlugin).
+ */
+export interface AvailabilityFields {
+  isActive?: boolean;
+}
+
+/**
+ * Para modelos que só têm soft-delete, sem arquivamento (ex: Discipline de
+ * evento — arquivamento é conceito exclusivo de Template).
+ */
+export type WithSoftDelete<T> = T & SoftDeleteFields & AvailabilityFields;

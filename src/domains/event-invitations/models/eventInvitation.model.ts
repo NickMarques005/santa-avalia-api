@@ -1,35 +1,43 @@
 import mongoose, { Schema, Model } from "mongoose";
-import { EventInvitationType, EventInvitationStatus } from "../types/eventInvitation.types";
+import { EventInvitationType } from "../types/eventInvitation.types";
 
+/**
+ * Sem status — existência = pending. Deletado ao resolver/cancelar/expirar,
+ * nunca fica como histórico navegável (RDN 1.4).
+ */
 export interface EventInvitationDocument {
   _id: mongoose.Types.ObjectId;
   eventId: mongoose.Types.ObjectId;
   type: EventInvitationType;
-  status: EventInvitationStatus;
   requesterId: mongoose.Types.ObjectId;
-  targetId: mongoose.Types.ObjectId;
+  /** Só existe em entry_invite. Ausente em entry_request — resolvido em
+   *  event.organizerIds no momento da ação, nunca gravado. */
+  targetId?: mongoose.Types.ObjectId | null;
   expiresAt: Date;
-  respondedAt?: Date | null;
   createdAt: Date;
-  updatedAt: Date;
 }
 
 const EventInvitationSchema = new Schema<EventInvitationDocument>(
   {
     eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", required: true },
     type: { type: String, enum: ["entry_request", "entry_invite"], required: true },
-    status: { type: String, enum: ["pending", "accepted", "rejected", "expired"], default: "pending" },
     requesterId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-    targetId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    targetId: { type: Schema.Types.ObjectId, ref: "User", default: null },
     expiresAt: { type: Date, required: true },
-    respondedAt: { type: Date, default: null },
   },
-  { timestamps: true }
+  { timestamps: { createdAt: true, updatedAt: false } }
 );
 
-EventInvitationSchema.index({ eventId: 1, status: 1 });
-EventInvitationSchema.index({ targetId: 1, status: 1 });
-EventInvitationSchema.index({ requesterId: 1 });
+// No máximo um entry_invite pendente por (evento, alvo).
+EventInvitationSchema.index(
+  { eventId: 1, type: 1, targetId: 1 },
+  { unique: true, partialFilterExpression: { type: "entry_invite" } }
+);
+// No máximo um entry_request pendente por (evento, solicitante).
+EventInvitationSchema.index(
+  { eventId: 1, type: 1, requesterId: 1 },
+  { unique: true, partialFilterExpression: { type: "entry_request" } }
+);
 EventInvitationSchema.index({ expiresAt: 1 });
 
 export const EventInvitationModel: Model<EventInvitationDocument> =

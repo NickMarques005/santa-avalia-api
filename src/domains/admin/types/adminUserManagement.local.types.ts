@@ -6,6 +6,7 @@ export type FindAdminUsersOpts = {
   skip?: number;
   limit?: number;
   status?: AppUserStatus | "all";
+  isEmailVerified?: boolean;
 };
 
 export type CreateUserPayload = {
@@ -13,8 +14,6 @@ export type CreateUserPayload = {
   username: string;
   email: string;
   role: UserRoleType;
-  /** Se true, cria usuário já como active sem precisar de verificação de email */
-  skipVerification?: boolean;
 };
 
 export type UpdateUserPayload = {

@@ -17,9 +17,11 @@ import eventRoutes from "@domains/events/routes/event.routes";
 import formRoutes from "@domains/forms/routes/form.routes";
 import storageRoutes from "@domains/storage/storage.routes";
 import templateRoutes from "@domains/templates/template.routes";
+import reportRoutes from "@domains/reports/routes/report.routes";
+import reportPublicRoutes from "../routes/public/report.public.routes";
 
-// Convites de evento
-import invitationRoutes from "@domains/event-invitations/routes/eventInvitation.routes";
+// Integrações com serviços externos
+import googleFormsIntegrationRoutes from "@domains/integrations/routes/googleFormsIntegration.routes";
 
 // Solicitações (user-facing)
 import userRequestRoutes from "@domains/requests/routes/userRequest.routes";
@@ -29,6 +31,12 @@ import notificationRoutes from "@domains/notifications/routes/notification.route
 
 // Apresentações
 import presentationRoutes from "@domains/presentations/routes/presentation.routes";
+
+// Tarefas
+import taskRoutes from "@domains/tasks/routes/task.routes";
+
+// Atividades
+import activityRoutes from "@domains/activities/routes/activity.routes";
 
 // Dev tools
 import mailPreviewRoutes from "@domains/mail/mail-preview/routes/mailPreview.route";
@@ -44,13 +52,25 @@ export const routesRegistry: {
   { path: "/user", router: userRoutes, label: "Usuários públicos" },
   { path: "/requests", router: userRequestRoutes, label: "Solicitações" },
   { path: "/notifications", router: notificationRoutes, label: "Notificações" },
-  { path: "/invitations", router: invitationRoutes, label: "Convites de evento" },
+  // Flat de propósito (mesma decisão do domínio /tasks) — Evaluation é
+  // cross-evento pro próprio avaliador; a visão de gestão de 1 evento
+  // continua em /events/:eventId/evaluations (auth+role já vêm daqui, não
+  // mais as antigas rotas sem guard nenhum).
   { path: "/evaluations", router: evaluationRoutes, label: "Avaliações" },
   { path: "/events", router: eventRoutes, label: "Eventos" },
   { path: "/forms", router: formRoutes, label: "Formulários" },
   { path: "/templates", router: templateRoutes, label: "Templates" },
+  { path: "/integrations/google-forms", router: googleFormsIntegrationRoutes, label: "Integração Google Forms" },
   { path: "/settings", router: settingsRoutes, label: "Configurações" },
   { path: "/storage", router: storageRoutes, label: "Armazenamento" },
   { path: "/mail/preview", router: mailPreviewRoutes, label: "Prévia de emails" },
   { path: "/presentations", router: presentationRoutes, label: "Apresentações" },
+  { path: "/tasks", router: taskRoutes, label: "Tarefas" },
+  { path: "/activities", router: activityRoutes, label: "Atividades" },
+  // Sem auth — magic link público (RDN Relatórios §10). TEM que vir ANTES de
+  // "/reports": esse router aplica `isAuthenticatedMiddleware` em tudo que
+  // casa com o prefixo, então montado depois ele devolveria 401 pra qualquer
+  // visitante anônimo antes de chegar aqui.
+  { path: "/reports/public", router: reportPublicRoutes, label: "Relatórios (link público)" },
+  { path: "/reports", router: reportRoutes, label: "Relatórios" },
 ];

@@ -11,8 +11,21 @@ export const collaboratorController = {
       const search = (req.query.search as string) || "";
       const page = Math.max(1, parseInt((req.query.page as string) || "1", 10));
       const limit = Math.min(100, Math.max(1, parseInt((req.query.limit as string) || "10", 10)));
+      // CSV de ids (ex: `?excludeUserIds=id1,id2`) — o front manda os
+      // memberIds do evento em questão pra tirar da busca quem já é membro,
+      // ver useSearchCollaboratorsPaginated.api.ts.
+      const excludeUserIds = ((req.query.excludeUserIds as string) || "")
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean);
 
-      const result = await collaboratorService.listCollaborators({ search, page, limit, excludeUid: userUid });
+      const result = await collaboratorService.listCollaborators({
+        search,
+        page,
+        limit,
+        excludeUid: userUid,
+        excludeUserIds,
+      });
 
       return handleSuccess({
         res,

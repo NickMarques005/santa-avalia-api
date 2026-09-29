@@ -2,13 +2,13 @@ import { z } from "zod";
 import { NotificationType } from "@app-types/features/notification/notification.types";
 
 export const VALID_NOTIFICATION_TYPES: NotificationType[] = [
-  "chat",
   "form",
   "event",
   "solicitation",
   "update",
   "account",
   "event_invitation",
+  "event_entry_request",
 ];
 
 export const ListNotificationsQueryDTO = z.object({

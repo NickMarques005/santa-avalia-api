@@ -1,7 +1,11 @@
-import { v4 as uuidv4 } from "uuid";
+import crypto from "crypto";
+import { UserRecord } from "firebase-admin/auth";
 import { firebaseAuthService } from "@resources/firebase";
+import { handleFirebaseError } from "@utils/handlers/response/errors/firebaseErrorHandler";
+import { createVerificationAccountToken } from "@domains/auth/repositories/verificationToken.repository";
 import { addNotificationJob } from "@resources/queues/workers/notifications/notification.job";
-import { addAccountDeactivatedEmailJob } from "@resources/queues/workers/mail/accountDeactivated/accountDeactivated.mail.job";
+import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
+import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 
 import {
   findAdminUsers,
@@ -40,11 +44,9 @@ import {
 import {
   ADMIN_USER_DEFAULT_PAGE_LIMIT,
   ADMIN_USER_MAX_PAGE_LIMIT,
-  INSTITUTIONAL_EMAIL_DOMAIN,
 } from "../constants/adminUser.constants";
 
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
-import { AppUserStatus } from "@app-types/user/user.types";
 
 //  Listagem com paginação
 const listUsers = async (opts: {
@@ -52,6 +54,7 @@ const listUsers = async (opts: {
   page?: number;
   limit?: number;
   status?: string;
+  isEmailVerified?: boolean;
 }): Promise<ListUsersResponseDto> => {
   const page = Math.max(1, opts.page ?? 1);
   const limit = clampLimit(
@@ -60,10 +63,11 @@ const listUsers = async (opts: {
   );
   const skip = calcSkip(page, limit);
   const status = opts.status as FindAdminUsersOpts["status"];
+  const { isEmailVerified } = opts;
 
   const [users, total] = await Promise.all([
-    findAdminUsers({ search: opts.search, skip, limit, status }),
-    countAdminUsers({ search: opts.search, status }),
+    findAdminUsers({ search: opts.search, skip, limit, status, isEmailVerified }),
+    countAdminUsers({ search: opts.search, status, isEmailVerified }),
   ]);
 
   // Agora mapToAdminUserDto é async, então precisamos usar Promise.all
@@ -90,6 +94,10 @@ const getUserById = async (id: string): Promise<AdminUserResponseDto> => {
 };
 
 //  Criação manual pelo admin
+//  Usuário criado pelo admin sempre nasce status "active" + isEmailVerified: false
+//  + requiresPasswordSetup: true — o admin já é a autoridade que concedeu o
+//  acesso, então "awaiting_approval" não se aplica. A única pendência é a
+//  posse do email (verificação) e a definição da senha real pelo usuário.
 const createUser = async (
   payload: CreateUserPayload,
 ): Promise<AdminUserResponseDto> => {
@@ -103,24 +111,59 @@ const createUser = async (
     payload.username || payload.name,
   );
 
-  // Define status inicial:
-  // - skipVerification ou email institucional - active
-  // - demais - awaiting_approval
-  const isInstitutional = payload.email.endsWith(INSTITUTIONAL_EMAIL_DOMAIN);
-  const status: AppUserStatus =
-    payload.skipVerification || isInstitutional
-      ? "active"
-      : "awaiting_approval";
+  let existsInFirebase = true;
+  try {
+    await firebaseAuthService.userManagement.getUserByEmail(payload.email);
+  } catch (error) {
+    if ((error as any).code === "auth/user-not-found") {
+      existsInFirebase = false;
+    } else {
+      handleFirebaseError(error);
+    }
+  }
+  if (existsInFirebase) {
+    throw new BadRequestError("Esse E-mail já está registrado no Firebase!");
+  }
 
-  const uid = uuidv4(); // UID gerado localmente (sem Firebase auth para criação manual)
+  // Senha aleatória apenas para satisfazer a exigência do Firebase — nunca
+  // exposta (não retorna na resposta, não é logada, não é enviada por email).
+  // O usuário define a senha real ao confirmar a verificação de conta.
+  const randomPassword = crypto.randomBytes(32).toString("hex");
+
+  let firebaseUser: UserRecord;
+  try {
+    firebaseUser = await firebaseAuthService.userManagement.createUser(
+      payload.email,
+      randomPassword,
+    );
+  } catch (error) {
+    handleFirebaseError(error);
+  }
 
   const created = await createAdminUser({
     ...payload,
     username,
-    uid,
-    status,
-    isEmailVerified: payload.skipVerification ?? false,
+    uid: firebaseUser.uid,
+    status: "active",
+    isEmailVerified: false,
+    requiresPasswordSetup: true,
   });
+
+  const verifyAccountToken = await createVerificationAccountToken(created._id.toString());
+
+  try {
+    await addTransactionalEmailJob({
+      type: "account-verification",
+      payload: {
+        name: payload.name,
+        email: payload.email,
+        role: payload.role,
+        verifyLink: `${process.env.FRONTEND_AUTH_URL}/verificar-conta?token=${verifyAccountToken}&requiresPasswordSetup=true`,
+      },
+    });
+  } catch (err) {
+    console.error("Erro ao enfileirar email de verificação:", err);
+  }
 
   addNotificationJob({
     userId: created._id.toString(),
@@ -177,7 +220,8 @@ const removeUserToTrash = async (
   const user = await findAdminUserById(id);
   if (!user) throw new NotFoundError("Usuário não encontrado.");
 
-  await softDeleteAdminUserById(id, deletedBy);
+  const deletedByOid = await resolveUserObjectId(deletedBy);
+  await softDeleteAdminUserById(id, deletedByOid);
 
   if (user.uid) {
     try {
@@ -187,9 +231,9 @@ const removeUserToTrash = async (
     }
   }
 
-  addAccountDeactivatedEmailJob({
-    name: user.name,
-    email: user.email,
+  addTransactionalEmailJob({
+    type: "account-deactivated",
+    payload: { name: user.name, email: user.email },
   }).catch(() => {});
 };
 
@@ -201,6 +245,7 @@ const getUserManagementStats = async (): Promise<UserManagementStatsDto> => {
 //  Soft delete em lote - lixeira
 const removeManyUsersToTrash = async (
   ids: string[],
+  deletedBy?: string,
 ): Promise<{ movedCount: number; notFoundIds: string[] }> => {
   const existingUsers = await findAdminUsersByIds(ids);
   const foundIdSet = new Set(existingUsers.map((u) => String(u._id)));
@@ -208,7 +253,8 @@ const removeManyUsersToTrash = async (
 
   if (existingUsers.length > 0) {
     const foundIds = existingUsers.map((u) => String(u._id));
-    await softDeleteAdminUsersByIds(foundIds);
+    const deletedByOid = await resolveUserObjectId(deletedBy);
+    await softDeleteAdminUsersByIds(foundIds, deletedByOid);
 
     await Promise.allSettled(
       existingUsers
@@ -217,9 +263,9 @@ const removeManyUsersToTrash = async (
     );
 
     for (const user of existingUsers) {
-      addAccountDeactivatedEmailJob({
-        name: user.name,
-        email: user.email,
+      addTransactionalEmailJob({
+        type: "account-deactivated",
+        payload: { name: user.name, email: user.email },
       }).catch(() => {});
     }
   }

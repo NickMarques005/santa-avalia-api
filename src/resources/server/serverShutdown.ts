@@ -1,4 +1,3 @@
-
 import { closeAllRedisConnections } from "@resources/database/redis/redis.connection";
 import http from "http";
 import https from "https";

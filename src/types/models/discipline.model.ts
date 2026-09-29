@@ -1,6 +1,6 @@
-import { GeneralTemplate } from "@app-types/features/template/template.types";
+import { AcademicResponsible } from "@app-types/shared/academicResponsible.types";
 import { AuditableDocument } from "./audit.types";
-import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
+import { WithSoftDelete } from "@app-types/lifecycle/lifecycle.types";
 
 /**
  * Campos persistidos para uma Discipline
@@ -10,10 +10,23 @@ export interface IDiscipline {
   description?: string | null;
   isTemplate?: boolean;
   templateId?: string | null;
-  templateVersion?: number | null;
-  templateSnapshot?: Partial<Pick<GeneralTemplate, "id" | "name" | "version" | "createdAt">> | null;
+  // valores "canônicos" do template no momento da criação/aplicação — precisa
+  // dos campos completos pra reavaliar isTemplate numa edição posterior (ver
+  // updateDisciplineService). TemplateDiscipline não tem `image`, só avatarUrl.
+  templateSnapshot?:
+    | {
+        id?: string;
+        name?: string;
+        createdAt?: string;
+        description?: string;
+        avatarUrl?: string | null;
+        academicResponsibles?: AcademicResponsible[];
+      }
+    | null;
   eventId?: string | null;
   image?: { url: string; imageId: string | null } | null;
+  /** Informativo — não aciona nenhum comportamento (não é avaliador, não é orientador). */
+  academicResponsibles?: AcademicResponsible[];
 }
 
-export type DisciplineDocument = AuditableDocument<WithLifecycle<IDiscipline>>;
+export type DisciplineDocument = AuditableDocument<WithSoftDelete<IDiscipline>>;

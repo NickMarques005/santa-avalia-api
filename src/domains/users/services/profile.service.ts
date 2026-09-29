@@ -10,8 +10,9 @@ import {
 } from "@domains/users/repositories/user.repository";
 import { EditProfileValues } from "@app-types/profile/profile.types";
 import { extractUpdatedFields } from "@utils/helpers/extract/extractUpdatedFields";
-import { processImageService } from "@resources/cloudinary/services/processImageService";
+import { objectStorageService } from "@resources/storage/services/objectStorage.service";
 import { TEMP_FOLDER } from "@app-types/storage/storagePaths.types";
+import { recordUserActivity } from "@domains/activities/services/userActivity.service";
 import {
   ResponseDeleteProfilePictureDto,
   ResponsePublicProfileDto,
@@ -29,13 +30,13 @@ export const profileService = {
       if (!currentUser) throw new NotFoundError("Usuário não encontrado.");
       const oldAvatarId = currentUser.avatarId ?? null;
 
-      const moved = await processImageService.moveImageFromTemp(values.avatarId, "profile");
+      const moved = await objectStorageService.moveImageFromTemp(values.avatarId, "profile");
       values.avatarId = moved.newPublicId;
       values.avatar = moved.newUrl;
 
       if (oldAvatarId && oldAvatarId !== moved.newPublicId) {
         try {
-          await processImageService.deleteImage(oldAvatarId);
+          await objectStorageService.deleteImage(oldAvatarId);
         } catch (err) {
           console.warn("(updateProfile) Falha ao deletar avatar antigo do Cloudinary:", err);
         }
@@ -53,6 +54,19 @@ export const profileService = {
         updatedUser,
         values
       );
+
+      try {
+        await recordUserActivity({
+          userId: updatedUser.id,
+          kind: "user-profile-updated",
+          message: "Perfil atualizado",
+          entity: { type: "user", label: updatedUser.name },
+          actor: { id: updatedUser.id, name: updatedUser.name, username: updatedUser.username, avatarUrl: updatedUser.avatar },
+        });
+      } catch (err) {
+        console.error("(updateProfile) Falha ao registrar activity:", err);
+      }
+
       return updatedFields;
     } catch (err) {
       console.error("Houve um erro ao atualizar perfil: ", err);
@@ -81,7 +95,7 @@ export const profileService = {
       // Se for uma imagem hospedada no Cloudinary, tenta deletar
       if (hasAvatarId) {
         try {
-          await processImageService.deleteImageByPublicId(user.avatarId!);
+          await objectStorageService.deleteImageByPublicId(user.avatarId!);
         } catch (err) {
           console.warn(
             "(deleteProfilePicture) Falha ao deletar imagem no Cloudinary:",

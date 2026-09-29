@@ -1,3 +1,1 @@
-export type MailQueueType = 
-            "send-account-verification-email" | 
-            "send-reset-password-email";
+export type MailQueueType = "send-transactional-email";

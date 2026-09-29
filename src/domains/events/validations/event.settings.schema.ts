@@ -10,39 +10,37 @@ export const RolePermissionsSchema = z.object({
   canPublish: z.boolean().optional(),
   canManageSettings: z.boolean().optional(),
   canGrade: z.boolean().optional(),
-  canManageProjects: z.boolean().optional(),
-  canManageForms: z.boolean().optional(),
-  canModerateChat: z.boolean().optional(),
+  canManageResources: z.boolean().optional(),
+  canManageSessions: z.boolean().optional(),
   canInviteGuests: z.boolean().optional(),
   canViewActivities: z.boolean().optional(),
   canExportData: z.boolean().optional(),
+  canManageEvaluations: z.boolean().optional(),
+  canGenerateReports: z.boolean().optional(),
 });
 
 // Aqui usamos keyType + valueType para compatibilidade com algumas versões do zod.
 export const EventRolePermissionsMapSchema = z.record(z.string(), RolePermissionsSchema).optional();
 
-/* Chat settings */
-export const EventChatSettingsSchema = z
-  .object({
-    enabled: z.boolean(),
-    retentionDays: z.number().nullable().optional(),
-    moderationEnabled: z.boolean().optional(),
-  })
-  .optional();
-
 /* Notifications */
 export const EventNotificationSettingsSchema = z
   .object({
-    emailOnRegistration: z.boolean().optional(),
-    emailOnProjectSubmission: z.boolean().optional(),
+    emailOnMemberJoined: z.boolean().optional(),
+    emailOnProjectFinalized: z.boolean().optional(),
     notifyRoles: z.array(z.string()).optional(), // ideal: restringir ao enum de EventRole se disponível
     pushEnabled: z.boolean().optional(),
     digestFrequency: z.union([z.literal("immediate"), z.literal("daily"), z.literal("weekly")]).optional(),
   })
   .optional();
 
-/* Analytics */
-export const EventAnalyticSettingsSchema = z.object({ enabled: z.boolean().optional() }).optional();
+/* Display — o que é exibido na página pública do evento */
+export const EventDisplaySettingsSchema = z
+  .object({
+    showProjects: z.boolean().optional(),
+    showDisciplines: z.boolean().optional(),
+    showMembers: z.boolean().optional(),
+  })
+  .optional();
 
 /* Registration */
 export const EventRegistrationSettingsSchema = z
@@ -51,6 +49,7 @@ export const EventRegistrationSettingsSchema = z
     requireApproval: z.boolean().optional(),
     maxParticipants: z.number().nullable().optional(),
     registrationDeadline: z.string().nullable().optional(),
+    allowDirectAdd: z.boolean().optional(),
   })
   .optional();
 
@@ -58,14 +57,25 @@ export const EventRegistrationSettingsSchema = z
 export const EventEvaluationSettingsSchema = z
   .object({
     anonymous: z.boolean().optional(),
+    // Teto de rounds permitidos por FormAssignment (RDN Tarefa 4, seção 6.1)
+    // — undefined = ilimitado. Validado em POST .../rounds.
     multipleRounds: z.number().int().positive().optional(),
     feedbackVisibleToPublic: z.boolean().optional(),
+    // RDN Sessões do Evento §7 — default "free". Só editável em draft (ver
+    // gate em eventSettings.service.ts).
+    sessionMode: z.enum(["assigned", "free"]).optional(),
+    // Método de consolidação entre avaliadores (Tarefa 4, Fase B) — distinto
+    // de Form.settings.reports.aggregationMethod (agregação dentro do form).
+    consolidationMethod: z.enum(["simpleMean", "weightedMean"]).optional(),
+    // Threshold de outlier em pontos de nota absolutos, não desvio-padrão.
+    outlierThresholdPoints: z.number().positive().optional(),
   })
   .optional();
 
 /* Submissions */
 export const EventSubmissionSettingsSchema = z
   .object({
+    deadline: z.string().nullable().optional(),
     allowEditsAfterDeadline: z.boolean().optional(),
   })
   .optional();
@@ -97,28 +107,41 @@ export const EventCollaborationSettingsSchema = z
   })
   .optional();
 
-/* Security */
-export const EventSecuritySettingsSchema = z
+/* Relatórios — RDN Relatórios §5.1/§7. Tema mínimo (sem ReportTheme próprio)
+   + restrição de geração self-service por avaliador. */
+export const EventReportsSettingsSchema = z
   .object({
-    auditLogEnabled: z.boolean().optional(),
-    dataExportEnabled: z.boolean().optional(),
+    allowEvaluatorSelfReports: z.boolean().optional(),
+    appearance: z
+      .object({
+        primaryColor: z.string().optional(),
+        logoUrl: z.string().optional(),
+      })
+      .optional(),
   })
   .optional();
 
+// Expandido em EventRolePermissionsMap por normalizeEventSettings.ts na
+// criação (helpers/defaultEventPermissions.ts) e persistido em
+// EventSettings.permissionPreset. Quando != "custom", eventSettings.service.ts
+// deriva `roles` a partir dele no servidor e rejeita tentativa de mandar
+// `roles` sem antes trocar o preset pra "custom" (ver updateEventSettings).
+export const PermissionPresetSchema = z.enum(["default", "open", "strict", "custom"]).optional();
+
 /* Top-level EventSettings schema */
 export const EventSettingsSchema = z.object({
-  visibility: z.string().optional(), // ideal: z.enum([...]) se EventVisibility estiver disponível/compartilhado
+  visibility: z.enum(["public", "internal", "unlisted", "private"]).optional(),
+  permissionPreset: PermissionPresetSchema,
   roles: EventRolePermissionsMapSchema,
-  chat: EventChatSettingsSchema,
+  display: EventDisplaySettingsSchema,
   registration: EventRegistrationSettingsSchema,
   notifications: EventNotificationSettingsSchema,
-  analytics: EventAnalyticSettingsSchema,
   evaluation: EventEvaluationSettingsSchema,
   submissions: EventSubmissionSettingsSchema,
   formBuilder: EventFormBuilderSettingsSchema,
   feedback: EventFeedbackSettingsSchema,
   collaboration: EventCollaborationSettingsSchema,
-  security: EventSecuritySettingsSchema,
+  reports: EventReportsSettingsSchema,
 });
 
 export type EventSettingsValidation = z.infer<typeof EventSettingsSchema>;

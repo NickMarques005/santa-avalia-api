@@ -82,7 +82,6 @@ export const adminUserManagementController = {
         username: body.username ?? body.name,
         email: body.email,
         role: body.role,
-        skipVerification: body.skipVerification ?? false,
       });
 
       return handleSuccess({
@@ -127,7 +126,7 @@ export const adminUserManagementController = {
     const { id } = req.params;
 
     try {
-      await adminUserManagementService.removeUserToTrash(id);
+      await adminUserManagementService.removeUserToTrash(id, req.user!.uid);
 
       return handleSuccess({
         res,
@@ -146,7 +145,7 @@ export const adminUserManagementController = {
     const { ids } = BulkRemoveUsersSchema.parse(req.body);
 
     try {
-      const result = await adminUserManagementService.removeManyUsersToTrash(ids);
+      const result = await adminUserManagementService.removeManyUsersToTrash(ids, req.user!.uid);
 
       return handleSuccess({
         res,

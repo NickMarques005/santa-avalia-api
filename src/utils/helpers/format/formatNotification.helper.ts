@@ -1,6 +1,25 @@
 import { NotificationData, NotificationType } from "@app-types/features/notification/notification.types";
 import { INotification } from "@app-types/models/notification.model.types";
 
+const INVITE_NOTIFICATION_TYPES = new Set(["event_invitation", "event_entry_request"]);
+const TERMINAL_INVITE_STATUSES = new Set(["accepted", "rejected", "cancelled"]);
+
+/**
+ * Convite/solicitação resolvido (inviteStatus terminal) nunca tem ação
+ * pendente — recalculado aqui, no único lugar por onde toda notificação
+ * passa antes de sair da API (lista e push via socket), pra não depender do
+ * write-path (resolveInvitationNotifications) ter alcançado 100% dos
+ * registros: corrida entre requests, notificação criada antes desse campo
+ * existir, etc.
+ */
+function resolveRequiresAction(n: INotification): boolean {
+  if (INVITE_NOTIFICATION_TYPES.has(n.type)) {
+    const inviteStatus = (n.content as { inviteStatus?: string })?.inviteStatus;
+    if (inviteStatus && TERMINAL_INVITE_STATUSES.has(inviteStatus)) return false;
+  }
+  return n.requiresAction ?? false;
+}
+
 /**
  * Transforma uma notificação persistida (INotification) no shape de resposta da API (NotificationData).
  */
@@ -15,7 +34,7 @@ export const formatNotifications = <
     message: n.message,
     read: n.read,
     readAt: n.readAt ? n.readAt.toISOString() : null,
-    requiresAction: n.requiresAction ?? false,
+    requiresAction: resolveRequiresAction(n),
     properties: {
       type: n.type,
       content: n.content,

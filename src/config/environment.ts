@@ -20,9 +20,35 @@ if (!process.env.FIREBASE_CREDENTIALS_BASE64 || !process.env.FIREBASE_API_KEY) {
     throw new Error ("As variáveis de ambiente firebase (FIREBASE_CREDENTIALS_BASE64 ou FIREBASE_API_KEY) não estão definidas no arquivo .env");
 }
 
+if (!process.env.R2_ACCOUNT_ID || !process.env.R2_ACCESS_KEY_ID || !process.env.R2_SECRET_ACCESS_KEY ||
+    !process.env.R2_BUCKET_NAME || !process.env.R2_ENDPOINT) {
+    throw new Error("As variáveis de ambiente do Cloudflare R2 (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, R2_ENDPOINT) não estão definidas no arquivo .env");
+}
+
+if (!process.env.IMAGEKIT_URL_ENDPOINT) {
+    throw new Error("IMAGEKIT_URL_ENDPOINT não está definida no arquivo .env");
+}
+
+const isProduction = process.env.NODE_ENV === "production";
+
+// Resolve as URLs de frontend/backend a partir do par _DEV/_PROD conforme NODE_ENV,
+// e republica nas variáveis "sem sufixo" para não quebrar quem já lê process.env.FRONTEND_BASE_URL etc.
+process.env.FRONTEND_BASE_URL = (isProduction
+    ? process.env.FRONTEND_BASE_URL_PROD
+    : process.env.FRONTEND_BASE_URL_DEV) ?? "";
+
+process.env.FRONTEND_AUTH_URL = (isProduction
+    ? process.env.FRONTEND_AUTH_URL_PROD
+    : process.env.FRONTEND_AUTH_URL_DEV) ?? "";
+
+process.env.SERVER_BASE_URL = (isProduction
+    ? process.env.SERVER_BASE_URL_PROD
+    : process.env.SERVER_BASE_URL_DEV) ?? "";
+
 export const ENV = {
     MONGO_URI: process.env.MONGO_URI,
     PORT: process.env.PORT,
     REDIS_URL: process.env.REDIS_URL,
-    FIREBASE_API_KEY: process.env.FIREBASE_API_KEY
+    FIREBASE_API_KEY: process.env.FIREBASE_API_KEY,
+    IS_PRODUCTION: isProduction,
 };

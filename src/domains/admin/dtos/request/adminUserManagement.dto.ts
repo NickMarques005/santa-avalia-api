@@ -6,7 +6,6 @@ export const CreateUserSchema = z.object({
   email: z.email("E-mail inválido"),
   role: z.enum(APP_ROLE_KEYS, { message: "Papel inválido" }),
   username: z.string().min(1).optional(),
-  skipVerification: z.boolean().optional(),
 });
 
 export const UpdateUserSchema = z.object({
@@ -22,6 +21,10 @@ export const ListUsersQuerySchema = z.object({
   status: z
     .enum(["pending", "awaiting_approval", "active", "inactive", "all"])
     .optional(),
+  isEmailVerified: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((val) => (val === undefined ? undefined : val === "true")),
 });
 
 export const BulkRemoveUsersSchema = z.object({

@@ -6,7 +6,9 @@ import {
 } from "../../../errors";
 
 // Função que interpreta erros do Firebase e converte para nossos erros customizados
-export function handleFirebaseError(error: unknown) {
+// Sempre lança (nunca retorna normalmente) — anotado `never` para que o TypeScript
+// entenda que o código após uma chamada a esta função é inalcançável.
+export function handleFirebaseError(error: unknown): never {
   if (
     typeof error === "object" &&
     error !== null &&

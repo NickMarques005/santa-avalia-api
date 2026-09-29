@@ -9,16 +9,6 @@ const BaseNotificationContentSchema = {
   metadata: { type: Schema.Types.Mixed },
 };
 
-const ChatContentSchema = new Schema(
-  {
-    ...BaseNotificationContentSchema,
-    sender: { type: Schema.Types.Mixed, required: true },
-    messagePreview: String,
-    conversationId: { type: String, required: true },
-  },
-  { _id: false },
-);
-
 const FormContentSchema = new Schema(
   {
     ...BaseNotificationContentSchema,
@@ -94,6 +84,8 @@ const AccountContentSchema = new Schema(
   { _id: false },
 );
 
+const INVITE_STATUS_VALUES = ["pending", "accepted", "rejected", "cancelled"];
+
 const EventInvitationContentSchema = new Schema(
   {
     ...BaseNotificationContentSchema,
@@ -101,18 +93,48 @@ const EventInvitationContentSchema = new Schema(
     eventId: { type: String, required: true },
     eventName: { type: String, required: true },
     invitedBy: { type: Schema.Types.Mixed, required: true },
+    inviteStatus: { type: String, enum: INVITE_STATUS_VALUES, default: "pending" },
+  },
+  { _id: false },
+);
+
+const EventEntryRequestContentSchema = new Schema(
+  {
+    ...BaseNotificationContentSchema,
+    invitationId: { type: String, required: true },
+    eventId: { type: String, required: true },
+    eventName: { type: String, required: true },
+    requestedBy: { type: Schema.Types.Mixed, required: true },
+    inviteStatus: { type: String, enum: INVITE_STATUS_VALUES, default: "pending" },
+  },
+  { _id: false },
+);
+
+const TaskContentSchema = new Schema(
+  {
+    ...BaseNotificationContentSchema,
+    taskId: { type: String, required: true },
+    taskTitle: { type: String, required: true },
+    eventId: String,
+    kind: { type: String, enum: ["assigned", "due_soon", "overdue"], required: true },
+    assignedBy: Schema.Types.Mixed,
   },
   { _id: false },
 );
 
 const ContentSchemaMap = {
-  chat: ChatContentSchema,
   form: FormContentSchema,
   event: EventContentSchema,
   solicitation: SolicitationContentSchema,
   update: UpdateContentSchema,
   account: AccountContentSchema,
   event_invitation: EventInvitationContentSchema,
+  event_entry_request: EventEntryRequestContentSchema,
+  // "task" existe em NotificationType/NotificationContentMap desde a etapa de
+  // Tasks, mas faltava aqui — sem isso, `type:"task"` falha a validação de
+  // enum do schema e a notificação de designação de tarefa nunca persistia
+  // (bug pré-existente, corrigido de passagem ao ligar Activity em notificações).
+  task: TaskContentSchema,
 };
 
 const NotificationSchema = new Schema<NotificationDocument>(

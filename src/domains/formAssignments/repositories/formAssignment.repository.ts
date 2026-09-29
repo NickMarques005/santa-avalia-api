@@ -1,0 +1,300 @@
+import { FormAssignmentModel } from "../models/formAssignment.model";
+import { IFormAssignment } from "@app-types/models/formAssignment.model.types";
+import { PipelineStage, Types } from "mongoose";
+import { FormModel } from "@domains/forms/models/form.model";
+import { ProjectModel } from "@domains/projects/models/project.model";
+import ProjectSessionAssignmentModel from "@domains/eventSessions/models/projectSessionAssignment.model";
+
+export const createFormAssignment = async (
+  payload: Partial<IFormAssignment> & { createdBy?: Types.ObjectId | null },
+) => FormAssignmentModel.create(payload);
+
+export const findFormAssignmentById = (id: string) => FormAssignmentModel.findById(id);
+
+export const findFormAssignmentsByProject = (projectId: string) =>
+  FormAssignmentModel.find({ projectId }).sort({ createdAt: 1 }).lean();
+
+export const findFormAssignmentsByForm = (formId: string) =>
+  FormAssignmentModel.find({ formId }).sort({ createdAt: 1 }).lean();
+
+/** Docs crus (não denormalizados) de todos os vínculos do evento — usado pelo bulk-create de Evaluation (Tarefa 4, 4.1). */
+export const findFormAssignmentsRawByEvent = (eventId: string) =>
+  FormAssignmentModel.find({ eventId }).lean();
+
+/**
+ * Join em lote FormAssignment -> Project por formId — usado pra enriquecer
+ * listagens de form (ver enrichWithProjects em form.services.ts) sem N+1:
+ * 1 aggregate cobre todos os forms da página em vez de 1 query por form.
+ */
+export const findProjectsByFormIds = async (
+  formIds: string[],
+): Promise<Map<string, { id: string; name: string; avatarUrl: string | null }[]>> => {
+  const map = new Map<string, { id: string; name: string; avatarUrl: string | null }[]>();
+  if (formIds.length === 0) return map;
+
+  const rows = await FormAssignmentModel.aggregate([
+    { $match: { formId: { $in: formIds.map((id) => new Types.ObjectId(id)) } } },
+    { $lookup: { from: ProjectModel.collection.name, localField: "projectId", foreignField: "_id", as: "project" } },
+    { $unwind: "$project" },
+    {
+      $group: {
+        _id: "$formId",
+        projects: {
+          $push: {
+            id: { $toString: "$project._id" },
+            name: "$project.name",
+            avatarUrl: { $ifNull: ["$project.image.url", null] },
+          },
+        },
+      },
+    },
+  ]);
+
+  for (const row of rows) {
+    map.set(String(row._id), row.projects as { id: string; name: string; avatarUrl: string | null }[]);
+  }
+  return map;
+};
+
+/** IDs (string) de projetos do evento que já têm ao menos 1 FormAssignment — usado pelo filtro needsAttention de Project. */
+export const findProjectIdsWithAssignmentByEvent = async (eventId: string): Promise<string[]> => {
+  const ids = await FormAssignmentModel.distinct("projectId", { eventId });
+  return ids.map((id) => String(id));
+};
+
+/**
+ * IDs (string) de projetos do evento que têm ao menos 1 FormAssignment com
+ * sessão designada (ProjectSessionAssignment) — é a base real do "Agendado"
+ * de Project hoje (ver `computeProjectStatus`, que é stub até `Evaluation`
+ * existir: `status` do schema não reflete nada de verdade ainda). Usado pelo
+ * filtro/badge `isScheduled` em `listProjectsService`.
+ */
+export const isProjectScheduled = async (projectId: string): Promise<boolean> => {
+  const rows = await FormAssignmentModel.aggregate([
+    { $match: { projectId: new Types.ObjectId(projectId) } },
+    {
+      $lookup: {
+        from: ProjectSessionAssignmentModel.collection.name,
+        localField: "_id",
+        foreignField: "formAssignmentId",
+        as: "psa",
+      },
+    },
+    { $match: { "psa.0": { $exists: true } } },
+    { $limit: 1 },
+  ]);
+  return rows.length > 0;
+};
+
+export const findScheduledProjectIdsByEvent = async (eventId: string): Promise<string[]> => {
+  const rows = await FormAssignmentModel.aggregate([
+    { $match: { eventId: new Types.ObjectId(eventId) } },
+    {
+      $lookup: {
+        from: ProjectSessionAssignmentModel.collection.name,
+        localField: "_id",
+        foreignField: "formAssignmentId",
+        as: "psa",
+      },
+    },
+    { $match: { "psa.0": { $exists: true } } },
+    { $group: { _id: "$projectId" } },
+  ]);
+  return rows.map((row) => String(row._id));
+};
+
+/**
+ * Projeto PUBLICADO (se houver) que ainda referencia este form — usado por
+ * `unpublishFormService` (form.services.ts) pra bloquear despublicar um form
+ * type "event" enquanto ele estiver vinculado a um projeto já publicado
+ * (mesma regra que publishProjectService já impõe no sentido contrário).
+ */
+export const findPublishedProjectLinkedToForm = async (
+  formId: string,
+): Promise<{ id: string; name: string } | null> => {
+  const assignments = await FormAssignmentModel.find({ formId }).select("projectId").lean();
+  if (assignments.length === 0) return null;
+
+  const projectIds = assignments.map((a) => a.projectId);
+  const project = await ProjectModel.findOne({ _id: { $in: projectIds }, isPublished: true })
+    .select("name")
+    .lean();
+
+  return project ? { id: String(project._id), name: project.name as string } : null;
+};
+
+export const updateFormAssignmentById = (
+  id: string,
+  updates: Partial<IFormAssignment> & { updatedBy?: Types.ObjectId | null },
+) => FormAssignmentModel.findByIdAndUpdate(id, { $set: updates }, { new: true });
+
+export const deleteFormAssignmentById = (id: string) => FormAssignmentModel.findByIdAndDelete(id);
+
+export const findFormAssignmentsByIdsForEvent = (ids: string[], eventId: string) =>
+  FormAssignmentModel.find({ _id: { $in: ids }, eventId }).lean();
+
+export const deleteFormAssignmentsByIds = (ids: string[]) =>
+  FormAssignmentModel.deleteMany({ _id: { $in: ids } });
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export interface FindFormAssignmentsForEventOpts {
+  eventId: string;
+  search?: string;
+  projectId?: string;
+  sessionId?: string;
+  unassignedOnly?: boolean;
+  page: number;
+  limit: number;
+}
+
+/**
+ * Listagem event-wide denormalizada (RDN Sessões do Evento, checklist de
+ * backend #1) — junta FormAssignment + Form + Project + designação atual
+ * (ProjectSessionAssignment) em 1 query, evitando N+1 no frontend.
+ */
+export const findFormAssignmentsForEventPaged = async (opts: FindFormAssignmentsForEventOpts) => {
+  const { eventId, search, projectId, sessionId, unassignedOnly, page, limit } = opts;
+  const skip = (page - 1) * limit;
+
+  const matchStage: Record<string, unknown> = { eventId: new Types.ObjectId(eventId) };
+  if (projectId) matchStage.projectId = new Types.ObjectId(projectId);
+
+  const pipeline: PipelineStage[] = [
+    { $match: matchStage },
+    { $lookup: { from: FormModel.collection.name, localField: "formId", foreignField: "_id", as: "form" } },
+    { $unwind: "$form" },
+    { $lookup: { from: ProjectModel.collection.name, localField: "projectId", foreignField: "_id", as: "project" } },
+    { $unwind: "$project" },
+    {
+      $lookup: {
+        from: ProjectSessionAssignmentModel.collection.name,
+        localField: "_id",
+        foreignField: "formAssignmentId",
+        as: "psa",
+      },
+    },
+    { $unwind: { path: "$psa", preserveNullAndEmptyArrays: true } },
+    { $addFields: { currentSessionId: { $ifNull: ["$psa.eventSessionId", null] } } },
+  ];
+
+  const postMatch: Record<string, unknown> = {};
+  if (search) {
+    const regex = new RegExp(escapeRegex(search), "i");
+    postMatch.$or = [{ "form.title": regex }, { "project.name": regex }];
+  }
+  if (unassignedOnly) {
+    postMatch.currentSessionId = null;
+  } else if (sessionId) {
+    postMatch.currentSessionId = new Types.ObjectId(sessionId);
+  }
+  if (Object.keys(postMatch).length) pipeline.push({ $match: postMatch });
+
+  pipeline.push({
+    $facet: {
+      items: [
+        { $sort: { createdAt: 1 } },
+        { $skip: skip },
+        { $limit: limit },
+        {
+          $project: {
+            _id: 0,
+            assignmentId: "$_id",
+            formId: "$form._id",
+            formTitle: "$form.title",
+            formThemeColor: "$form.theme.color",
+            formStatus: "$form.status",
+            formSnapshotUrl: "$form.formSnapshot.url",
+            accessMode: 1,
+            restrictedToSessionPeriod: 1,
+            relativeWeight: 1,
+            gradedEvaluators: 1,
+            projectId: "$project._id",
+            projectName: "$project.name",
+            projectAvatarUrl: "$project.image.url",
+            currentSessionId: 1,
+          },
+        },
+      ],
+      total: [{ $count: "count" }],
+    },
+  });
+
+  const [result] = await FormAssignmentModel.aggregate(pipeline);
+  const items = (result?.items ?? []) as Array<Record<string, unknown>>;
+  const total = (result?.total?.[0]?.count as number) ?? 0;
+
+  return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
+};
+
+/**
+ * Versão de 1 item de `findFormAssignmentsForEventPaged` — mesmos $lookups
+ * (Form/Project), sem paginação/facet, pra alimentar a página de detalhe de
+ * vínculo (/projetos/vinculos/:id) com o mesmo shape denormalizado que a
+ * listagem já usa (SessionFormAssignmentItem), sem duplicar a query de join.
+ */
+export const findFormAssignmentByIdDenormalized = async (
+  id: string,
+  eventId: string,
+): Promise<Record<string, unknown> | null> => {
+  if (!Types.ObjectId.isValid(id)) return null;
+
+  const pipeline: PipelineStage[] = [
+    { $match: { _id: new Types.ObjectId(id), eventId: new Types.ObjectId(eventId) } },
+    { $lookup: { from: FormModel.collection.name, localField: "formId", foreignField: "_id", as: "form" } },
+    { $unwind: "$form" },
+    { $lookup: { from: ProjectModel.collection.name, localField: "projectId", foreignField: "_id", as: "project" } },
+    { $unwind: "$project" },
+    {
+      $lookup: {
+        from: ProjectSessionAssignmentModel.collection.name,
+        localField: "_id",
+        foreignField: "formAssignmentId",
+        as: "psa",
+      },
+    },
+    { $unwind: { path: "$psa", preserveNullAndEmptyArrays: true } },
+    { $addFields: { currentSessionId: { $ifNull: ["$psa.eventSessionId", null] } } },
+    {
+      $project: {
+        _id: 0,
+        assignmentId: "$_id",
+        formId: "$form._id",
+        formTitle: "$form.title",
+        formThemeColor: "$form.theme.color",
+        formStatus: "$form.status",
+        formSnapshotUrl: "$form.formSnapshot.url",
+        accessMode: 1,
+        restrictedToSessionPeriod: 1,
+        relativeWeight: 1,
+        gradedEvaluators: 1,
+        projectId: "$project._id",
+        projectName: "$project.name",
+        projectAvatarUrl: "$project.image.url",
+        currentSessionId: 1,
+      },
+    },
+  ];
+
+  const [result] = await FormAssignmentModel.aggregate(pipeline);
+  return result ?? null;
+};
+
+export const FormAssignmentRepository = {
+  create: createFormAssignment,
+  findById: findFormAssignmentById,
+  findByProject: findFormAssignmentsByProject,
+  findByForm: findFormAssignmentsByForm,
+  findRawByEvent: findFormAssignmentsRawByEvent,
+  findProjectsByFormIds,
+  findPublishedProjectLinkedToForm,
+  findProjectIdsWithAssignmentByEvent,
+  findScheduledProjectIdsByEvent,
+  isProjectScheduled,
+  findForEventPaged: findFormAssignmentsForEventPaged,
+  findByIdDenormalized: findFormAssignmentByIdDenormalized,
+  updateById: updateFormAssignmentById,
+  deleteById: deleteFormAssignmentById,
+  findByIdsForEvent: findFormAssignmentsByIdsForEvent,
+  deleteManyByIds: deleteFormAssignmentsByIds,
+};

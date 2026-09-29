@@ -3,17 +3,21 @@ import {
   countCollaboratorsMatching,
   findSuggestedCollaboratorsLean,
 } from "../repositories/user.repository";
-import { AppUser } from "@app-types/user/user.types";
+import { CompactAppUser } from "@app-types/user/user.types";
 
 type ListOpts = {
   search?: string;
   page?: number;
   limit?: number;
   excludeUid?: string;
+  // Ids de usuários já membros do evento pro qual a busca serve (ver
+  // collaborator.controller.ts) — tirados do resultado, não faz sentido
+  // sugerir re-adicionar quem já participa.
+  excludeUserIds?: string[];
 };
 
 type ListResult = {
-  users: AppUser[];
+  users: CompactAppUser[];
   total: number;
   page: number;
   limit: number;
@@ -24,11 +28,12 @@ const listCollaborators = async ({
   page = 1,
   limit = 10,
   excludeUid = "",
+  excludeUserIds = [],
 }: ListOpts): Promise<ListResult> => {
   const skip = (page - 1) * limit;
   const [users, total] = await Promise.all([
-    findCollaboratorsMatchingLean({ search, skip, limit, excludeUid }),
-    countCollaboratorsMatching({ search, excludeUid }),
+    findCollaboratorsMatchingLean({ search, skip, limit, excludeUid, excludeUserIds }),
+    countCollaboratorsMatching({ search, excludeUid, excludeUserIds }),
   ]);
   return { users, total, page, limit };
 };

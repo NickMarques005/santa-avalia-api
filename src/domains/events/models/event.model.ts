@@ -8,13 +8,10 @@ import { AcademicEventDocument } from "@app-types/models/event.model.types";
 /* Slot meta */
 const SlotMetaSchema = new Schema(
   {
-    id: { type: String, default: null },
     title: { type: String, default: null },
     description: { type: String, default: null },
-    locationId: { type: String, default: null },
-    locationName: { type: String, default: null },
+    location: { type: String, default: null },
     isVirtual: { type: Boolean, default: false },
-    extra: { type: Schema.Types.Mixed, default: {} },
   },
   { _id: false }
 );
@@ -93,8 +90,7 @@ const EventPeriodSchema = new Schema(
     meta: {
       name: { type: String, default: null },
       description: { type: String, default: null },
-      defaultLocationId: { type: String, default: null },
-      extra: { type: Schema.Types.Mixed, default: {} },
+      defaultLocation: { type: String, default: null },
     },
   },
   { _id: false }
@@ -105,8 +101,8 @@ const EventLocationSchema = new Schema(
   {
     name: { type: String, default: null },
     address: { type: String, default: null },
-    lat: { type: Number, default: null },
-    lng: { type: Number, default: null },
+    latitude: { type: Number, default: null },
+    longitude: { type: Number, default: null },
   },
   { _id: false }
 );
@@ -124,9 +120,14 @@ const AcademicEventSchema = new Schema<AcademicEventDocument>(
   {
     name: { type: String, required: true },
     slug: { type: String, required: true },
+    slugHistorico: { type: [String], default: [] },
     shortDescription: { type: String, default: "" },
     description: { type: String, default: "" },
     period: { type: EventPeriodSchema, default: null },
+    // Derivados de period/slots — recalculados em toda escrita que altera period
+    // (ver effectiveEventDates.helper.ts). Nunca setados manualmente.
+    effectiveStartAt: { type: Date, default: null },
+    effectiveEndAt: { type: Date, default: null },
     location: { type: EventLocationSchema, default: null },
     image: { type: EventImageSchema, default: null },
     organizerIds: [{ type: Schema.Types.ObjectId, ref: "User", default: [] }],
@@ -137,12 +138,16 @@ const AcademicEventSchema = new Schema<AcademicEventDocument>(
     projectIds: [{ type: Schema.Types.ObjectId, ref: "Project", default: [] }],
     settings: { type: Schema.Types.Mixed, default: {} },
     isPublished: { type: Boolean, default: false },
+    publishedAt: { type: Date, default: null },
     isFeatured: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ["draft", "upcoming", "in_progress", "completed", "cancelled"],
       default: "draft",
     },
+    // Idempotência dos toasts de marco/fase concluídos (EventMainTask) — ver IAcademicEvent.
+    completedMainTasks: { type: [String], default: [] },
+    completedMainPhases: { type: [Number], default: [] },
   },
   { timestamps: true }
 );
@@ -156,9 +161,11 @@ AcademicEventSchema.plugin(auditPlugin);
 // Índices simples
 AcademicEventSchema.index({ name: 1 });
 AcademicEventSchema.index({ slug: 1 }, { unique: true, background: true });
+AcademicEventSchema.index({ slugHistorico: 1 });
 AcademicEventSchema.index({ isPublished: 1 });
 AcademicEventSchema.index({ isFeatured: 1 });
 AcademicEventSchema.index({ status: 1 });
+AcademicEventSchema.index({ effectiveStartAt: 1 });
 
 // Índices de relacionamento (arrays)
 AcademicEventSchema.index({ organizerIds: 1 });

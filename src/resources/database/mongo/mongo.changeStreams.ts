@@ -1,4 +1,4 @@
-import { startChatMessageWatcher, startUserWatcher } from "./changeStreams/watchers";
+import { startUserWatcher } from "./changeStreams/watchers";
 
 
 /**
@@ -9,7 +9,6 @@ export const initializeMongoChangeStreams = () => {
   console.log("🔄 (changeStreams) Inicializando Change Streams do MongoDB...");
 
   startUserWatcher();           // Watcher de usuário
-  startChatMessageWatcher();    // Watcher de mensagens de chat
   // Watcher de eventos
   // Watcher de cursor de equipe
   // Watcher de form-builder

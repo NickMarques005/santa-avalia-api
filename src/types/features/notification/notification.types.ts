@@ -1,13 +1,22 @@
 export type NotificationType =
-  | "chat"
   | "form"
   | "event"
   | "solicitation"
   | "update"
   | "account"
-  | "event_invitation";
+  | "event_invitation"
+  | "event_entry_request"
+  | "task";
 
 export type FormNotificationAction = "message" | "edit" | "member_invite";
+
+/**
+ * Estado de resolução de um convite/solicitação de entrada. "pending" é o
+ * estado inicial; os demais são terminais — quando atingidos, a notificação
+ * some da lista de ações pendentes (requiresAction vira false) e passa a
+ * exibir apenas o status (ex: "Convite Cancelado").
+ */
+export type InviteResolutionStatus = "pending" | "accepted" | "rejected" | "cancelled";
 
 export type AccountNotificationAction =
   | "account_created"
@@ -25,13 +34,6 @@ export interface NotificationAppUser {
   id: string;
   name: string;
   avatarUrl?: string;
-}
-
-// CHAT
-export interface ChatNotificationData extends BaseNotificationContent {
-  sender: NotificationAppUser;
-  messagePreview?: string;
-  conversationId: string;
 }
 
 // FORM
@@ -89,16 +91,40 @@ export interface EventInvitationNotificationData extends BaseNotificationContent
   eventName: string;
   /** Usuário que originou o convite (organizer no entry_invite; solicitante no entry_request). */
   invitedBy: NotificationAppUser;
+  /** pending → aguardando resposta. accepted/rejected/cancelled → resolvido, exibir status. */
+  inviteStatus: InviteResolutionStatus;
+}
+
+// EVENT_ENTRY_REQUEST — direção inversa de event_invitation: usuário pede
+// entrada, organizador(es) precisam agir.
+export interface EventEntryRequestNotificationData extends BaseNotificationContent {
+  invitationId: string;
+  eventId: string;
+  eventName: string;
+  requestedBy: NotificationAppUser;
+  /** pending → aguardando resposta. accepted/rejected/cancelled → resolvido, exibir status. */
+  inviteStatus: InviteResolutionStatus;
+}
+
+// TASK
+export interface TaskNotificationData extends BaseNotificationContent {
+  taskId: string;
+  taskTitle: string;
+  eventId?: string;
+  /** assigned = designado à tarefa; due_soon = prazo no dia; overdue = prazo já passou. */
+  kind: "assigned" | "due_soon" | "overdue";
+  assignedBy?: NotificationAppUser;
 }
 
 export type NotificationContentMap = {
-  chat: ChatNotificationData;
   form: FormNotificationData;
   event: EventNotificationData;
   solicitation: SolicitationNotificationData;
   update: UpdateNotificationData;
   account: AccountNotificationData;
   event_invitation: EventInvitationNotificationData;
+  event_entry_request: EventEntryRequestNotificationData;
+  task: TaskNotificationData;
 };
 
 /**
@@ -107,13 +133,14 @@ export type NotificationContentMap = {
  * false → marcada como lida automaticamente quando entra no viewport
  */
 export const NOTIFICATION_REQUIRES_ACTION: Record<NotificationType, boolean> = {
-  chat: false,
   form: false,
   event: false,
   solicitation: true,
   update: false,
   account: false,
   event_invitation: true,
+  event_entry_request: true,
+  task: false,
 };
 
 export interface NotificationProperties<T extends NotificationType = NotificationType> {

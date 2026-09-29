@@ -45,5 +45,11 @@ export const UpdateProjectDto = z
     message: "Nenhum campo para atualizar.",
   });
 
+// Bulk delete/archive — mesmo padrão de DeleteManyDisciplinesDto.
+export const BulkProjectIdsDto = z.object({
+  ids: z.array(objectIdField).min(1, "Informe ao menos um id").max(50),
+});
+
 export type CreateProjectInput = z.infer<typeof CreateProjectDto>;
 export type UpdateProjectInput = z.infer<typeof UpdateProjectDto>;
+export type BulkProjectIdsInput = z.infer<typeof BulkProjectIdsDto>;

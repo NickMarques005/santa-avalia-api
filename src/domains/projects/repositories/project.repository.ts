@@ -1,4 +1,4 @@
-import { Types, FilterQuery } from "mongoose";
+import { Types, FilterQuery, SortOrder } from "mongoose";
 import { ProjectModel } from "../models/project.model";
 import { ProjectDocument } from "@app-types/models/project.model.types";
 
@@ -18,22 +18,86 @@ export const findAllProjects = async () => {
   return ProjectModel.find().exec();
 };
 
-/** Paginação / listagem por eventId (opcional) */
-export const findProjectsPaged = async (opts: {
-  eventId?: string;
-  page?: number;
-  limit?: number;
-  skip?: number;
-}) => {
-  const { eventId, page = 1, limit = 10 } = opts;
+type ProjectQueryOpts = {
+  search?: string;
+  eventId?: string | null;
+  status?: string | null;
+  disciplineId?: string | null;
+  isPublished?: boolean | null;
+  excludeIds?: string[] | null;
+  ids?: string[] | null;
+};
+
+const buildProjectQuery = ({
+  search = "",
+  eventId,
+  status,
+  disciplineId,
+  isPublished,
+  excludeIds,
+  ids,
+}: ProjectQueryOpts): FilterQuery<ProjectDocument> => {
+  const query: FilterQuery<ProjectDocument> = { isDeleted: false };
+
+  if (eventId) query.eventId = eventId;
+  if (status) query.status = status;
+  if (disciplineId) query.disciplineIds = disciplineId;
+  if (isPublished != null) query.isPublished = isPublished;
+
+  // `ids` (inclusão) e `excludeIds` (exclusão) são usados por chamadores
+  // independentes (busca compacta por ids específicos, needsAttention,
+  // filtro `scheduled`) que podem, em tese, ser combinados na mesma
+  // listagem — dois `query._id` diretos se sobrescreveriam; `$and` de
+  // `$in`/`$nin` na mesma chave compõe como interseção, que é o esperado.
+  const idConstraints: FilterQuery<ProjectDocument>[] = [];
+  if (ids && ids.length > 0) idConstraints.push({ _id: { $in: ids } });
+  if (excludeIds && excludeIds.length > 0) {
+    idConstraints.push({ _id: { $nin: excludeIds.map((id) => new Types.ObjectId(id)) } });
+  }
+  if (idConstraints.length === 1) Object.assign(query, idConstraints[0]);
+  else if (idConstraints.length > 1) query.$and = idConstraints;
+
+  if (search.trim().length > 0) {
+    const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(escaped, "i");
+    query.$or = [{ name: re }, { description: re }, { "groupMembers.name": re }];
+  }
+
+  return query;
+};
+
+/**
+ * Mapeia um sort canônico (recent/nameAsc/nameDesc) para o objeto usado pelo
+ * mongoose .sort(). "grade" fica de fora — depende de `totalGrade`, que
+ * ainda não é persistido em `Project` (Tarefa 4/Evaluation); até lá, cai no
+ * sort default (mesmo tratamento dado a `status`, aceito mas sem efeito
+ * observável enquanto o campo não é calculado de verdade).
+ */
+const mapProjectSortToDatabase = (sort?: string | null): Record<string, SortOrder> | undefined => {
+  switch (sort) {
+    case "recent":
+      return { createdAt: -1, _id: -1 };
+    case "nameAsc":
+      return { name: 1, _id: 1 };
+    case "nameDesc":
+      return { name: -1, _id: -1 };
+    default:
+      return undefined;
+  }
+};
+
+/** Paginação / listagem por eventId, com busca/status/disciplina/sort opcionais */
+export const findProjectsPaged = async (
+  opts: ProjectQueryOpts & { page?: number; limit?: number; skip?: number; sort?: string | null },
+) => {
+  const { eventId, status, disciplineId, search, sort, isPublished, excludeIds, ids, page = 1, limit = 10 } = opts;
   const skip = opts.skip ?? (page - 1) * limit;
 
-  const query: FilterQuery<ProjectDocument> = { isDeleted: false };
-  if (eventId) query.eventId = eventId;
+  const query = buildProjectQuery({ search, eventId, status, disciplineId, isPublished, excludeIds, ids });
 
   const [items, total] = await Promise.all([
     ProjectModel.find(query)
-      .sort({ createdAt: -1 })
+      .sort(mapProjectSortToDatabase(sort) ?? { createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .lean()
@@ -64,8 +128,13 @@ export const updateProjectById = async (
   return ProjectModel.findByIdAndUpdate(id, update, { new: true }).exec();
 };
 
-/** Soft delete (usa campos do lifecycle) */
-export const softDeleteById = async (id: string, deletedBy?: string | null) => {
+/**
+ * Soft delete (usa campos do lifecycle). Zera `formIds` — os vínculos
+ * (FormAssignment/ProjectSessionAssignment) são rompidos à parte por
+ * `FormAssignmentService.cascadeUnlinkFormAssignmentsByProject`, então o
+ * projeto não deve carregar referências mortas caso seja restaurado depois.
+ */
+export const softDeleteById = async (id: string, deletedBy?: Types.ObjectId | null) => {
   return ProjectModel.findByIdAndUpdate(
     id,
     {
@@ -73,6 +142,7 @@ export const softDeleteById = async (id: string, deletedBy?: string | null) => {
         isDeleted: true,
         deletedAt: new Date(),
         deletedBy: deletedBy || null,
+        formIds: [],
       },
     },
     { new: true },
@@ -88,7 +158,7 @@ export const hardDeleteById = async (id: string) => {
 export const setArchived = async (
   id: string,
   archived: boolean,
-  archivedBy?: string | null,
+  archivedBy?: Types.ObjectId | null,
 ) => {
   return ProjectModel.findByIdAndUpdate(
     id,

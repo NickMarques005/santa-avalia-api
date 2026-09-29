@@ -10,19 +10,48 @@ const disciplineEventRouter = Router({ mergeParams: true });
 disciplineEventRouter.get("/", disciplineController.getAllDisciplines);
 disciplineEventRouter.get("/:id", disciplineController.getDisciplineById);
 
-// Mutações: requer permissão de edição do evento
+// Mutações: requer canManageResources (criar/editar/remover projetos,
+// formulários e disciplinas do evento — RDN 3.1, alinhado com Project).
 disciplineEventRouter.post(
   "/",
   loadEvent,
-  requireEventPermission("canEditEvent"),
+  requireEventPermission("canManageResources"),
   disciplineController.createDiscipline,
+);
+
+disciplineEventRouter.post(
+  "/batch",
+  loadEvent,
+  requireEventPermission("canManageResources"),
+  disciplineController.createManyDisciplines,
+);
+
+disciplineEventRouter.post(
+  "/apply-template",
+  loadEvent,
+  requireEventPermission("canManageResources"),
+  disciplineController.applyTemplate,
+);
+
+disciplineEventRouter.post(
+  "/:id/save-as-template",
+  loadEvent,
+  requireEventPermission("canManageResources"),
+  disciplineController.saveAsTemplate,
 );
 
 disciplineEventRouter.patch(
   "/:id",
   loadEvent,
-  requireEventPermission("canEditEvent"),
+  requireEventPermission("canManageResources"),
   disciplineController.updateDiscipline,
+);
+
+disciplineEventRouter.post(
+  "/:id/projects/unlink",
+  loadEvent,
+  requireEventPermission("canManageResources"),
+  disciplineController.unlinkDisciplineProjects,
 );
 
 // Delete: apenas organizer
@@ -31,6 +60,14 @@ disciplineEventRouter.delete(
   loadEvent,
   requireOrganizer,
   disciplineController.deleteDiscipline,
+);
+
+// Bulk-delete: mesmo nível de permissão do delete singular
+disciplineEventRouter.delete(
+  "/",
+  loadEvent,
+  requireOrganizer,
+  disciplineController.deleteManyDisciplines,
 );
 
 export default disciplineEventRouter;

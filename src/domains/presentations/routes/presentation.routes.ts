@@ -1,12 +1,16 @@
 import { Router } from "express";
 import { isAuthenticatedMiddleware } from "@middlewares/authenticateUser.middleware";
+import { requireActiveAccountMiddleware } from "@middlewares/requireActiveAccount.middleware";
 import { checkRoleMiddleware } from "@middlewares/checkRole.middleware";
+import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
 import { presentationController } from "../controllers/presentation.controller";
 import presentationProjectRouter from "./presentation-project.routes";
 
 const presentationRouter = Router();
 
 presentationRouter.use(isAuthenticatedMiddleware);
+presentationRouter.use(requireActiveAccountMiddleware);
+presentationRouter.use(apiRateLimitMiddleware);
 
 // Criação: apenas gerente ou administrador
 presentationRouter.post(

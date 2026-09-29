@@ -13,8 +13,7 @@ import {
     createRequest,
     findPendingRequestByRequesterAndType,
 } from "@domains/requests/repositories/request.repository";
-import { addAccountReactivationLinkEmailJob } from "@resources/queues/workers/mail/accountReactivationLink/accountReactivationLink.mail.job";
-import { addAccountReactivationRequestEmailJob } from "@resources/queues/workers/mail/accountReactivationRequest/accountReactivationRequest.mail.job";
+import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
 import { Types } from "mongoose";
 
@@ -39,10 +38,13 @@ export const accountReactivationService = {
 
         const reactivationLink = `${process.env.FRONTEND_BASE_URL}/reativar-conta/confirmar?token=${token}`;
 
-        addAccountReactivationLinkEmailJob({
-            name: user.name,
-            email: user.email,
-            reactivationLink,
+        addTransactionalEmailJob({
+            type: "account-reactivation-link",
+            payload: {
+                name: user.name,
+                email: user.email,
+                reactivationLink,
+            },
         }).catch((err) => console.error("Erro ao enfileirar email de link de reativação:", err));
     },
 
@@ -86,9 +88,12 @@ export const accountReactivationService = {
             expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
         });
 
-        addAccountReactivationRequestEmailJob({
-            name: user.name,
-            email: user.email,
+        addTransactionalEmailJob({
+            type: "account-reactivation-request",
+            payload: {
+                name: user.name,
+                email: user.email,
+            },
         }).catch((err) => console.error("Erro ao enfileirar email de confirmação de reativação:", err));
     },
 };

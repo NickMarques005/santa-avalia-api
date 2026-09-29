@@ -5,7 +5,7 @@ import {
   NotificationJobData,
 } from "@resources/queues/workers/notifications/notification.job";
 import { formatNotifications } from "@utils/helpers/format/formatNotification.helper";
-import { ListNotificationsResult, NotificationType } from "@app-types/features/notification/notification.types";
+import { InviteResolutionStatus, ListNotificationsResult, NotificationType } from "@app-types/features/notification/notification.types";
 import { NotFoundError } from "@utils/errors";
 
 // Adiciona um novo Job de notificação (tarefa em segundo plano de forma assincrona no servidor)
@@ -67,6 +67,16 @@ const deleteNotification = async (
   return NotificationRepository.deleteById(notificationId, userId);
 };
 
+/** Marca como resolvidas (accepted/rejected/cancelled) todas as notificações
+ *  de um convite/solicitação — usado quando ele é respondido ou cancelado,
+ *  pra notificação parar de exibir ações que não existem mais. */
+const resolveInvitationNotifications = async (
+  invitationId: string,
+  status: InviteResolutionStatus,
+) => {
+  return NotificationRepository.resolveInvitationNotifications(invitationId, status);
+};
+
 export const NotificationService = {
   dispatchNotification,
   listForUser,
@@ -75,4 +85,5 @@ export const NotificationService = {
   markBatchAsRead,
   markAllAsRead,
   deleteNotification,
+  resolveInvitationNotifications,
 };

@@ -13,7 +13,8 @@ const getProvidersForUser = async (uid?: string): Promise<ProviderId[]> => {
     const result = await providersService.getLinkedProviders(uid);
     return result.providers as ProviderId[];
   } catch (error: any) {
-    // Esperado para usuários criados manualmente sem conta Firebase
+    // Fallback defensivo para usuários legados criados antes da conta Firebase
+    // real ser gerada na criação por admin
     if (error?.errorInfo?.code === "auth/user-not-found") return [];
     logError(error);
     return [];

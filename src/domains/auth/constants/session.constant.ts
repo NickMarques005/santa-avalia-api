@@ -1,8 +1,7 @@
 import type { CookieOptions } from "express";
+import { ENV } from "@config/environment";
 
-const isProduction = process.env.NODE_ENV === "production";
-
-export const COOKIE_DOMAIN = isProduction ? ".santa-avalia.com" : ".santa-avalia.test";
+export const COOKIE_DOMAIN = ENV.IS_PRODUCTION ? ".santa-avalia.com" : ".santa-avalia.test";
 
 export const BASE_COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,

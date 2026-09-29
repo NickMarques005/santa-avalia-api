@@ -3,6 +3,10 @@ import { projectController } from "../controllers/project.controller";
 import { loadEvent } from "@middlewares/loadEvent.middleware";
 import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
 import { requireOrganizer } from "@middlewares/requireOrganizer.middleware";
+import { requireOrganizerOrAdmin } from "@middlewares/requireOrganizerOrAdmin.middleware";
+import formAssignmentProjectRouter from "@domains/formAssignments/routes/formAssignment.project.routes";
+import eventSessionProjectRouter from "@domains/eventSessions/routes/eventSession.project.routes";
+import evaluationRoundsRouter from "@domains/evaluations/routes/evaluationRounds.routes";
 
 const projectEventRouter = Router({ mergeParams: true });
 
@@ -10,32 +14,73 @@ const projectEventRouter = Router({ mergeParams: true });
 projectEventRouter.get("/", projectController.getAllProjects);
 projectEventRouter.get("/:projectId", projectController.getProjectById);
 
-// Criação e edição: requer canManageProjects
+// FormAssignment — vínculo formulário×projeto (Tarefa 3, Fase 4)
+projectEventRouter.use("/:projectId/form-assignments", formAssignmentProjectRouter);
+
+// Rounds de avaliação de 1 vínculo formulário×projeto (Tarefa 4, 4.2) — sem
+// overlap de path com "/:projectId/form-assignments" acima (aquele só
+// define "/"), então a ordem de registro aqui não importa.
+projectEventRouter.use(
+  "/:projectId/form-assignments/:formAssignmentId/rounds",
+  evaluationRoundsRouter,
+);
+
+// Sessões do evento designadas a este projeto (RDN Sessões do Evento, seção 3)
+projectEventRouter.use("/:projectId/sessions", eventSessionProjectRouter);
+
+// Criação e edição: requer canManageResources
 projectEventRouter.post(
   "/",
   loadEvent,
-  requireEventPermission("canManageProjects"),
+  requireEventPermission("canManageResources"),
   projectController.createProject,
+);
+
+// Bulk-archive: literal "/archive" precisa ser registrada ANTES de
+// "/:projectId" abaixo — senão o Express casa "archive" como :projectId e
+// nunca chega no handler de bulk (mesmo cuidado não se aplica ao bulk-delete,
+// que usa "/" raiz — root nunca colide com um path de 1 segmento).
+projectEventRouter.patch(
+  "/archive",
+  loadEvent,
+  requireOrganizer,
+  projectController.archiveManyProjects,
 );
 
 projectEventRouter.patch(
   "/:projectId",
   loadEvent,
-  requireEventPermission("canManageProjects"),
+  requireEventPermission("canManageResources"),
   projectController.updateProject,
 );
 
-projectEventRouter.patch(
+// Publicação (RDN 3.6) — canManageResources para publish/unpublish normal;
+// override de emergência é ação de risco elevado, organizer/admin.
+projectEventRouter.post(
   "/:projectId/publish",
   loadEvent,
-  requireEventPermission("canManageProjects"),
+  requireEventPermission("canManageResources"),
   projectController.publishProject,
+);
+
+projectEventRouter.post(
+  "/:projectId/unpublish",
+  loadEvent,
+  requireEventPermission("canManageResources"),
+  projectController.unpublishProject,
+);
+
+projectEventRouter.post(
+  "/:projectId/unpublish/emergency-override",
+  loadEvent,
+  requireOrganizerOrAdmin,
+  projectController.emergencyUnpublishProject,
 );
 
 projectEventRouter.post(
   "/:projectId/link-discipline/:disciplineId",
   loadEvent,
-  requireEventPermission("canManageProjects"),
+  requireEventPermission("canManageResources"),
   projectController.linkDiscipline,
 );
 
@@ -60,6 +105,14 @@ projectEventRouter.delete(
   loadEvent,
   requireOrganizer,
   projectController.deleteProject,
+);
+
+// Bulk-delete: mesmo nível de permissão do delete singular
+projectEventRouter.delete(
+  "/",
+  loadEvent,
+  requireOrganizer,
+  projectController.deleteManyProjects,
 );
 
 export default projectEventRouter;

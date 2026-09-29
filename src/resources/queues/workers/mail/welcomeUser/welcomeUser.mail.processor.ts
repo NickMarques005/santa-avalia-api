@@ -1,5 +1,5 @@
 import { Job } from 'bullmq';
-import { verifyAccountMailService, welcomeUserMailService } from '@resources/mail';
+import { welcomeUserMailService } from '@resources/mail';
 
 /**
  * Função que será executada toda vez que um job for retirado da fila.
@@ -9,7 +9,7 @@ import { verifyAccountMailService, welcomeUserMailService } from '@resources/mai
  * @param job - objeto que contém os dados enviados na fila (ex: nome, email)
  */
 export const sendWelcomeUserEmailProcessor = async (job: Job) => {
-    const { name, email } = job.data;
+    const { name, email } = job.data.payload;
 
     // Executa o serviço de envio de e-mail
     await welcomeUserMailService({

@@ -1,0 +1,113 @@
+import { Types } from "mongoose";
+import EventSessionModel from "../models/eventSession.model";
+import { IEventSession } from "@app-types/models/eventSession.model.types";
+import { EventSessionStatus } from "../dtos/eventSession.dto";
+
+export const createEventSession = (data: Partial<IEventSession> & { eventId: Types.ObjectId }) =>
+  EventSessionModel.create(data);
+
+export const insertManyEventSessions = (docs: Array<Partial<IEventSession>>) =>
+  docs.length ? EventSessionModel.insertMany(docs) : Promise.resolve([]);
+
+export const findEventSessionById = (id: string) => EventSessionModel.findById(id);
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Mesma comparação naive (sem timezone) usada em `getSessionStatus.helper.ts` no frontend — RDN §4. */
+const statusMatch = (status: EventSessionStatus, now: Date) => {
+  switch (status) {
+    case "upcoming":
+      return { startsAt: { $gt: now } };
+    case "ongoing":
+      return { startsAt: { $lte: now }, endsAt: { $gte: now } };
+    case "ended":
+      return { endsAt: { $lt: now } };
+  }
+};
+
+export const findEventSessionsPaged = async (opts: {
+  eventId: string;
+  page: number;
+  limit: number;
+  search?: string;
+  status?: EventSessionStatus;
+}) => {
+  const { eventId, page, limit, search, status } = opts;
+  const skip = (page - 1) * limit;
+  const now = new Date();
+  const baseQuery = { eventId: new Types.ObjectId(eventId) };
+
+  const conditions: Record<string, unknown>[] = [baseQuery];
+  if (search) {
+    const regex = new RegExp(escapeRegExp(search), "i");
+    conditions.push({ $or: [{ title: regex }, { description: regex }, { location: regex }] });
+  }
+  if (status) {
+    conditions.push(statusMatch(status, now));
+  }
+  const filterQuery = conditions.length > 1 ? { $and: conditions } : baseQuery;
+
+  const [items, total, countsAgg] = await Promise.all([
+    EventSessionModel.find(filterQuery).sort({ startsAt: 1 }).skip(skip).limit(limit).lean().exec(),
+    EventSessionModel.countDocuments(filterQuery).exec(),
+    EventSessionModel.aggregate([
+      { $match: baseQuery },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          upcoming: { $sum: { $cond: [{ $gt: ["$startsAt", now] }, 1, 0] } },
+          ongoing: {
+            $sum: {
+              $cond: [{ $and: [{ $lte: ["$startsAt", now] }, { $gte: ["$endsAt", now] }] }, 1, 0],
+            },
+          },
+          ended: { $sum: { $cond: [{ $lt: ["$endsAt", now] }, 1, 0] } },
+        },
+      },
+    ]).exec(),
+  ]);
+
+  const countsResult = countsAgg[0];
+  const counts = {
+    total: countsResult?.total ?? 0,
+    upcoming: countsResult?.upcoming ?? 0,
+    ongoing: countsResult?.ongoing ?? 0,
+    ended: countsResult?.ended ?? 0,
+  };
+
+  return { items, total, page, limit, totalPages: Math.ceil(total / limit), counts };
+};
+
+/** Todas as sessões do evento — usado pela reconciliação ao regenerar (RDN §6). */
+export const findAllEventSessionsByEventId = (eventId: string) =>
+  EventSessionModel.find({ eventId: new Types.ObjectId(eventId) }).exec();
+
+export const findEventSessionsByIds = (ids: Array<string | Types.ObjectId>) =>
+  ids.length ? EventSessionModel.find({ _id: { $in: ids } }).lean().exec() : Promise.resolve([]);
+
+export const updateEventSessionById = (id: string, updates: Partial<IEventSession>) =>
+  EventSessionModel.findByIdAndUpdate(id, { $set: updates }, { new: true });
+
+export const markEventSessionsOrphaned = (ids: Array<string | Types.ObjectId>) =>
+  ids.length
+    ? EventSessionModel.updateMany({ _id: { $in: ids } }, { $set: { orphaned: true } }).exec()
+    : Promise.resolve(undefined);
+
+export const deleteEventSessionById = (id: string) => EventSessionModel.findByIdAndDelete(id);
+
+export const deleteEventSessionsByIds = (ids: Array<string | Types.ObjectId>) =>
+  ids.length ? EventSessionModel.deleteMany({ _id: { $in: ids } }).exec() : Promise.resolve(undefined);
+
+export const EventSessionRepository = {
+  create: createEventSession,
+  insertMany: insertManyEventSessions,
+  findById: findEventSessionById,
+  findPaged: findEventSessionsPaged,
+  findAllByEventId: findAllEventSessionsByEventId,
+  findByIds: findEventSessionsByIds,
+  updateById: updateEventSessionById,
+  markOrphaned: markEventSessionsOrphaned,
+  deleteById: deleteEventSessionById,
+  deleteManyByIds: deleteEventSessionsByIds,
+};

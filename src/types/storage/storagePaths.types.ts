@@ -19,6 +19,7 @@ export const UPLOAD_CONTEXTS = [
   "profile",
   "event",
   "discipline",
+  "academic-responsible",
   "project",
   "project-group-member",
   "form-banner",
@@ -35,10 +36,37 @@ export const CONTEXT_FOLDER_MAP: Record<UploadContext, string> = {
   profile: "santaavalia/profile",
   event: "santaavalia/events",
   discipline: "santaavalia/disciplines",
+  "academic-responsible": "santaavalia/academic-responsibles",
   project: "santaavalia/projects",
   "project-group-member": "santaavalia/projects/group-members",
   "form-banner": "santaavalia/forms/banners",
   "form-screenshot": "santaavalia/forms/screenshots",
   "form-inline": "santaavalia/forms/inline-images",
   "form-reference": "santaavalia/forms/reference-images",
+};
+
+/**
+ * Limite de resolução por contexto de upload — aplicado como parâmetro `tr=`
+ * de transformação do ImageKit na URL de entrega (on-the-fly, não altera o
+ * objeto salvo no R2 — ver `imageDeliveryUrl.service.ts`). `"fill"` recorta
+ * pro aspect ratio exato (avatares/imagens quadradas); `"limit"` só reduz
+ * sem recortar nem ampliar (banners/capas, onde cortar perderia conteúdo).
+ * Dimensões de `form-banner`/`form-reference` espelham o hint mostrado na UI
+ * (`ThemeSidebarFormHeaderContent.tsx`: "Recomendado: 1200x300px" /
+ * "Recomendado: 400x400px").
+ */
+export const CONTEXT_MAX_DIMENSIONS: Record<
+  UploadContext,
+  { width: number; height: number; crop: "limit" | "fill" }
+> = {
+  profile: { width: 500, height: 500, crop: "fill" },
+  event: { width: 1600, height: 900, crop: "limit" },
+  discipline: { width: 500, height: 500, crop: "fill" },
+  "academic-responsible": { width: 500, height: 500, crop: "fill" },
+  project: { width: 1600, height: 900, crop: "limit" },
+  "project-group-member": { width: 500, height: 500, crop: "fill" },
+  "form-banner": { width: 1200, height: 300, crop: "limit" },
+  "form-screenshot": { width: 1200, height: 900, crop: "limit" },
+  "form-inline": { width: 1200, height: 1200, crop: "limit" },
+  "form-reference": { width: 400, height: 400, crop: "fill" },
 };

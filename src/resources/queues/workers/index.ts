@@ -1,16 +1,18 @@
 import { cleanAllQueues } from "@utils/queues/cleanCompletedJobs";
-import { sendAccountVerificationEmailWorker } from "./mail/accountVerification/accountVerification.mail.worker";
-import { sendWelcomeUserEmailWorker } from "./mail/welcomeUser/welcomeUser.mail.worker";
-import { sendResetPasswordEmailWorker } from "./mail/resetPassword/resetPassword.mail.worker";
-import { sendAccountDeactivatedEmailWorker } from "./mail/accountDeactivated/accountDeactivated.mail.worker";
-import { sendAccountRestoredEmailWorker } from "./mail/accountRestored/accountRestored.mail.worker";
-import { sendAccountReactivationLinkEmailWorker } from "./mail/accountReactivationLink/accountReactivationLink.mail.worker";
-import { sendAccountReactivationRequestEmailWorker } from "./mail/accountReactivationRequest/accountReactivationRequest.mail.worker";
-import { sendEventInviteEmailWorker } from "./mail/eventInvite/eventInvite.mail.worker";
-import { sendEventJoinRequestEmailWorker } from "./mail/eventJoinRequest/eventJoinRequest.mail.worker";
-import { sendRequestRejectedEmailWorker } from "./mail/requestRejected/requestRejected.mail.worker";
+import { sendTransactionalEmailWorker } from "./mail/transactionalEmail/transactionalEmail.worker";
 import { notificationWorker } from "./notifications/notification.worker";
 import { cleanupOrphanTempImagesWorker } from "./system/cleanupOrphanTempImages/cleanupOrphanTempImages.worker";
+import { cleanupPendingDeletionAssetsWorker } from "./system/cleanupPendingDeletionAssets/cleanupPendingDeletionAssets.worker";
+import { cleanupUnconfirmedAdminUsersWorker } from "./system/cleanupUnconfirmedAdminUsers/cleanupUnconfirmedAdminUsers.worker";
+import { cleanupDesyncedAccountsWorker } from "./system/cleanupDesyncedAccounts/cleanupDesyncedAccounts.worker";
+import { cleanupExpiredEventInvitationsWorker } from "./system/cleanupExpiredEventInvitations/cleanupExpiredEventInvitations.worker";
+import { eventScheduleLifecycleWorker } from "./system/eventScheduleLifecycle/eventScheduleLifecycle.worker";
+import { taskDueReminderWorker } from "./system/taskDueReminder/taskDueReminder.worker";
+import { generateReportWorker } from "./reports/generateReport/generateReport.worker";
+import { checkReportSchedulesWorker } from "./reports/checkReportSchedules/checkReportSchedules.worker";
+import { cleanupEphemeralReportsWorker } from "./reports/cleanupEphemeralReports/cleanupEphemeralReports.worker";
+import { cleanupExpiredReportRecordsWorker } from "./reports/cleanupExpiredReportRecords/cleanupExpiredReportRecords.worker";
+import { cleanupExpiredShareLinksWorker } from "./reports/cleanupExpiredShareLinks/cleanupExpiredShareLinks.worker";
 
 const workerCleaningPeriodically = () => {
     let isCleaning = false;
@@ -37,18 +39,20 @@ export const initializeWorkers = async () => {
     //workerCleaningPeriodically();
 
     // Inicialização dos Workers
-    await sendAccountVerificationEmailWorker();
-    await sendWelcomeUserEmailWorker();
-    await sendResetPasswordEmailWorker();
-    await sendAccountDeactivatedEmailWorker();
-    await sendAccountRestoredEmailWorker();
-    await sendAccountReactivationLinkEmailWorker();
-    await sendAccountReactivationRequestEmailWorker();
-    await sendEventInviteEmailWorker();
-    await sendEventJoinRequestEmailWorker();
-    await sendRequestRejectedEmailWorker();
+    await sendTransactionalEmailWorker();
     await notificationWorker();
     await cleanupOrphanTempImagesWorker();
+    await cleanupPendingDeletionAssetsWorker();
+    await cleanupUnconfirmedAdminUsersWorker();
+    await cleanupDesyncedAccountsWorker();
+    await cleanupExpiredEventInvitationsWorker();
+    await eventScheduleLifecycleWorker();
+    await taskDueReminderWorker();
+    await generateReportWorker();
+    await checkReportSchedulesWorker();
+    await cleanupEphemeralReportsWorker();
+    await cleanupExpiredReportRecordsWorker();
+    await cleanupExpiredShareLinksWorker();
 
     console.log("📬 (worker) Todos os workers de filas foram inicializados com sucesso!");
 };

@@ -1,0 +1,182 @@
+import * as Y from "yjs";
+import * as syncProtocol from "y-protocols/sync";
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
+import * as encoding from "lib0/encoding";
+import * as decoding from "lib0/decoding";
+import WebSocket from "ws";
+import { IFormSection } from "@app-types/models/form.model.types";
+import { FormRepository } from "@domains/forms/repositories/form.repository";
+import { hydrateSectionsYMap, IMAGE_RESOLVE_ORIGIN } from "./formYjsSchema";
+import { flushFormPersistence, scheduleFormPersistence } from "./formYjsPersistence";
+
+const MESSAGE_SYNC = 0;
+const MESSAGE_AWARENESS = 1;
+const MESSAGE_QUERY_AWARENESS = 3;
+
+/** Um `WSSharedDoc` por `formId` ativo — criado na 1ª conexão, destruído (após flush) na última desconexão. */
+const docs = new Map<string, WSSharedDoc>();
+
+export class WSSharedDoc extends Y.Doc {
+  readonly formId: string;
+  readonly eventId: string;
+  readonly awareness: Awareness;
+  /** Conexões ativas -> clientIDs de awareness que essa conexão controla (pra limpeza no disconnect). */
+  readonly conns = new Map<WebSocket, Set<number>>();
+  /** Só depois de hidratado do Mongo é que updates viram gatilho de persistência (evita persistir a própria hidratação inicial). */
+  private ready = false;
+  /** uids de todo mundo que já se conectou nesta sessão do doc — persistido em `Form.editorIds` a cada ciclo (RDN Fase O, §3). Só acumula, nunca remove num disconnect. */
+  readonly editingUids = new Set<string>();
+
+  constructor(formId: string, eventId: string) {
+    super({ gc: true });
+    this.formId = formId;
+    this.eventId = eventId;
+    this.awareness = new Awareness(this);
+    this.awareness.setLocalState(null);
+
+    this.awareness.on(
+      "update",
+      (
+        { added, updated, removed }: { added: number[]; updated: number[]; removed: number[] },
+        origin: unknown,
+      ) => {
+        const changedClients = added.concat(updated, removed);
+        if (origin instanceof WebSocket) {
+          const controlled = this.conns.get(origin);
+          if (controlled) {
+            added.forEach((clientID) => controlled.add(clientID));
+            removed.forEach((clientID) => controlled.delete(clientID));
+          }
+        }
+
+        const encoder = encoding.createEncoder();
+        encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
+        encoding.writeVarUint8Array(encoder, encodeAwarenessUpdate(this.awareness, changedClients));
+        const message = encoding.toUint8Array(encoder);
+        this.conns.forEach((_ids, conn) => send(conn, message));
+      },
+    );
+
+    this.on("update", (update: Uint8Array, origin: unknown) => {
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, MESSAGE_SYNC);
+      syncProtocol.writeUpdate(encoder, update);
+      const message = encoding.toUint8Array(encoder);
+      this.conns.forEach((_ids, conn) => {
+        if (conn !== origin) send(conn, message);
+      });
+
+      // A correção de imagem pós-persistência (applyResolvedSectionImages)
+      // também é uma transação Yjs — precisa ser propagada aos clients
+      // (bloco acima), mas não reagenda outro ciclo de persistência: o
+      // ciclo que acabou de rodar já gravou esse mesmo estado no Mongo.
+      if (this.ready && origin !== IMAGE_RESOLVE_ORIGIN) scheduleFormPersistence(this);
+    });
+  }
+
+  markReady(): void {
+    this.ready = true;
+  }
+}
+
+function send(conn: WebSocket, message: Uint8Array): void {
+  if (conn.readyState !== WebSocket.OPEN) return;
+  try {
+    conn.send(message);
+  } catch (err) {
+    console.error("(Yjs) Falha ao enviar mensagem para conexão:", err);
+  }
+}
+
+export async function getOrCreateFormDoc(formId: string, eventId: string): Promise<WSSharedDoc> {
+  const existing = docs.get(formId);
+  if (existing) return existing;
+
+  const doc = new WSSharedDoc(formId, eventId);
+  docs.set(formId, doc);
+
+  const form = await FormRepository.findByIdLean(formId);
+  hydrateSectionsYMap(doc, ((form?.sections as IFormSection[]) ?? []));
+  doc.markReady();
+
+  return doc;
+}
+
+export function registerConnection(doc: WSSharedDoc, conn: WebSocket): void {
+  doc.conns.set(conn, new Set()); // conexão recém-registrada ainda não controla nenhum clientID de awareness
+
+  // Envia o estado atual do doc e do awareness para a conexão recém-registrada.
+
+  const syncEncoder = encoding.createEncoder();
+  encoding.writeVarUint(syncEncoder, MESSAGE_SYNC);
+  syncProtocol.writeSyncStep1(syncEncoder, doc);
+  send(conn, encoding.toUint8Array(syncEncoder));
+
+  const awarenessStates = doc.awareness.getStates();
+
+  if (awarenessStates.size > 0) {
+    const awarenessEncoder = encoding.createEncoder();
+    encoding.writeVarUint(awarenessEncoder, MESSAGE_AWARENESS);
+    encoding.writeVarUint8Array(
+      awarenessEncoder,
+      encodeAwarenessUpdate(doc.awareness, Array.from(awarenessStates.keys())),
+    );
+
+    send(conn, encoding.toUint8Array(awarenessEncoder));
+  }
+}
+
+/// Recebe uma mensagem de um client e a processa, possivelmente enviando respostas de volta.
+export function handleMessage(doc: WSSharedDoc, conn: WebSocket, data: Uint8Array): void {
+  const decoder = decoding.createDecoder(data);
+  const encoder = encoding.createEncoder();
+  const messageType = decoding.readVarUint(decoder);
+
+  switch (messageType) {
+    case MESSAGE_SYNC: {
+      encoding.writeVarUint(encoder, MESSAGE_SYNC);
+      syncProtocol.readSyncMessage(decoder, encoder, doc, conn);
+      if (encoding.length(encoder) > 1) send(conn, encoding.toUint8Array(encoder));
+      break;
+    }
+    case MESSAGE_AWARENESS: {
+      applyAwarenessUpdate(doc.awareness, decoding.readVarUint8Array(decoder), conn);
+      break;
+    }
+    case MESSAGE_QUERY_AWARENESS: {
+      encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
+      encoding.writeVarUint8Array(
+        encoder,
+        encodeAwarenessUpdate(doc.awareness, Array.from(doc.awareness.getStates().keys())),
+      );
+      send(conn, encoding.toUint8Array(encoder));
+      break;
+    }
+    default:
+      console.warn(`(Yjs) Tipo de mensagem desconhecido: ${messageType}`);
+  }
+}
+
+/// Fecha a conexão e remove o clientID de awareness que ela controlava (se houver).
+export function closeConnection(doc: WSSharedDoc, conn: WebSocket): void {
+  const controlledIds = doc.conns.get(conn);
+  doc.conns.delete(conn);
+
+  if (controlledIds && controlledIds.size > 0) {
+    removeAwarenessStates(doc.awareness, Array.from(controlledIds), null);
+  }
+
+  try {
+    conn.close();
+  } catch {
+    // conexão já pode estar fechada — sem-ops.
+  }
+
+  // Se não houver mais conexões ativas, remove o doc da memória e persiste o estado final no Mongo.
+  if (doc.conns.size === 0) {
+    docs.delete(doc.formId);
+    flushFormPersistence(doc).catch((err) => {
+      console.error(`(Yjs) Falha ao persistir form ${doc.formId} no flush final:`, err);
+    });
+  }
+}

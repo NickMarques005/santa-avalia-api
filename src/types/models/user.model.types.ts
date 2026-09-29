@@ -24,6 +24,8 @@ export interface IUser {
   isAnonymized: boolean;
   anonymizedAt: Date | null;
   staticPopups?: IUserStaticPopups;
+  /** true quando a conta foi criada pelo admin e o usuário ainda não definiu sua senha real */
+  requiresPasswordSetup?: boolean;
 }
 
 export type UserDocument = WithDocument<IUser>

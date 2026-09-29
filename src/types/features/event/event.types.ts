@@ -21,6 +21,14 @@ export interface AcademicEventBase {
   shortDescription?: string;
   description?: string;
   period?: EventPeriod;
+  /**
+   * Derivados de period/slots, recalculados sempre que period muda (ver
+   * effectiveEventDates.helper.ts). Não editáveis diretamente — existem para
+   * permitir sort/filter/status eficientes sem precisar resolver recorrência
+   * em tempo de leitura.
+   */
+  effectiveStartAt?: string | null; // ISO 8601 completo, com hora
+  effectiveEndAt?: string | null; // ISO 8601 completo, com hora
   location?: EventLocation | null;
   image?: EventImage | null;
   organizerIds: string[];
@@ -29,6 +37,7 @@ export interface AcademicEventBase {
   projectIds?: string[];
   settings?: EventSettings;
   isPublished: boolean;
+  publishedAt?: string | null;
   status?: EventStatus;
   // campos populados pelo backend — nao persistidos diretamente
   members?: EventMember[];

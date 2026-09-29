@@ -19,6 +19,7 @@ const UserSchema = new Schema<UserDocument>(
     deletedBy: { type: String, default: null },
     isAnonymized: { type: Boolean, default: false },
     anonymizedAt: { type: Date, default: null },
+    requiresPasswordSetup: { type: Boolean, default: false },
     staticPopups: {
       welcome: {
         completedAt: { type: Date, default: null },

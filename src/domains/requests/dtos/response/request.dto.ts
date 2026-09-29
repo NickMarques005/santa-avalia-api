@@ -24,8 +24,6 @@ export interface RequestResponseDto {
   title: string;
   message: string;
   requestedRole?: string;
-  eventId?: string;
-  eventTitle?: string;
   projectId?: string;
   projectTitle?: string;
   formId?: string;

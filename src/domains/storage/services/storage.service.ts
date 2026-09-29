@@ -1,4 +1,4 @@
-import { processImageService } from "@resources/cloudinary/services/processImageService";
+import { objectStorageService } from "@resources/storage/services/objectStorage.service";
 import {
   UploadContext,
   TEMP_FOLDER,
@@ -12,7 +12,7 @@ export const storageService = {
     context: UploadContext,
   ): Promise<{ url: string; imageId: string }> {
     console.log(`(storage) Upload de imagem para temp — contexto: "${context}"`);
-    return processImageService.uploadToTemp(buffer, mimeType);
+    return objectStorageService.uploadToTemp(buffer, mimeType, context);
   },
 
   async deleteImage(imageId: string): Promise<void> {
@@ -24,6 +24,6 @@ export const storageService = {
       throw new BadRequestError("imageId deve pertencer ao namespace santaavalia/.");
     }
 
-    await processImageService.deleteImage(imageId);
+    await objectStorageService.deleteImage(imageId);
   },
 };

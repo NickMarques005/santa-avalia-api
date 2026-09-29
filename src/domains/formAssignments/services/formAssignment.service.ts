@@ -1,0 +1,598 @@
+import { Types } from "mongoose";
+import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
+import { FormAssignmentRepository } from "../repositories/formAssignment.repository";
+import { ProjectSessionAssignmentRepository } from "@domains/eventSessions/repositories/projectSessionAssignment.repository";
+import { FormAssignment, SessionFormAssignmentItem } from "@app-types/features/formAssignment/formAssignment.types";
+import { IFormAssignedEvaluator } from "@app-types/models/formAssignment.model.types";
+import { EventMember } from "@app-types/features/event/event.types";
+import { FormModel } from "@domains/forms/models/form.model";
+import { ProjectModel } from "@domains/projects/models/project.model";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
+import * as userRepo from "@domains/users/repositories/user.repository";
+import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
+import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
+import { emitResourceSocket } from "@domains/events/helpers/emitResourceSocket.helper";
+import { checkAndNotifyMainTaskProgress } from "@domains/events/services/eventMainTasks.service";
+import { EventResourceSubType } from "@app-types/features/event/event.socket.types";
+import { createEvaluationsForNewFormAssignment } from "@domains/evaluations/services/evaluation.service";
+
+/**
+ * Fire-and-forget: se o evento já estiver `in_progress`, gera de imediato as
+ * Evaluations (round 1) deste vínculo — o gatilho `event-start` (Tarefa 4,
+ * 4.1) só cobre vínculos que já existiam quando o evento começou. Nunca
+ * bloqueia/quebra a criação do FormAssignment por falha aqui.
+ */
+const triggerEvaluationsForNewAssignment = (eventId: string, formAssignmentId: string) => {
+  createEvaluationsForNewFormAssignment(eventId, formAssignmentId).catch((err) => {
+    console.error("(triggerEvaluationsForNewAssignment) Falha ao criar Evaluations do novo vínculo:", err);
+  });
+};
+
+const fmt = <T = FormAssignment>(doc: unknown): T =>
+  formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as T;
+
+const ASSIGNMENT_ACTIVITY_MESSAGE: Record<
+  "form-assignment-created" | "form-assignment-updated" | "form-assignment-deleted",
+  (formTitle: string, projectName: string) => string
+> = {
+  "form-assignment-created": (formTitle, projectName) =>
+    `Formulário "${formTitle}" vinculado ao projeto "${projectName}".`,
+  "form-assignment-updated": (formTitle, projectName) =>
+    `Vínculo entre "${formTitle}" e "${projectName}" foi atualizado.`,
+  "form-assignment-deleted": (formTitle, projectName) =>
+    `Vínculo entre "${formTitle}" e "${projectName}" foi removido.`,
+};
+
+const notifyFormAssignmentChange = async (
+  assignment: FormAssignment,
+  formTitle: string,
+  projectName: string,
+  userId: string | null | undefined,
+  subType: EventResourceSubType,
+  kind: keyof typeof ASSIGNMENT_ACTIVITY_MESSAGE,
+) => {
+  try {
+    const actingUser = userId ? await userRepo.findUserByUid(userId) : null;
+    const actor = actingUser ? buildActivityActor(actingUser) : undefined;
+
+    await recordEventActivity({
+      eventId: assignment.eventId,
+      kind,
+      scope: "form",
+      message: ASSIGNMENT_ACTIVITY_MESSAGE[kind](formTitle, projectName),
+      entity: { type: "form", label: formTitle },
+      actor,
+      resources: { formId: assignment.formId, projectId: assignment.projectId },
+    });
+
+    emitResourceSocket(
+      assignment.eventId,
+      "form_assignment",
+      subType,
+      assignment.id,
+      actor?.id ?? userId ?? "system",
+      subType === "form_assignment_deleted" ? undefined : assignment,
+    );
+  } catch (err) {
+    console.error("(notifyFormAssignmentChange) Falha ao registrar activity/emitir socket:", err);
+  }
+};
+
+/**
+ * Resolve `{userId, scheduledAt}` -> snapshot completo (`name`/`avatarUrl`/`role`)
+ * a partir de `req.event.members` (já populado pelo `loadEvent`) — evita
+ * query extra, e garante que só membros de verdade do evento sejam listados
+ * como avaliador.
+ */
+const resolveEvaluatorSnapshots = (
+  eventMembers: EventMember[],
+  gradedEvaluators: { userId: string; scheduledAt?: string | null; consolidationWeight?: number | null }[],
+): IFormAssignedEvaluator[] => {
+  return gradedEvaluators.map((ge) => {
+    const member = eventMembers.find((m) => m.id === ge.userId);
+    if (!member) {
+      throw new BadRequestError(`Usuário ${ge.userId} não é membro deste evento.`);
+    }
+    return {
+      userId: new Types.ObjectId(ge.userId),
+      name: member.name,
+      avatarUrl: member.avatar ?? null,
+      role: member.isOrganizer ? "organizador" : member.role,
+      scheduledAt: ge.scheduledAt ? new Date(ge.scheduledAt) : null,
+      consolidationWeight: ge.consolidationWeight ?? null,
+    };
+  });
+};
+
+/**
+ * Bloqueia edição/remoção de FormAssignment de projeto publicado. O RDN
+ * pede exceção quando não há Evaluation "completed" vinculada a este
+ * assignment específico, mas `Evaluation` ainda não tem `status`/link a
+ * FormAssignment (Tarefa 4) — até lá, bloqueia sempre que publicado, exceto
+ * via emergency-unpublish do projeto (não há bypass aqui de propósito).
+ */
+const assertProjectNotPublishedForAssignmentChange = async (projectId: string): Promise<void> => {
+  const project = await ProjectModel.findOne({ _id: projectId, isDeleted: false }).lean();
+  if (project?.isPublished) {
+    throw new ConflictError("Projeto publicado não permite alterar vínculos de formulário — despublique primeiro.");
+  }
+};
+
+type CreateOpts = {
+  eventId: string;
+  projectId: string;
+  formId: string;
+  gradedEvaluators: { userId: string; scheduledAt?: string | null; consolidationWeight?: number | null }[];
+  accessMode: "restricted" | "open";
+  restrictedToSessionPeriod: boolean;
+  relativeWeight?: number | null;
+  eventMembers: EventMember[];
+  createdBy?: string | null;
+};
+
+export const createFormAssignmentService = async (opts: CreateOpts): Promise<FormAssignment> => {
+  const { eventId, projectId, formId, accessMode, restrictedToSessionPeriod, relativeWeight, eventMembers, createdBy } = opts;
+
+  const [form, project] = await Promise.all([
+    FormModel.findOne({ _id: formId, isDeleted: false }).lean(),
+    ProjectModel.findOne({ _id: projectId, isDeleted: false }).lean(),
+  ]);
+  if (!form) throw new NotFoundError("Formulário não encontrado.");
+  if (form.type !== "event" || String(form.eventId) !== eventId) {
+    throw new BadRequestError("Formulário não pertence a este evento.");
+  }
+  if (!project) throw new NotFoundError("Projeto não encontrado.");
+  if (String(project.eventId) !== eventId) {
+    throw new BadRequestError("Projeto não pertence a este evento.");
+  }
+  if (project.isPublished) {
+    throw new ConflictError("Projeto publicado não aceita novo vínculo de formulário — despublique primeiro.");
+  }
+
+  const gradedEvaluators = resolveEvaluatorSnapshots(eventMembers, opts.gradedEvaluators);
+  const createdByOid = await resolveUserObjectId(createdBy);
+
+  let created;
+  try {
+    created = await FormAssignmentRepository.create({
+      formId: new Types.ObjectId(formId),
+      projectId: new Types.ObjectId(projectId),
+      eventId: new Types.ObjectId(eventId),
+      gradedEvaluators,
+      accessMode,
+      restrictedToSessionPeriod,
+      relativeWeight: relativeWeight ?? null,
+      createdBy: createdByOid,
+    });
+  } catch (err: any) {
+    if (err?.code === 11000) {
+      throw new ConflictError("Este formulário já está vinculado a este projeto.");
+    }
+    throw err;
+  }
+
+  // Sincroniza Project.formIds — o cliente nunca escreve isso diretamente.
+  await ProjectModel.findByIdAndUpdate(projectId, { $addToSet: { formIds: new Types.ObjectId(formId) } });
+
+  const assignmentOut = fmt<FormAssignment>(created);
+  notifyFormAssignmentChange(
+    assignmentOut,
+    form.title,
+    project.name,
+    createdBy,
+    "form_assignment_created",
+    "form-assignment-created",
+  );
+  // evaluations (EventMainTask) pode ter virado true com esse vínculo.
+  checkAndNotifyMainTaskProgress(eventId, createdBy);
+  triggerEvaluationsForNewAssignment(eventId, assignmentOut.id);
+  return assignmentOut;
+};
+
+export interface BulkCreateFormAssignmentItem {
+  projectId: string;
+  formId: string;
+  gradedEvaluators: { userId: string; scheduledAt?: string | null; consolidationWeight?: number | null }[];
+  accessMode: "restricted" | "open";
+  restrictedToSessionPeriod: boolean;
+  relativeWeight?: number | null;
+}
+
+export interface BulkCreateFormAssignmentsResult {
+  createdCount: number;
+  created: FormAssignment[];
+  failed: { projectId: string; formId: string; reason: string }[];
+}
+
+/**
+ * Criação em lote (par com bulkDeleteFormAssignmentsService acima) — usada
+ * pelo floating panel "Adicionar Vinculação" da página /vinculos, que monta
+ * N pares projeto×formulário de uma vez. 1 busca de projetos/forms
+ * envolvidos (evita N+1), mas ainda 1 `create` por par (índice único
+ * projectId+formId não permite inserção em lote com dedupe atômico) — cada
+ * item ruim (projeto/form inexistente, projeto publicado, duplicado) vai pra
+ * `failed` sem abortar o restante do lote, mesmo espírito do bulk-delete.
+ */
+export const bulkCreateFormAssignmentsService = async (
+  items: BulkCreateFormAssignmentItem[],
+  eventId: string,
+  eventMembers: EventMember[],
+  createdBy?: string | null,
+): Promise<BulkCreateFormAssignmentsResult> => {
+  const projectIds = Array.from(new Set(items.map((i) => i.projectId)));
+  const formIds = Array.from(new Set(items.map((i) => i.formId)));
+
+  const [projects, forms] = await Promise.all([
+    ProjectModel.find({ _id: { $in: projectIds }, eventId, isDeleted: false }).lean(),
+    FormModel.find({ _id: { $in: formIds }, eventId, type: "event", isDeleted: false }).lean(),
+  ]);
+  const projectsById = new Map(projects.map((p) => [String(p._id), p]));
+  const formsById = new Map(forms.map((f) => [String(f._id), f]));
+
+  const createdByOid = await resolveUserObjectId(createdBy);
+
+  const created: FormAssignment[] = [];
+  const failed: { projectId: string; formId: string; reason: string }[] = [];
+
+  for (const item of items) {
+    const project = projectsById.get(item.projectId);
+    const form = formsById.get(item.formId);
+
+    if (!project) {
+      failed.push({ projectId: item.projectId, formId: item.formId, reason: "Projeto não encontrado neste evento." });
+      continue;
+    }
+    if (!form) {
+      failed.push({ projectId: item.projectId, formId: item.formId, reason: "Formulário não encontrado neste evento." });
+      continue;
+    }
+    if (project.isPublished) {
+      failed.push({
+        projectId: item.projectId,
+        formId: item.formId,
+        reason: "Projeto publicado não aceita novo vínculo — despublique primeiro.",
+      });
+      continue;
+    }
+
+    try {
+      const gradedEvaluators = resolveEvaluatorSnapshots(eventMembers, item.gradedEvaluators);
+      const doc = await FormAssignmentRepository.create({
+        formId: new Types.ObjectId(item.formId),
+        projectId: new Types.ObjectId(item.projectId),
+        eventId: new Types.ObjectId(eventId),
+        gradedEvaluators,
+        accessMode: item.accessMode,
+        restrictedToSessionPeriod: item.restrictedToSessionPeriod,
+        relativeWeight: item.relativeWeight ?? null,
+        createdBy: createdByOid,
+      });
+      created.push(fmt<FormAssignment>(doc));
+    } catch (err: any) {
+      const reason =
+        err?.code === 11000
+          ? "Este formulário já está vinculado a este projeto."
+          : err.message || "Erro ao criar vínculo.";
+      failed.push({ projectId: item.projectId, formId: item.formId, reason });
+    }
+  }
+
+  if (created.length > 0) {
+    const formIdsByProject = new Map<string, Types.ObjectId[]>();
+    for (const a of created) {
+      if (!formIdsByProject.has(a.projectId)) formIdsByProject.set(a.projectId, []);
+      formIdsByProject.get(a.projectId)!.push(new Types.ObjectId(a.formId));
+    }
+    await Promise.all(
+      Array.from(formIdsByProject.entries()).map(([projectId, projectFormIds]) =>
+        ProjectModel.findByIdAndUpdate(projectId, { $addToSet: { formIds: { $each: projectFormIds } } }),
+      ),
+    );
+
+    created.forEach((a) => {
+      const form = formsById.get(a.formId);
+      const project = projectsById.get(a.projectId);
+      notifyFormAssignmentChange(
+        a,
+        form?.title ?? "",
+        project?.name ?? "",
+        createdBy,
+        "form_assignment_created",
+        "form-assignment-created",
+      );
+    });
+    checkAndNotifyMainTaskProgress(eventId, createdBy);
+    created.forEach((a) => triggerEvaluationsForNewAssignment(eventId, a.id));
+  }
+
+  return { createdCount: created.length, created, failed };
+};
+
+export interface ListFormAssignmentsForEventOpts {
+  eventId: string;
+  search?: string;
+  projectId?: string;
+  sessionId?: string;
+  unassignedOnly?: boolean;
+  page: number;
+  limit: number;
+}
+
+// Compartilhado entre a listagem event-wide e o detalhe de 1 vínculo — ambos
+// vêm do mesmo shape de linha denormalizada (Form + Project via $lookup).
+const mapSessionFormAssignmentRow = (row: Record<string, unknown>): SessionFormAssignmentItem => ({
+  assignmentId: String(row.assignmentId),
+  formId: String(row.formId),
+  formTitle: row.formTitle as string,
+  formThemeColor: row.formThemeColor as string | undefined,
+  formStatus: row.formStatus as string | undefined,
+  formSnapshotUrl: (row.formSnapshotUrl as string | null | undefined) ?? undefined,
+  accessMode: row.accessMode as SessionFormAssignmentItem["accessMode"],
+  restrictedToSessionPeriod: (row.restrictedToSessionPeriod as boolean | undefined) ?? true,
+  relativeWeight: (row.relativeWeight as number | null | undefined) ?? null,
+  gradedEvaluators: ((row.gradedEvaluators as any[]) ?? []).map((ge) => ({
+    userId: String(ge.userId),
+    name: ge.name as string,
+    avatarUrl: (ge.avatarUrl as string | null | undefined) ?? undefined,
+    role: ge.role as string,
+    scheduledAt: ge.scheduledAt ? new Date(ge.scheduledAt).toISOString() : null,
+    consolidationWeight: (ge.consolidationWeight as number | null | undefined) ?? null,
+  })),
+  projectId: String(row.projectId),
+  projectName: row.projectName as string,
+  projectAvatarUrl: row.projectAvatarUrl as string | undefined,
+  currentSessionId: row.currentSessionId ? String(row.currentSessionId) : null,
+});
+
+/**
+ * Listagem event-wide denormalizada — alimenta a sidebar de designação, os
+ * banners de alerta e a checagem de conflito de drag da tela de Sessões
+ * (RDN Sessões do Evento, checklist de backend #1).
+ */
+export const listFormAssignmentsForEventService = async (opts: ListFormAssignmentsForEventOpts) => {
+  if (!Types.ObjectId.isValid(opts.eventId)) throw new BadRequestError("eventId inválido.");
+  const result = await FormAssignmentRepository.findForEventPaged(opts);
+  const items = result.items.map(mapSessionFormAssignmentRow);
+  return { ...result, items };
+};
+
+/**
+ * Detalhe de 1 vínculo, já denormalizado (mesmo shape de
+ * listFormAssignmentsForEventService) — alimenta a página dedicada
+ * /projetos/vinculos/:id, que precisa do form/projeto completos numa
+ * navegação direta (sem depender do item já estar em memória de uma
+ * listagem anterior, como a sidebar antiga dependia).
+ */
+export const getFormAssignmentDetailService = async (
+  id: string,
+  eventId: string,
+): Promise<SessionFormAssignmentItem> => {
+  if (!Types.ObjectId.isValid(eventId)) throw new BadRequestError("eventId inválido.");
+  const row = await FormAssignmentRepository.findByIdDenormalized(id, eventId);
+  if (!row) throw new NotFoundError("Vínculo formulário×projeto não encontrado neste evento.");
+  return mapSessionFormAssignmentRow(row);
+};
+
+export const listFormAssignmentsByProjectService = async (projectId: string): Promise<FormAssignment[]> => {
+  const items = await FormAssignmentRepository.findByProject(projectId);
+  return items.map((i) => fmt<FormAssignment>(i));
+};
+
+export const listFormAssignmentsByFormService = async (formId: string): Promise<FormAssignment[]> => {
+  const items = await FormAssignmentRepository.findByForm(formId);
+  return items.map((i) => fmt<FormAssignment>(i));
+};
+
+export const getFormAssignmentByIdService = async (id: string): Promise<FormAssignment> => {
+  const found = await FormAssignmentRepository.findById(id);
+  if (!found) throw new NotFoundError("Vínculo formulário×projeto não encontrado.");
+  return fmt(found);
+};
+
+export const updateFormAssignmentService = async (
+  id: string,
+  eventId: string,
+  updates: {
+    gradedEvaluators?: { userId: string; scheduledAt?: string | null; consolidationWeight?: number | null }[];
+    accessMode?: "restricted" | "open";
+    restrictedToSessionPeriod?: boolean;
+    relativeWeight?: number | null;
+  },
+  eventMembers: EventMember[],
+  updatedBy?: string | null,
+): Promise<FormAssignment> => {
+  const existing = await FormAssignmentRepository.findById(id);
+  if (!existing || String(existing.eventId) !== eventId) {
+    throw new NotFoundError("Vínculo formulário×projeto não encontrado neste evento.");
+  }
+  await assertProjectNotPublishedForAssignmentChange(String(existing.projectId));
+
+  const payload: Record<string, unknown> = {};
+  if (updates.gradedEvaluators) {
+    payload.gradedEvaluators = resolveEvaluatorSnapshots(eventMembers, updates.gradedEvaluators);
+  }
+  if (updates.accessMode) payload.accessMode = updates.accessMode;
+  if (updates.restrictedToSessionPeriod !== undefined) {
+    payload.restrictedToSessionPeriod = updates.restrictedToSessionPeriod;
+  }
+  if (updates.relativeWeight !== undefined) payload.relativeWeight = updates.relativeWeight;
+
+  const updatedByOid = await resolveUserObjectId(updatedBy);
+  const updated = await FormAssignmentRepository.updateById(id, { ...payload, updatedBy: updatedByOid });
+  if (!updated) throw new NotFoundError("Vínculo formulário×projeto não encontrado.");
+
+  const assignmentOut = fmt<FormAssignment>(updated);
+  const [form, project] = await Promise.all([
+    FormModel.findById(assignmentOut.formId).select("title").lean(),
+    ProjectModel.findById(assignmentOut.projectId).select("name").lean(),
+  ]);
+  notifyFormAssignmentChange(
+    assignmentOut,
+    form?.title ?? "",
+    project?.name ?? "",
+    updatedBy,
+    "form_assignment_updated",
+    "form-assignment-updated",
+  );
+  return assignmentOut;
+};
+
+export const deleteFormAssignmentService = async (
+  id: string,
+  eventId: string,
+  deletedBy?: string | null,
+): Promise<void> => {
+  const existing = await FormAssignmentRepository.findById(id);
+  if (!existing || String(existing.eventId) !== eventId) {
+    throw new NotFoundError("Vínculo formulário×projeto não encontrado neste evento.");
+  }
+  await assertProjectNotPublishedForAssignmentChange(String(existing.projectId));
+
+  const deleted = await FormAssignmentRepository.deleteById(id);
+  if (!deleted) throw new NotFoundError("Vínculo formulário×projeto não encontrado.");
+
+  // Rompe também a designação de sessão (ProjectSessionAssignment) deste
+  // FormAssignment — sem isso ela ficaria órfã, apontando pra um vínculo
+  // formulário×projeto que não existe mais.
+  await ProjectSessionAssignmentRepository.deleteByFormAssignmentId(id);
+
+  // Sincroniza Project.formIds — só existe 1 FormAssignment por par
+  // form×projeto (índice único), então remover este é sempre seguro.
+  await ProjectModel.findByIdAndUpdate(existing.projectId, { $pull: { formIds: existing.formId } });
+
+  const assignmentOut = fmt<FormAssignment>(deleted);
+  const [form, project] = await Promise.all([
+    FormModel.findById(assignmentOut.formId).select("title").lean(),
+    ProjectModel.findById(assignmentOut.projectId).select("name").lean(),
+  ]);
+  notifyFormAssignmentChange(
+    assignmentOut,
+    form?.title ?? "",
+    project?.name ?? "",
+    deletedBy,
+    "form_assignment_deleted",
+    "form-assignment-deleted",
+  );
+};
+
+export interface BulkDeleteFormAssignmentsResult {
+  deletedCount: number;
+  deletedIds: string[];
+  notFoundIds: string[];
+}
+
+/**
+ * Desvinculação em lote (RDN-3, Fase L) — 1 `deleteMany` no lugar de N
+ * `deleteOne`. Ids que não pertencem a este evento (ou já não existem mais,
+ * ex: removidos por outra aba entre a seleção e o clique) só entram em
+ * `notFoundIds`, sem abortar o restante do lote.
+ */
+export const bulkDeleteFormAssignmentsService = async (
+  assignmentIds: string[],
+  eventId: string,
+  deletedBy?: string | null,
+): Promise<BulkDeleteFormAssignmentsResult> => {
+  const found = await FormAssignmentRepository.findByIdsForEvent(assignmentIds, eventId);
+  const foundIds = found.map((a) => String(a._id));
+  const notFoundIds = assignmentIds.filter((id) => !foundIds.includes(id));
+
+  if (foundIds.length === 0) {
+    return { deletedCount: 0, deletedIds: [], notFoundIds };
+  }
+
+  await FormAssignmentRepository.deleteManyByIds(foundIds);
+
+  // Rompe as designações de sessão (ProjectSessionAssignment) dos
+  // FormAssignments removidos — mesma razão do delete individual.
+  await ProjectSessionAssignmentRepository.deleteByFormAssignmentIds(foundIds);
+
+  // Sincroniza Project.formIds — agrupa por projeto pra 1 update por projeto
+  // afetado em vez de 1 por assignment removido.
+  const formIdsByProject = new Map<string, Types.ObjectId[]>();
+  for (const a of found) {
+    const projectId = String(a.projectId);
+    if (!formIdsByProject.has(projectId)) formIdsByProject.set(projectId, []);
+    formIdsByProject.get(projectId)!.push(a.formId);
+  }
+  await Promise.all(
+    Array.from(formIdsByProject.entries()).map(([projectId, formIds]) =>
+      ProjectModel.findByIdAndUpdate(projectId, { $pullAll: { formIds } }),
+    ),
+  );
+
+  const bulkFormIds = Array.from(new Set(found.map((a) => String(a.formId))));
+  const bulkProjectIds = Array.from(new Set(found.map((a) => String(a.projectId))));
+  const [bulkForms, bulkProjects] = await Promise.all([
+    FormModel.find({ _id: { $in: bulkFormIds } }).select("title").lean(),
+    ProjectModel.find({ _id: { $in: bulkProjectIds } }).select("name").lean(),
+  ]);
+  const bulkFormTitleById = new Map(bulkForms.map((f) => [String(f._id), f.title]));
+  const bulkProjectNameById = new Map(bulkProjects.map((p) => [String(p._id), p.name]));
+
+  found.forEach((a) => {
+    const assignmentOut = fmt<FormAssignment>(a);
+    notifyFormAssignmentChange(
+      assignmentOut,
+      bulkFormTitleById.get(String(a.formId)) ?? "",
+      bulkProjectNameById.get(String(a.projectId)) ?? "",
+      deletedBy,
+      "form_assignment_deleted",
+      "form-assignment-deleted",
+    );
+  });
+
+  return { deletedCount: foundIds.length, deletedIds: foundIds, notFoundIds };
+};
+
+/**
+ * Cascade usado quando o PROJETO (não o vínculo) está sendo excluído —
+ * chamado por `deleteProjectService`. Rompe todos os FormAssignments do
+ * projeto e as designações de sessão (ProjectSessionAssignment)
+ * correspondentes, sem a guarda de "projeto publicado" (a exclusão do
+ * projeto já é a decisão) e sem activity/socket por vínculo (a notificação
+ * de exclusão do projeto já cobre o evento). Não sincroniza
+ * `Project.formIds` — quem chama é responsável por isso (o projeto está
+ * sendo removido/soft-deletado, ver `ProjectRepository.softDeleteById`).
+ */
+export const cascadeUnlinkFormAssignmentsByProject = async (projectId: string): Promise<void> => {
+  const assignments = await FormAssignmentRepository.findByProject(projectId);
+  if (assignments.length === 0) return;
+
+  const ids = assignments.map((a) => String(a._id));
+  await ProjectSessionAssignmentRepository.deleteByFormAssignmentIds(ids);
+  await FormAssignmentRepository.deleteManyByIds(ids);
+};
+
+/**
+ * Cascade usado quando o FORM está sendo excluído — chamado por
+ * `deleteFormService`. Mesma lógica de `cascadeUnlinkFormAssignmentsByProject`,
+ * mas aqui os projetos continuam existindo, então `Project.formIds` precisa
+ * ser sincronizado (agrupado por projeto, 1 update por projeto afetado).
+ */
+export const cascadeUnlinkFormAssignmentsByForm = async (formId: string): Promise<void> => {
+  const assignments = await FormAssignmentRepository.findByForm(formId);
+  if (assignments.length === 0) return;
+
+  const ids = assignments.map((a) => String(a._id));
+  await ProjectSessionAssignmentRepository.deleteByFormAssignmentIds(ids);
+  await FormAssignmentRepository.deleteManyByIds(ids);
+
+  const projectIds = assignments.map((a) => a.projectId);
+  await ProjectModel.updateMany({ _id: { $in: projectIds } }, { $pull: { formIds: new Types.ObjectId(formId) } });
+};
+
+export const FormAssignmentService = {
+  createFormAssignmentService,
+  bulkCreateFormAssignmentsService,
+  listFormAssignmentsForEventService,
+  listFormAssignmentsByProjectService,
+  listFormAssignmentsByFormService,
+  getFormAssignmentByIdService,
+  getFormAssignmentDetailService,
+  updateFormAssignmentService,
+  deleteFormAssignmentService,
+  bulkDeleteFormAssignmentsService,
+  cascadeUnlinkFormAssignmentsByProject,
+  cascadeUnlinkFormAssignmentsByForm,
+};

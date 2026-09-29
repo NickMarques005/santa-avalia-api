@@ -38,7 +38,8 @@ export const presentationProjectController = {
       const { presentationId } = req.params;
       const { page, limit } = parsePageLimit(req);
       const result = await projectService.listPresentationProjectsService(uid, presentationId, { page, limit });
-      return handleSuccess({ res, data: result, type: "presentationProject" });
+      const { items, ...meta } = result;
+      return handleSuccess({ res, data: items, meta, type: "presentationProject" });
     } catch (error: any) {
       return handleError({ res, status: error.statusCode || 500, error: error.message });
     }

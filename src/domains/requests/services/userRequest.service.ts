@@ -6,7 +6,6 @@ import {
   countPendingRequestsByRequester,
 } from "../repositories/request.repository";
 import { findUserByUid } from "@domains/users/repositories/user.repository";
-import { findEventById } from "@domains/events/repositories/event.repository";
 import { findProjectById } from "@domains/projects/repositories/project.repository";
 import { FormModel } from "@domains/forms/models/form.model";
 import { BadRequestError, NotFoundError, ConflictError } from "@utils/errors";
@@ -79,37 +78,6 @@ const createAccountValidationRequest = async (
       payload.message ||
       `${user.name} (${user.email}) solicita validação de acesso ao sistema.`,
     expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
-  });
-
-  return mapToRequestDto(request.toObject());
-};
-
-const createEventAccessRequest = async (
-  requesterUid: string,
-  payload: { eventId: string; message: string },
-): Promise<RequestResponseDto> => {
-  const user = await findUserByUid(requesterUid);
-  if (!user) throw new NotFoundError("Usuário não encontrado.");
-
-  const event = await findEventById(payload.eventId);
-  if (!event) throw new NotFoundError("Evento não encontrado.");
-
-  const requesterId = user._id.toString();
-  const existing = await findPendingRequestByRequesterAndType(requesterId, "event_access");
-  if (existing) {
-    throw new ConflictError("Você já possui uma solicitação de acesso a evento pendente.");
-  }
-
-  const request = await createRequest({
-    type: "event_access",
-    priority: "medium",
-    requesterId: new Types.ObjectId(requesterId),
-    requesterName: user.name,
-    title: `Solicitação de acesso ao evento — ${event.name}`,
-    message: payload.message,
-    eventId: payload.eventId,
-    eventTitle: event.name,
-    expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
   });
 
   return mapToRequestDto(request.toObject());
@@ -191,7 +159,6 @@ const getMyPendingCount = async (requesterUid: string): Promise<number> => {
 export const userRequestService = {
   createRoleChangeRequest,
   createAccountValidationRequest,
-  createEventAccessRequest,
   createProjectEvaluationRequest,
   listMyRequests,
   getMyPendingCount,

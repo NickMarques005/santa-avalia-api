@@ -18,7 +18,7 @@ import {
 } from "../helpers/adminUser.helpers";
 import { firebaseAuthService } from "@resources/firebase";
 import { NotFoundError } from "@utils/errors";
-import { addAccountRestoredEmailJob } from "@resources/queues/workers/mail/accountRestored/accountRestored.mail.job";
+import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import {
   ADMIN_USER_DEFAULT_PAGE_LIMIT,
   ADMIN_USER_MAX_PAGE_LIMIT,
@@ -82,9 +82,9 @@ const restoreUser = async (id: string): Promise<BinUserResponseDto> => {
   const restored = await restoreBinUserById(id);
   if (!restored) throw new NotFoundError("Falha ao restaurar o usuário.");
 
-  addAccountRestoredEmailJob({
-    name: user.name,
-    email: user.email,
+  addTransactionalEmailJob({
+    type: "account-restored",
+    payload: { name: user.name, email: user.email },
   }).catch(() => {});
 
   return mapToBinUserDto(restored);
@@ -102,9 +102,9 @@ const restoreAllUsers = async (): Promise<{ restoredCount: number }> => {
   const result = await restoreAllBinUsers();
 
   for (const user of binUsers) {
-    addAccountRestoredEmailJob({
-      name: user.name,
-      email: user.email,
+    addTransactionalEmailJob({
+      type: "account-restored",
+      payload: { name: user.name, email: user.email },
     }).catch(() => {});
   }
 
@@ -158,9 +158,9 @@ const restoreManyUsers = async (
     await restoreBinUsersByIds(foundIds);
 
     for (const user of existingUsers) {
-      addAccountRestoredEmailJob({
-        name: user.name,
-        email: user.email,
+      addTransactionalEmailJob({
+        type: "account-restored",
+        payload: { name: user.name, email: user.email },
       }).catch(() => {});
     }
   }

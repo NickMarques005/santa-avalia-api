@@ -1,0 +1,2 @@
+export const ADMIN_EVENT_DEFAULT_PAGE_LIMIT = 10;
+export const ADMIN_EVENT_MAX_PAGE_LIMIT = 100;

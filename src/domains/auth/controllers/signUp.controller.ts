@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleError, handleSuccess } from "@utils/handlers/response/responseHandler";
 import { signUpService } from "../services/signUp.service";
-import { ResendVerificationSchema, SignUpSchema } from "../dtos/request/signUp.dto";
+import { ResendVerificationSchema, SignUpSchema, VerifyAccountSchema } from "../dtos/request/signUp.dto";
 
 export const signUpController = {
   signUp: asyncHandler(async (req: Request, res: Response) => {
@@ -20,6 +20,21 @@ export const signUpController = {
   verifyAccount: asyncHandler(async (req: Request, res: Response) => {
     const token = req.query.token as string;
     await signUpService.verifyAccount(token);
+
+    return handleSuccess({
+      res,
+      message: "Conta verificada com sucesso.",
+    });
+  }),
+
+  /**
+   * Variante POST usada pela tela de verificação quando a conta exige definição
+   * de senha (requiresPasswordSetup) — ex: usuários criados pelo admin. O GET
+   * acima continua servindo o link "puro" de verificação do self-signup.
+   */
+  verifyAccountWithPassword: asyncHandler(async (req: Request, res: Response) => {
+    const { token, password } = VerifyAccountSchema.parse(req.body);
+    await signUpService.verifyAccount(token, password);
 
     return handleSuccess({
       res,

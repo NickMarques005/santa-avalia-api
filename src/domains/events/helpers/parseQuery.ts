@@ -2,13 +2,10 @@ import { EventStatus, normalizeStatuses } from "@app-types/features/event/event.
 import { Request } from "express";
 
 /**
- * Parseia status query param em array de EventStatus.
- *
- * Aceita:
- *  - ?status=upcoming
- *  - ?status=upcoming,completed
- *  - ?status=upcoming&status=completed (express converte para array)
+ * Parseia status query param em um único EventStatus.
+ * Seleção de status é sempre um valor por vez — se vier mais de um, usa o primeiro válido.
  */
-export function parseEventStatuses(req: Request): EventStatus[] | undefined {
-  return normalizeStatuses(req.query.status as string | string[] | null);
+export function parseEventStatus(req: Request): EventStatus | undefined {
+  const raw = req.query.status as string | string[] | null;
+  return normalizeStatuses(raw)?.[0];
 }

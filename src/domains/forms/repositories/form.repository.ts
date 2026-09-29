@@ -1,0 +1,279 @@
+import { FormDocument, IForm } from "@app-types/models/form.model.types";
+import { FormModel } from "../models/form.model";
+import { FilterQuery, Types } from "mongoose";
+import { mapFormSortToDatabase } from "../helpers/mapFormSortToDatabase";
+
+export const createForm = async (
+  payload: Partial<IForm> & { createdBy?: Types.ObjectId | null },
+) => {
+  return FormModel.create(payload);
+};
+
+export const findFormById = (id: string) =>
+  FormModel.findById(id).where({ isDeleted: false });
+
+export const findFormByIdLean = (id: string) =>
+  FormModel.findById(id).where({ isDeleted: false }).lean();
+
+export const findFormByViewToken = (viewToken: string) =>
+  FormModel.findOne({ viewToken, isDeleted: false });
+
+type FormQueryOpts = {
+  search?: string;
+  type?: string | null;
+  eventId?: string | null;
+  eventIds?: string[] | null;
+  ownerId?: string | null;
+  status?: string | null;
+  visibility?: string | null;
+  needsAttention?: boolean | null;
+  ids?: string[] | null;
+  /** Forms onde este usuário já participou de pelo menos uma edição (RDN Fase O, §3). */
+  editorId?: string | null;
+  /**
+   * Restrição de segurança do catálogo cross-dono (`scope: "all"` de
+   * `listMyFormsService`): só forms `visibility: "public"` + `status:
+   * "published"` OU forms do próprio `ownerId` (rascunho incluso) podem
+   * aparecer — nunca o rascunho de outro usuário, mesmo que `visibility`
+   * já esteja `"public"` (o autor pode ter marcado isso antes de publicar).
+   */
+  publicOrOwnedBy?: string | null;
+  /**
+   * Filtro de autorização para telas de importação (Import Questions): forms
+   * que o requester pode "enxergar" pra reutilizar questões — os próprios
+   * (`ownerId`) OU forms de eventos onde ele é membro (`eventIds`). Igual
+   * `publicOrOwnedBy`, mas sem a exceção de visibilidade pública de terceiros
+   * — só dono ou membro do evento, nunca form público de outro dono.
+   */
+  ownerIdOrEventIds?: { ownerId: string | null; eventIds: string[] } | null;
+  /** Exclui um form específico do resultado — ex: o form atualmente aberto no Form Builder não deve aparecer como opção pra importar em si mesmo. */
+  excludeId?: string | null;
+};
+
+const buildFormQuery = ({
+  search = "",
+  type,
+  eventId,
+  eventIds,
+  ownerId,
+  status,
+  visibility,
+  needsAttention,
+  ids,
+  editorId,
+  publicOrOwnedBy,
+  ownerIdOrEventIds,
+  excludeId,
+}: FormQueryOpts): FilterQuery<FormDocument> => {
+  const query: FilterQuery<FormDocument> = { isDeleted: false };
+
+  if (type) query.type = type;
+  if (eventId) query.eventId = eventId;
+  // `eventIds` explicitamente `[]` deve retornar zero resultados (ex: usuário
+  // sem nenhum evento) — por isso checa presença do array, não o length.
+  else if (eventIds) query.eventId = { $in: eventIds };
+  if (ownerId) query.ownerId = ownerId;
+  if (status) query.status = status;
+  if (visibility) query["settings.visibility"] = visibility;
+  if (ids && ids.length > 0) query._id = { $in: ids };
+  if (excludeId) query._id = { ...(query._id as Record<string, unknown> | undefined), $ne: excludeId };
+  // Igualdade contra campo array = "contém" no Mongo — sem precisar de $elemMatch.
+  if (editorId) query.editorIds = editorId;
+
+  // "Em atenção" = publicado sem nenhuma seção — define status sozinho, ignora
+  // um `status` explícito incompatível (o filtro é auto-suficiente).
+  if (needsAttention) {
+    query.status = "published";
+    query.sections = { $size: 0 };
+  }
+
+  const andClauses: FilterQuery<FormDocument>[] = [];
+
+  if (publicOrOwnedBy) {
+    andClauses.push({
+      $or: [
+        { "settings.visibility": "public", status: "published" },
+        { ownerId: publicOrOwnedBy },
+      ],
+    });
+  }
+
+  if (ownerIdOrEventIds) {
+    andClauses.push({
+      $or: [
+        ...(ownerIdOrEventIds.ownerId ? [{ ownerId: ownerIdOrEventIds.ownerId }] : []),
+        { eventId: { $in: ownerIdOrEventIds.eventIds } },
+      ],
+    });
+  }
+
+  if (search.trim().length > 0) {
+    const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp("^" + escaped, "i");
+    andClauses.push({ $or: [{ title: re }, { description: re }] });
+  }
+
+  if (andClauses.length === 1) {
+    Object.assign(query, andClauses[0]);
+  } else if (andClauses.length > 1) {
+    query.$and = andClauses;
+  }
+
+  return query;
+};
+
+export const findForms = async ({
+  sort,
+  skip = 0,
+  limit = 10,
+  ...opts
+}: FormQueryOpts & { sort?: string; skip?: number; limit?: number }) => {
+  const query = buildFormQuery(opts);
+
+  return FormModel.find(query)
+    .sort(mapFormSortToDatabase(sort) ?? { updatedAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
+};
+
+export const countForms = async (opts: FormQueryOpts) => {
+  const query = buildFormQuery(opts);
+  return FormModel.countDocuments(query).exec();
+};
+
+/**
+ * Todos os forms que batem em search/type/eventId/status, sem paginação —
+ * usada só quando o sort "mostFields" está ativo: como a contagem de campos
+ * não é um valor persistido, não dá pra ordenar direto na query paginada
+ * (ver listFormsService).
+ */
+export const findAllFormsForComputedSort = async (opts: FormQueryOpts) => {
+  const query = buildFormQuery(opts);
+  return FormModel.find(query).lean();
+};
+
+/**
+ * Feed global de formulários editados recentemente — cross-usuário e
+ * cross-tipo, dentro da janela de `cutoff` (RDN Fase O, §2). Exclui
+ * arquivados sempre; privados só entram quando `uid` é dono/criador/editor
+ * do form (a maioria dos forms nasce `visibility: "private"` — ver
+ * DEFAULT_FORM_SETTINGS —, então excluir privados sem essa exceção deixava
+ * o feed praticamente sempre vazio). A exclusão por evento privado (§2,
+ * "vaza" pro form dentro dele) é feita no service, que precisa consultar o
+ * model de evento. Sem `limit` — a janela de tempo já é o filtro principal,
+ * e o corte final acontece no service, depois do filtro de evento privado.
+ */
+// `userOid`: ObjectId do documento User (já resolvido pelo service a partir
+// do Firebase uid) — nunca o Firebase uid em si. `ownerId`/`createdBy`/
+// `editorIds` são campos `ObjectId(ref: "User")`; passar o Firebase uid cru
+// aqui faz o Mongoose tentar `cast` a string (28 chars alfanuméricos, não é
+// hex de 24) para ObjectId e lançar `CastError` — 500 em toda chamada.
+export const findRecentForms = async (cutoff: Date, userOid?: Types.ObjectId | null) =>
+  FormModel.find({
+    isDeleted: false,
+    status: { $ne: "archived" },
+    updatedAt: { $gte: cutoff },
+    $or: [
+      { "settings.visibility": { $ne: "private" } },
+      ...(userOid ? [{ ownerId: userOid }, { createdBy: userOid }, { editorIds: userOid }] : []),
+    ],
+  })
+    .sort({ updatedAt: -1, _id: -1 })
+    .lean();
+
+/**
+ * Preview de forms por evento, top-N mais recentes por evento, numa única
+ * aggregation (evita N+1 — 1 query por página de eventos, não por evento).
+ * `total` sempre vem do `$group`, nunca de `forms.length` pós-slice, pra o
+ * badge de contagem no folder continuar correto mesmo com o preview limitado.
+ */
+export const findFormsPreviewByEventIds = async (
+  eventIds: string[],
+  capPerEvent: number,
+  excludeId?: string | null,
+) => {
+  if (eventIds.length === 0) return new Map<string, { items: any[]; total: number }>();
+  const objectIds = eventIds.map((id) => new Types.ObjectId(id));
+  const rows = await FormModel.aggregate([
+    {
+      $match: {
+        eventId: { $in: objectIds },
+        isDeleted: false,
+        ...(excludeId ? { _id: { $ne: new Types.ObjectId(excludeId) } } : {}),
+      },
+    },
+    { $sort: { updatedAt: -1, _id: -1 } },
+    { $group: { _id: "$eventId", total: { $sum: 1 }, forms: { $push: "$$ROOT" } } },
+    { $project: { total: 1, forms: { $slice: ["$forms", capPerEvent] } } },
+  ]).exec();
+  return new Map<string, { items: any[]; total: number }>(
+    rows.map((r: any) => [String(r._id), { items: r.forms, total: r.total }]),
+  );
+};
+
+/**
+ * Busca em lote só os itens (seções/conteúdo) de forms por id, pra alimentar
+ * a sidebar de Importar Questões sem trazer o form inteiro (settings/theme/
+ * header). Segurança é feita AQUI, na própria query — `ownerIdOrEventIds`
+ * combinado com `_id: {$in: ids}` no mesmo `buildFormQuery`, nunca um
+ * `$in` desacompanhado — senão daria pra ler seções de form privado de
+ * terceiro só adivinhando o id.
+ */
+export const findFormItemsForImport = async (
+  ids: string[],
+  auth: { ownerId: string | null; eventIds: string[] },
+) => {
+  if (ids.length === 0) return [];
+  const query = buildFormQuery({ ids, ownerIdOrEventIds: auth });
+  return FormModel.find(query).select("_id title description type sections header").lean();
+};
+
+/** `$addToSet` em `editorIds` — nunca remove, só acumula quem já editou (RDN Fase O, §3). */
+export const addFormEditors = async (formId: string, editorIds: Types.ObjectId[]) => {
+  if (editorIds.length === 0) return;
+  await FormModel.updateOne({ _id: formId }, { $addToSet: { editorIds: { $each: editorIds } } }).exec();
+};
+
+export const updateFormById = (
+  id: string,
+  updates: Partial<IForm> & { updatedBy?: Types.ObjectId | null },
+) => FormModel.findByIdAndUpdate(id, { $set: updates }, { new: true });
+
+export const softDeleteFormById = (id: string, deletedBy?: Types.ObjectId | null) =>
+  FormModel.findByIdAndUpdate(
+    id,
+    {
+      $set: {
+        isDeleted: true,
+        deletedAt: new Date(),
+        deletedBy: deletedBy ?? null,
+      },
+    },
+    { new: true },
+  );
+
+export const hardDeleteFormById = (id: string) => FormModel.findByIdAndDelete(id);
+
+// Remove o campo por completo (em vez de $set: null) — o índice esparso de
+// viewToken só ignora documentos onde o campo está ausente, não onde é null.
+export const unsetFormViewToken = (id: string) =>
+  FormModel.findByIdAndUpdate(id, { $unset: { viewToken: "" } }, { new: true });
+
+export const FormRepository = {
+  create: createForm,
+  findById: findFormById,
+  findByIdLean: findFormByIdLean,
+  findByViewToken: findFormByViewToken,
+  findPaged: findForms,
+  count: countForms,
+  findAllForComputedSort: findAllFormsForComputedSort,
+  findRecent: findRecentForms,
+  findFormsPreview: findFormsPreviewByEventIds,
+  findItemsForImport: findFormItemsForImport,
+  addEditors: addFormEditors,
+  updateById: updateFormById,
+  softDeleteById: softDeleteFormById,
+  hardDeleteById: hardDeleteFormById,
+  unsetViewToken: unsetFormViewToken,
+};

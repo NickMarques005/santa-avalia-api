@@ -1,10 +1,12 @@
 import { Router } from "express";
 import { userRequestController } from "../controllers/userRequest.controller";
 import { isAuthenticatedMiddleware } from "@middlewares/authenticateUser.middleware";
+import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
 
 const userRequestRouter = Router();
 
 userRequestRouter.use(isAuthenticatedMiddleware);
+userRequestRouter.use(apiRateLimitMiddleware);
 
 // POST /requests/role-change              — solicitar troca de cargo
 userRequestRouter.post(
@@ -16,12 +18,6 @@ userRequestRouter.post(
 userRequestRouter.post(
   "/account-validation",
   userRequestController.requestAccountValidation,
-);
-
-// POST /requests/event-access             — solicitar acesso a evento
-userRequestRouter.post(
-  "/event-access",
-  userRequestController.createEventAccessRequest,
 );
 
 // POST /requests/project-evaluation       — solicitar avaliação de projeto

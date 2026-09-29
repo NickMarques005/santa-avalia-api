@@ -6,8 +6,11 @@ export type ErrorCode =
   | "TOO_MANY_REQUESTS"
   | "USER_NOT_FOUND"
   | "NOT_ORGANIZER"
+  | "NOT_ORGANIZER_OR_ADMIN"
   | "INSUFFICIENT_EVENT_PERMISSION"
-  | "ACCOUNT_INACTIVE";
+  | "EVENT_ARCHIVED"
+  | "ACCOUNT_INACTIVE"
+  | "AWAITING_APPROVAL";
 
 export interface HandleErrorOptions {
   res: Response;

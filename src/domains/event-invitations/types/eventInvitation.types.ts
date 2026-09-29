@@ -1,18 +1,17 @@
 export type EventInvitationType = "entry_request" | "entry_invite";
 
-export type EventInvitationStatus = "pending" | "accepted" | "rejected" | "expired";
-
+/**
+ * Sem campo status — a existência do registro é o estado "pending". Deletado
+ * ao ser resolvido (aceito/recusado/cancelado) ou expirado.
+ */
 export interface EventInvitation {
   id: string;
   eventId: string;
   type: EventInvitationType;
-  status: EventInvitationStatus;
-  /** entry_request: usuario que quer entrar | entry_invite: organizer que convida */
+  /** entry_request: usuário que quer entrar | entry_invite: organizador que convida */
   requesterId: string;
-  /** entry_request: organizer que vai aprovar | entry_invite: usuario convidado */
-  targetId: string;
-  expiresAt: Date;
-  respondedAt?: Date;
-  createdAt?: Date;
-  updatedAt?: Date;
+  /** entry_request: ausente — qualquer organizador atual pode responder | entry_invite: usuário convidado */
+  targetId?: string | null;
+  createdAt: string;
+  expiresAt: string;
 }

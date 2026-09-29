@@ -1,7 +1,7 @@
 
 import { EventSettings } from "@app-types/features/event/event.settings.types";
 import { BadRequestError } from "@utils/errors";
-import { DefaultEventSettings } from "./defaultEventPermissions";
+import { DefaultEventSettings, expandPermissionPreset } from "./defaultEventPermissions";
 import { EventSettingsSchema } from "../validations/event.settings.schema";
 
 /**
@@ -57,8 +57,26 @@ export function normalizeEventSettings(raw: unknown): EventSettings {
     throw new BadRequestError(`Event settings inválido: ${issues}`);
   }
 
-  // merge defaults -> parsed.data
-  const merged = mergeSettingsWithDefaults(JSON.parse(JSON.stringify(DefaultEventSettings)), parsed.data);
+  // permissionPreset, quando presente, vira a BASE de "roles" pro merge (troca
+  // o default inteiro, não faz merge dentro dele): assim "custom" (mapa vazio)
+  // realmente zera os defaults em vez de ser reabsorvido por eles no merge
+  // seguinte, e um "roles" explícito enviado junto ainda pode sobrepor
+  // pontualmente o preset escolhido (roles > preset — só vale na criação;
+  // depois de criado, eventSettings.service.ts trava isso quando o preset
+  // salvo não é "custom"). O campo agora É persistido (fica em `data`, não é
+  // mais descartado) — é o que permite a edição saber qual preset o evento
+  // nasceu com.
+  const { permissionPreset, ...data } = parsed.data;
+  const baseDefaults = JSON.parse(JSON.stringify(DefaultEventSettings));
+  if (permissionPreset) {
+    baseDefaults.roles = expandPermissionPreset(permissionPreset);
+  }
+
+  // merge defaults -> data (permissionPreset via defaults se ausente no input)
+  const merged = mergeSettingsWithDefaults(baseDefaults, {
+    ...data,
+    permissionPreset: permissionPreset ?? baseDefaults.permissionPreset,
+  });
 
   return merged as EventSettings;
 }

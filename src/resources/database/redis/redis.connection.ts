@@ -2,7 +2,7 @@ import { ENV } from "@config/environment";
 import Redis from "ioredis";
 
 let redis: Redis;
-const bullMQConnections: Redis[] = []; // rastreia todas as conexões BullMQ
+let bullMQConnection: Redis | null = null; // conexão única compartilhada por todos os workers/filas BullMQ
 
 /**
  * Conexão do Redis para uso comum (cache, sessões, pub/sub, etc)
@@ -13,7 +13,9 @@ export const connectRedisDatabase = async (): Promise<Redis> => {
     process.exit(1);
   }
 
-  redis = new Redis(ENV.REDIS_URL);
+  redis = new Redis(ENV.REDIS_URL, {
+    connectionName: "general-cache",
+  });
 
   return new Promise((resolve, reject) => {
     redis.on("connect", () => {
@@ -39,26 +41,34 @@ export const getRedisDatabase = () => {
 };
 
 /**
- * Conexão dedicada para BullMQ (com configuração exigida)
+ * Conexão dedicada para BullMQ (com configuração exigida).
+ * Compartilhada (singleton) entre todos os workers e filas para evitar
+ * esgotar o limite de conexões simultâneas do Redis Cloud.
  */
 export const getBullMQRedisConnection = () => {
   if (!ENV.REDIS_URL) {
     throw new Error("❌ REDIS_URL não foi definida no .env");
   }
 
-  const connection = new Redis(ENV.REDIS_URL, {
-    maxRetriesPerRequest: null, // ESSENCIAL para BullMQ
-    enableReadyCheck: false, // recomendado pelo BullMQ
-  });
+  if (!bullMQConnection) {
+    bullMQConnection = new Redis(ENV.REDIS_URL, {
+      connectionName: "bullmq-shared",
+      maxRetriesPerRequest: null, // ESSENCIAL para BullMQ
+      enableReadyCheck: false, // recomendado pelo BullMQ
+    });
+  }
 
-  bullMQConnections.push(connection); // registra conexão
-  return connection;
+  return bullMQConnection;
 };
 
 export const closeAllRedisConnections = async () => {
-  // Fechar conexões BullMQ
-  await Promise.allSettled(bullMQConnections.map((conn) => conn.quit()));
-  console.log(`✅ ${bullMQConnections.length} conexões BullMQ fechadas`);
+  // Fechar conexão BullMQ compartilhada
+  const bullMQClosed = bullMQConnection ? 1 : 0;
+  if (bullMQConnection) {
+    await bullMQConnection.quit();
+    bullMQConnection = null;
+  }
+  console.log(`✅ ${bullMQClosed} conexão BullMQ fechada`);
 
   // Fechar conexão principal
   if (redis) {

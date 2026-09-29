@@ -15,5 +15,11 @@ export const ResendVerificationSchema = z.object({
   email: z.string().email("E-mail inválido"),
 });
 
+export const VerifyAccountSchema = z.object({
+  token: z.string().min(1, "Token de verificação ausente."),
+  password: z.string().min(8, "Senha deve ter no mínimo 8 caracteres").optional(),
+});
+
 export type SignUpDto = z.infer<typeof SignUpSchema>;
 export type ResendVerificationDto = z.infer<typeof ResendVerificationSchema>;
+export type VerifyAccountDto = z.infer<typeof VerifyAccountSchema>;

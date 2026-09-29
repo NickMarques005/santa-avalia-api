@@ -1,11 +1,12 @@
 import { UserModel } from "../models/user.model";
 import { UserRoleType } from "../../../types/user/role.types";
-import { AppUser, UserData } from "../../../types/user/user.types";
+import { AppUser, CompactAppUser, UserData } from "../../../types/user/user.types";
 import { FindUsersOpts } from "../types/user.local.types";
 import {
   escapeRegex,
   formatUserLean,
   mapToAppUser,
+  mapToCompactAppUser,
 } from "../helpers/format.helpers";
 
 /* ==============================
@@ -21,14 +22,20 @@ export const findUsersMatchingLean = async ({
   skip = 0,
   limit = 10,
   excludeUid = "",
-}: FindUsersOpts): Promise<AppUser[]> => {
+  excludeUserIds = [],
+}: FindUsersOpts): Promise<CompactAppUser[]> => {
   const query: any = { isDeleted: false };
 
   if (excludeUid) query.uid = { $ne: excludeUid };
+  if (excludeUserIds.length > 0) query._id = { $nin: excludeUserIds };
 
   if (search && search.trim().length > 0) {
     const escaped = escapeRegex(search.trim());
     const startsWithRegex = new RegExp("^" + escaped, "i");
+    // email entra no filtro (busca por email ainda funciona) mas NÃO é
+    // selecionado abaixo — resultado é exibido numa lista de busca pra
+    // qualquer usuário que pesquisa, e email é dado sensível demais pra
+    // devolver aí (ver mapToCompactAppUser).
     query.$or = [
       { username: startsWithRegex },
       { name: startsWithRegex },
@@ -36,8 +43,8 @@ export const findUsersMatchingLean = async ({
     ];
   }
 
-  // Selecior somente os campos que compõem AppUser
-  const projection = "username email name avatar role uid";
+  // Só os campos que compõem CompactAppUser — sem email, de propósito.
+  const projection = "username name avatar role uid";
 
   const users = await UserModel.find(query)
     .select(projection)
@@ -46,7 +53,7 @@ export const findUsersMatchingLean = async ({
     .limit(limit)
     .lean();
 
-  return users.map(mapToAppUser);
+  return users.map(mapToCompactAppUser);
 };
 
 /* ==============================
@@ -58,12 +65,15 @@ export const findUsersMatchingLean = async ({
 export const countUsersMatching = async ({
   search = "",
   excludeUid = "",
+  excludeUserIds = [],
 }: {
   search?: string;
   excludeUid?: string;
+  excludeUserIds?: string[];
 }): Promise<number> => {
   const query: any = { isDeleted: false };
   if (excludeUid) query.uid = { $ne: excludeUid };
+  if (excludeUserIds.length > 0) query._id = { $nin: excludeUserIds };
 
   if (search && search.trim().length > 0) {
     const escaped = escapeRegex(search.trim());
@@ -98,11 +108,12 @@ export const findSuggestedUsersLean = async ({
   excludeUid?: string;
   skip?: number;
   limit?: number;
-}): Promise<AppUser[]> => {
+}): Promise<CompactAppUser[]> => {
   const query: any = { isDeleted: false };
   if (excludeUid) query.uid = { $ne: excludeUid };
 
-  const projection = "username email name avatar role uid";
+  // Sem email de propósito, ver findUsersMatchingLean acima.
+  const projection = "username name avatar role uid";
 
   const users = await UserModel.find(query)
     .select(projection)
@@ -111,7 +122,7 @@ export const findSuggestedUsersLean = async ({
     .limit(limit)
     .lean();
 
-  return users.map(mapToAppUser);
+  return users.map(mapToCompactAppUser);
 };
 
 /**
@@ -155,7 +166,7 @@ export const findUserByEmailAndRole = (email: string, role: UserRoleType) =>
 
 export const findUserByEmailAndRoleLean = async (
   email: string,
-  role: UserRoleType
+  role: UserRoleType,
 ) => {
   const user = await UserModel.findOne({ email, role }).lean();
   return formatUserLean(user);
@@ -167,20 +178,32 @@ export const findUserByUidIncludingDeleted = async (uid: string) => {
   return formatUserLean(user);
 };
 
+/** `_id -> AppUser` pra `ids` — usado pra enriquecer listagens cross-usuário (ex: `createdBy` em Formulários Recentes) sem N buscas individuais. */
+export const findUsersByIdsLean = async (ids: string[]): Promise<Map<string, AppUser>> => {
+  if (ids.length === 0) return new Map();
+  const projection = "username email name avatar role";
+  const users = await UserModel.find({ _id: { $in: ids } }).select(projection).lean();
+  return new Map(users.map((u: any) => [String(u._id), mapToAppUser(u)]));
+};
+
 export const findCollaboratorsMatchingLean = async ({
   search = "",
   skip = 0,
   limit = 10,
   excludeUid = "",
-}: FindUsersOpts) => findUsersMatchingLean({ search, skip, limit, excludeUid });
+  excludeUserIds = [],
+}: FindUsersOpts) =>
+  findUsersMatchingLean({ search, skip, limit, excludeUid, excludeUserIds });
 
 export const countCollaboratorsMatching = async ({
   search = "",
   excludeUid = "",
+  excludeUserIds = [],
 }: {
   search?: string;
   excludeUid?: string;
-}) => countUsersMatching({ search, excludeUid });
+  excludeUserIds?: string[];
+}) => countUsersMatching({ search, excludeUid, excludeUserIds });
 
 export const findSuggestedCollaboratorsLean = async ({
   excludeUid = "",
@@ -207,17 +230,17 @@ export const createUser = async (userData: UserData) => {
 // Atualizações por UID
 export const updateUserByUid = (
   uid: string,
-  updates: Partial<Pick<UserData, "name" | "avatar" | "avatarId">>
+  updates: Partial<Pick<UserData, "name" | "avatar" | "avatarId">>,
 ) => UserModel.findOneAndUpdate({ uid }, { $set: updates }, { new: true });
 
 export const updateUserByUidLean = async (
   uid: string,
-  updates: Partial<Pick<UserData, "name" | "avatar" | "avatarId" | "username">>
+  updates: Partial<Pick<UserData, "name" | "avatar" | "avatarId" | "username">>,
 ) => {
   const user = await UserModel.findOneAndUpdate(
     { uid },
     { $set: updates },
-    { new: true }
+    { new: true },
   ).lean();
   return formatUserLean(user);
 };
@@ -227,7 +250,7 @@ export const initializeStaticPopupsByUid = (uid: string) =>
   UserModel.findOneAndUpdate(
     { uid, staticPopups: { $exists: false } },
     { $set: { staticPopups: { welcome: { completedAt: null } } } },
-    { new: true }
+    { new: true },
   ).lean();
 
 // Marca o welcome popup como concluído (completedAt = agora)
@@ -235,7 +258,7 @@ export const completeWelcomePopupByUid = (uid: string) =>
   UserModel.findOneAndUpdate(
     { uid },
     { $set: { "staticPopups.welcome.completedAt": new Date() } },
-    { new: true }
+    { new: true },
   ).lean();
 
 /**
@@ -256,7 +279,7 @@ export const softDeleteUserByUid = (uid: string) =>
         avatarId: null,
       },
     },
-    { new: true }
+    { new: true },
   );
 
 export const reactivateUserByUid = (uid: string) =>
@@ -265,7 +288,7 @@ export const reactivateUserByUid = (uid: string) =>
     {
       $unset: { deletedAt: "" },
       $set: { isDeleted: false },
-    }
+    },
   ).exec();
 
 /**
@@ -289,3 +312,33 @@ export const generateUniqueUsername = async (base: string): Promise<string> => {
 
   return username;
 };
+
+/**
+ * ========================================
+ *   Limpeza de contas admin não confirmadas
+ * ========================================
+ */
+
+/**
+ * Usuários criados pelo admin (requiresPasswordSetup: true) que nunca
+ * confirmaram a conta, criados antes do cutoff informado. Exclui usuários
+ * já movidos para a lixeira (isDeleted: true), pois esses já seguem o
+ * fluxo de soft delete/restauração existente.
+ */
+export const findUnconfirmedAdminCreatedUsersOlderThan = (cutoff: Date) =>
+  UserModel.find({
+    requiresPasswordSetup: true,
+    isDeleted: false,
+    createdAt: { $lt: cutoff },
+  });
+
+/** Hard delete — usado apenas pelo job de limpeza de contas nunca confirmadas. */
+export const hardDeleteUserById = (id: string) =>
+  UserModel.deleteOne({ _id: id });
+
+/**
+ * Todos os documentos (uid, email, isAnonymized) — usado pelo job de
+ * reconciliação Firebase/Mongo para cruzar os dois lados em memória.
+ */
+export const findAllUsersForSyncCheck = () =>
+  UserModel.find({}).select("_id uid email isAnonymized").lean();

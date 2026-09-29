@@ -50,11 +50,14 @@ export const loadEvent = asyncHandler(
       };
     });
 
-    // Monta o objeto de evento com ids convertidos e members populados
+    // Monta o objeto de evento com ids convertidos e members populados.
+    // _id/__v são descartados aqui — id já foi calculado acima, e o client
+    // nunca deve receber os campos internos do Mongoose.
+    const { _id, __v, ...eventFields } = eventDoc as any;
     req.event = {
-      ...(eventDoc as any),
-      id: String((eventDoc as any)._id),
-      organizerIds: ((eventDoc as any).organizerIds ?? []).map((id: any) => String(id)),
+      ...eventFields,
+      id: String(_id),
+      organizerIds: (eventFields.organizerIds ?? []).map((id: any) => String(id)),
       memberIds: members.map((m: any) => m.id),
       members,
       organizers: members.filter((m: any) => m.isOrganizer),

@@ -1,10 +1,7 @@
 import { Types } from "mongoose";
-import {
-  AppEventItemResponse,
-  CalendarEventItemResponse,
-  FeaturedEventItemResponse,
-  MyEventItemResponse,
-} from "../dtos/event.dto";
+import { AppEventItemResponse, MyEventItemResponse } from "../dtos/eventListing.dto";
+import { CalendarEventItemResponse } from "../dtos/eventCalendar.dto";
+import { FeaturedEventItemResponse } from "../dtos/eventFeatured.dto";
 import { EventRolePermissions } from "@app-types/features/event/event.permissions.types";
 
 function toStringId(id: unknown): string {
@@ -28,7 +25,6 @@ function resolvePermissions(
       canManageMembers: true,
       canPublish: true,
       canManageSettings: true,
-      canModerateChat: true,
       canExportData: true,
     };
   }
@@ -77,9 +73,10 @@ export function mapToFeaturedEventItem(
 export function mapToMyEventItem(
   doc: any,
   userObjectId?: Types.ObjectId,
-  userRole?: string
+  userRole?: string,
+  savedEventIds?: Set<string>,
 ): MyEventItemResponse {
-  const base = mapToAppEventItem(doc, userObjectId, userRole);
+  const base = mapToAppEventItem(doc, userObjectId, userRole, savedEventIds);
 
   let alertType: "upcoming_soon" | null = null;
   if (doc.status === "upcoming" && doc.period?.startDate) {
@@ -106,8 +103,7 @@ export function mapToCalendarEventItem(
     slug: doc.slug,
     status: doc.status,
     isPublished: doc.isPublished ?? false,
-    startDate: doc.period?.startDate,
-    endDate: doc.period?.endDate ?? null,
+    period: doc.period ?? null,
     imageUrl: doc.image?.url ?? null,
     locationName: doc.location?.name ?? null,
     isUserOrganizer,
@@ -118,7 +114,8 @@ export function mapToCalendarEventItem(
 export function mapToAppEventItem(
   doc: any,
   userObjectId?: Types.ObjectId,
-  userRole?: string
+  userRole?: string,
+  savedEventIds?: Set<string>,
 ): AppEventItemResponse {
   const memberIds: unknown[] = doc.memberIds ?? [];
   const memberCount = memberIds.length;
@@ -144,7 +141,6 @@ export function mapToAppEventItem(
             canManageMembers: true,
             canPublish: true,
             canManageSettings: true,
-            canModerateChat: true,
             canExportData: true,
           } as Partial<EventRolePermissions>)
         : null;
@@ -168,9 +164,11 @@ export function mapToAppEventItem(
     canManageMembers: perms?.canManageMembers,
     canPublish: perms?.canPublish,
     canManageSettings: perms?.canManageSettings,
-    canModerateChat: perms?.canModerateChat,
     canExportData: perms?.canExportData,
     allowsDirectJoin,
     isOpenForRegistration,
+    isArchived: doc.isArchived ?? false,
+    archivedAt: doc.archivedAt ? new Date(doc.archivedAt).toISOString() : null,
+    isSaved: savedEventIds ? savedEventIds.has(toStringId(doc._id)) : false,
   };
 }

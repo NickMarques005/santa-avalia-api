@@ -18,8 +18,7 @@ import {
 import { handleFirebaseError } from "@utils/handlers/response/errors/firebaseErrorHandler";
 
 import { UserCredentials } from "@app-types/user/credentials.types";
-import { addAccountVerificationEmailJob } from "@resources/queues/workers/mail/accountVerification/accountVerification.mail.job";
-import { addWelcomeUserEmailJob } from "@resources/queues/workers/mail/welcomeUser/welcomeUser.mail.job";
+import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import { canSignUpWithEmail } from "@utils/user/verifyRole";
 import { UserRecord } from "firebase-admin/auth";
 import { resolveUserStatusAfterVerification } from "@utils/user/resolveUserStatus";
@@ -83,11 +82,14 @@ export const signUpService = {
     const verifyAccountToken = await createVerificationAccountToken(newUser._id.toString());
 
     try {
-      await addAccountVerificationEmailJob({
-        name,
-        email,
-        role,
-        verifyLink: `${process.env.FRONTEND_AUTH_URL}/verificar-conta?token=${verifyAccountToken}`,
+      await addTransactionalEmailJob({
+        type: "account-verification",
+        payload: {
+          name,
+          email,
+          role,
+          verifyLink: `${process.env.FRONTEND_AUTH_URL}/verificar-conta?token=${verifyAccountToken}`,
+        },
       });
     } catch (err) {
       console.error("Erro ao enfileirar email de verificação:", err);
@@ -96,10 +98,16 @@ export const signUpService = {
 
   /**
    * Verifica a conta do usuário a partir do token enviado por e-mail.
-   * Apenas marca isEmailVerified = true. O status já foi definido no signup.
+   * Marca isEmailVerified = true. O status já foi definido no signup.
    * Se o status for awaiting_approval, cria automaticamente uma solicitação de validação.
+   *
+   * Usuários criados pelo admin nascem com requiresPasswordSetup: true (a conta
+   * Firebase existe com uma senha aleatória que ninguém conhece) — para esses,
+   * newPassword é obrigatório aqui e substitui a senha aleatória pela senha real
+   * escolhida pelo usuário. Para o fluxo padrão de self-signup (requiresPasswordSetup
+   * false/ausente), newPassword é ignorado e o comportamento é inalterado.
    */
-  async verifyAccount(token: string): Promise<void> {
+  async verifyAccount(token: string, newPassword?: string): Promise<void> {
     if (!token) throw new BadRequestError("Token de verificação ausente.");
 
     const tokenRecord = await findVerificationAccountToken(token);
@@ -116,11 +124,20 @@ export const signUpService = {
       throw new ConflictError("Sua conta já foi verificada.");
     }
 
+    const mustSetupPassword = user.requiresPasswordSetup === true;
+    if (mustSetupPassword && !newPassword) {
+      throw new BadRequestError("Esta conta precisa definir uma senha para continuar.");
+    }
+
     user.isEmailVerified = true;
+    if (mustSetupPassword) {
+      user.requiresPasswordSetup = false;
+    }
     await user.save();
 
     await firebaseAuthService.userManagement.updateUserFields(user.uid, {
       emailVerified: true,
+      ...(mustSetupPassword ? { password: newPassword } : {}),
     });
 
     await deleteVerificationToken(token);
@@ -141,7 +158,10 @@ export const signUpService = {
       }
     }
 
-    await addWelcomeUserEmailJob({ name: user.name, email: user.email });
+    await addTransactionalEmailJob({
+      type: "welcome-user",
+      payload: { name: user.name, email: user.email },
+    });
   },
 
   async resendAccountVerification(
@@ -174,11 +194,14 @@ export const signUpService = {
     const newToken = await createVerificationAccountToken(user._id.toString());
 
     try {
-      await addAccountVerificationEmailJob({
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        verifyLink: `${process.env.FRONTEND_BASE_URL}/auth/verificar-conta?token=${newToken}`,
+      await addTransactionalEmailJob({
+        type: "account-verification",
+        payload: {
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          verifyLink: `${process.env.FRONTEND_BASE_URL}/auth/verificar-conta?token=${newToken}`,
+        },
       });
     } catch (err) {
       console.error("Erro ao enfileirar email de verificação:", err);

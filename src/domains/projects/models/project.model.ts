@@ -42,7 +42,7 @@ const ProjectSchema = new Schema<ProjectDocument>(
         "É necessário pelo menos um membro no grupo",
       ],
     },
-    eventId: { type: Schema.Types.ObjectId, ref: "Event", required: true },
+    eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", required: true },
     // Disciplinas
     disciplineIds: [
       { type: Schema.Types.ObjectId, ref: "Discipline", default: [] },
@@ -53,13 +53,19 @@ const ProjectSchema = new Schema<ProjectDocument>(
     evaluationIds: [
       { type: Schema.Types.ObjectId, ref: "Evaluation", default: [] },
     ],
-    // Status do projeto
+    // Status do projeto — sempre derivado do agregado de Evaluation, nunca
+    // setado manualmente (ver ProjectStatus em project.types.ts).
     status: {
       type: String,
-      enum: ["draft", "submitted", "presented", "not_presented"],
-      default: "draft",
+      enum: ["scheduled", "in_progress", "incomplete", "presented", "not_presented"],
+      default: "scheduled",
     },
     submissionDate: { type: Date, required: false },
+
+    // Trava de edição — separada do status (que é sempre derivado). Lógica
+    // de publicação (validações + efeitos) é implementada na Fase 5.
+    isPublished: { type: Boolean, default: false },
+    publishedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

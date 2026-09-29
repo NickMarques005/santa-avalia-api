@@ -1,0 +1,77 @@
+import { z } from "zod";
+import { Types } from "mongoose";
+
+const objectIdField = z.string().refine((v) => Types.ObjectId.isValid(v), {
+    message: "ID inválido",
+});
+
+/**
+ * Espelha `QuestionResponseValue` do frontend (form.response.types.ts) — só
+ * o valor bruto fornecido pelo avaliador. Os dois `record(...)` (grid de
+ * escolha única/múltipla) ficam como membros separados da union — não
+ * mesclados num único `record(string, string|string[])` — pra bater 1:1 com
+ * o tipo TS de `QuestionResponseValue` (evaluation.model.types.ts).
+ */
+const QuestionResponseValueDto = z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.array(z.string()),
+    z.record(z.string(), z.string()),
+    z.record(z.string(), z.array(z.string())),
+    z.null(),
+]);
+
+const RubricResponseDataDto = z.object({
+    selectedLevelId: z.string(),
+    levelLabel: z.string(),
+    points: z.number(),
+    justification: z.string().optional(),
+});
+
+const QuestionScoringDataDto = z.object({
+    questionId: z.string(),
+    rubric: RubricResponseDataDto.optional(),
+    manualScore: z
+        .object({
+            points: z.number(),
+            justification: z.string().optional(),
+        })
+        .optional(),
+});
+
+export const EvaluationAnswerDto = z.object({
+    questionId: z.string(),
+    sectionId: z.string(),
+    questionType: z.string(),
+    // Não `.optional()` — a chave é obrigatória (mesmo que o valor seja
+    // `null`), pra bater com `IEvaluationAnswer.answer` (obrigatório no tipo,
+    // que já inclui `null`/`undefined` na própria union de valor).
+    answer: QuestionResponseValueDto,
+    scoringData: QuestionScoringDataDto.optional(),
+    notes: z.string().optional(),
+});
+
+/** Autosave incremental — PATCH /events/:eventId/evaluations/:id. */
+export const UpdateEvaluationAnswersDto = z
+    .object({
+        answers: z.array(EvaluationAnswerDto).optional(),
+        generalFeedback: z.string().optional(),
+    })
+    .refine((data) => data.answers !== undefined || data.generalFeedback !== undefined, {
+        message: "Nenhum campo para atualizar.",
+    });
+
+/** Submit final — reaproveita o mesmo shape do autosave (o cliente sempre manda o snapshot completo). */
+export const SubmitEvaluationDto = z.object({
+    answers: z.array(EvaluationAnswerDto).optional().default([]),
+    generalFeedback: z.string().optional(),
+});
+
+export const OpenRoundDto = z.object({}).optional().default({});
+
+export type EvaluationAnswerInput = z.infer<typeof EvaluationAnswerDto>;
+export type UpdateEvaluationAnswersInput = z.infer<typeof UpdateEvaluationAnswersDto>;
+export type SubmitEvaluationInput = z.infer<typeof SubmitEvaluationDto>;
+
+export { objectIdField };

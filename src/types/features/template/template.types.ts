@@ -1,22 +1,44 @@
+import { AcademicResponsible } from "@app-types/shared/academicResponsible.types";
+import { WithAudit } from "@app-types/audit/audit.types";
+import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
+
 /**
- * Tipagem genérica para templates (usada por diversos templates)
+ * Tipagem genérica para templates (usada por diversos templates).
+ * "report" fica fora do RDN por ora — tipo existe pra não travar migração
+ * futura, mas sem backend implementado.
  */
 export type TemplateType = "discipline" | "form" | "report";
 
-export interface GeneralTemplate {
-  id?: string; // id do template
-  name: string;
-  description?: string;
+/**
+ * personal → só o ownerId vê/aplica
+ * shared   → qualquer usuário vê/aplica (dono continua sendo quem criou)
+ * global   → promovido por admin, único nível que exige ação de administrador
+ */
+export type TemplateVisibility = "personal" | "shared" | "global";
+
+interface GeneralTemplateFieldsBase {
+  id: string;
   templateType: TemplateType;
-  payloadSchema?: Record<string, any>; // payload arbitrário do template
-  tags?: string[]; // tags/metadata úteis para consulta
-  usageCount?: number; // contagem de uso
-  version?: number; // versionamento
-  metadata?: Record<string, any>; // qualquer dado extra
-  createdAt?: string; // data de criação
-  updatedAt?: string; // data de atualização
-  createdBy?: string; // id do usuário
-  updatedBy?: string; // id do usuário
+  ownerId?: string | null;
+  visibility: TemplateVisibility;
+  /** default false — sem UI de gestão nesta fase, só armazenado/devolvido. */
+  isEditableByOthers?: boolean;
+  tags?: string[];
+  usageCount: number;
+  lastUsedAt?: string | null;
 }
 
-export type TemplateDiscipline = GeneralTemplate & { templateType: "discipline" };
+/**
+ * Campos realmente comuns entre TemplateDiscipline e FormTemplate — RDN de
+ * Templates, seção 4.1. Conteúdo específico de cada tipo (name/title,
+ * description, etc.) fica nos tipos que compõem com este.
+ */
+export type GeneralTemplate = WithAudit<WithLifecycle<GeneralTemplateFieldsBase>>;
+
+export type TemplateDiscipline = GeneralTemplate & {
+  templateType: "discipline";
+  name: string;
+  description?: string;
+  avatarUrl?: string | null;
+  academicResponsibles?: AcademicResponsible[];
+};

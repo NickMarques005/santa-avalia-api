@@ -1,13 +1,16 @@
 import { TemplateDisciplineDocument } from "@app-types/models/template.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
+import { generalTemplatePlugin } from "@domains/templates/shared/generalTemplate.plugin";
+import { academicResponsibleSchema } from "@resources/database/mongo/schemas/academicResponsible.schema";
 import mongoose, { Schema, Model } from "mongoose";
 
 /**
  * TemplateDisciplineSchema
- * - 'schema' e 'metadata' são Schema.Types.Mixed para suportar payload arbitrário.
- * - usageCount e version para métricas / versionamento leve.
- * - plugins audit + lifecycle adicionam createdBy/updatedBy e campos de lifecycle.
+ * - Campos base (ownerId/visibility/isEditableByOthers/tags/usageCount/lastUsedAt)
+ *   vêm de generalTemplatePlugin — compartilhados com Form_Template.
+ * - plugins audit + lifecycle adicionam createdBy/updatedBy e campos de
+ *   soft-delete/arquivamento.
  */
 const TemplateDisciplineSchema = new Schema<TemplateDisciplineDocument>(
   {
@@ -21,18 +24,14 @@ const TemplateDisciplineSchema = new Schema<TemplateDisciplineDocument>(
       default: "discipline",
     },
 
-    // estrutura arbitrária do template
-    payloadSchema: { type: Schema.Types.Mixed, default: {} },
-
-    tags: { type: [String], default: [] },
-    usageCount: { type: Number, default: 0 },
-    version: { type: Number, default: 1 },
-    metadata: { type: Schema.Types.Mixed, default: {} },
+    avatarUrl: { type: String, default: null },
+    academicResponsibles: { type: [academicResponsibleSchema], default: [] },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
 // plugins
+TemplateDisciplineSchema.plugin(generalTemplatePlugin);
 TemplateDisciplineSchema.plugin(lifecyclePlugin);
 TemplateDisciplineSchema.plugin(auditPlugin);
 
@@ -45,4 +44,7 @@ TemplateDisciplineSchema.index({ templateType: 1 });
 TemplateDisciplineSchema.index({ templateType: 1, isArchived: 1, isActive: 1 });
 
 export const TemplateDisciplineModel: Model<TemplateDisciplineDocument> =
-  mongoose.model<TemplateDisciplineDocument>("Template_Discipline", TemplateDisciplineSchema);
+  mongoose.model<TemplateDisciplineDocument>(
+    "Template_Discipline",
+    TemplateDisciplineSchema,
+  );

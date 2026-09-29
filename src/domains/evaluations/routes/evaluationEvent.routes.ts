@@ -1,0 +1,21 @@
+import { Router } from "express";
+import { evaluationEventController } from "../controllers/evaluation.controller";
+import { loadEvent } from "@middlewares/loadEvent.middleware";
+import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
+
+/**
+ * Mounted em /events/:eventId/evaluations — só a visão de GESTÃO (listagem
+ * de TODAS as evaluations de 1 evento, pra quem tem canManageEvaluations ou
+ * é organizador). Ações individuais (get/autosave/submit/lock/unlock/
+ * no-show) vivem em /evaluations (flat) — ver evaluation.routes.ts.
+ */
+const evaluationEventRouter = Router({ mergeParams: true });
+
+evaluationEventRouter.get(
+    "/",
+    loadEvent,
+    requireEventPermission("canManageEvaluations"),
+    evaluationEventController.listForManagement,
+);
+
+export default evaluationEventRouter;
