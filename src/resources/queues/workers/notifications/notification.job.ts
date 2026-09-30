@@ -1,4 +1,4 @@
-import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
+import { createQueue, DEFAULT_JOB_RETENTION } from "@resources/queues/queueFactory";
 import { Queue } from "bullmq";
 import { NotificationType, NotificationContentMap } from "@app-types/features/notification/notification.types";
 import type { NotificationTrigger } from "@domains/notifications/policy/notificationPolicy";
@@ -27,8 +27,7 @@ let queue: Queue | null = null;
 
 export const getNotificationQueue = async () => {
   if (!queue) {
-    const connection = await getBullMQRedisConnection();
-    queue = new Queue("send-notification", { connection });
+    queue = createQueue("send-notification");
   }
   return queue;
 };
@@ -39,7 +38,7 @@ export const addNotificationJob = async (data: NotificationJobData) => {
     jobId: data.dedupeKey ? `notification:${data.dedupeKey}:${data.userId}` : undefined,
     attempts: 3,
     backoff: { type: "exponential", delay: 3000 },
-    removeOnComplete: data.dedupeKey ? { age: 24 * 60 * 60 } : true,
-    removeOnFail: false,
+    removeOnComplete: data.dedupeKey ? { age: 24 * 60 * 60, count: 5000 } : true,
+    removeOnFail: DEFAULT_JOB_RETENTION.removeOnFail,
   });
 };

@@ -1,15 +1,17 @@
 import { closeAllRedisConnections } from "@resources/database/redis/redis.connection";
 import { closeAllWorkers } from "@resources/queues/workers/workerRegistry";
+import { stopMaintenanceLoop } from "@resources/maintenance/maintenanceLoop";
 import { closeSocketAdapterClients } from "@resources/socket";
 import http from "http";
 import https from "https";
 
 /**
- * Ordem importa: os workers precisam terminar o job em andamento (ex.: uma transição de evento) ANTES de a
+ * Ordem importa: o loop de manutenção para primeiro (tarefa em andamento termina); os workers precisam terminar o job em andamento (ex.: uma transição de evento) ANTES de a
  * conexão compartilhada do Redis cair — `worker.close()` espera o job atual; o adapter do Socket.io usa
  * conexões próprias.
  */
 const closeRedisDependents = async () => {
+  await stopMaintenanceLoop();
   const workers = await closeAllWorkers();
   console.log(`✅ ${workers} worker(s) BullMQ fechado(s)`);
   await closeSocketAdapterClients();

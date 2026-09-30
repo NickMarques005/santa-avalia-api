@@ -62,6 +62,13 @@ export interface IReport {
     /** true = gerado via geração restrita de avaliador (RDN §5.1) — bloqueia schedule/share a jusante. */
     restrictedSelfService: boolean;
     errorMessage?: string | null;
+    /**
+     * `persist` do pedido de geração. Antes só viajava no payload do job — sem ele gravado aqui, um job perdido
+     * (Redis zerou) não podia ser reenfileirado com a mesma intenção (R2 permanente × storage temporário).
+     */
+    persistRequested?: boolean;
+    /** Quantas vezes o worker começou a gerar este relatório — limita a recuperação automática. */
+    generationAttempts?: number;
     lastDownloadedAt?: Date | null;
     /** Só relatórios efêmeros (`persist: false`). */
     expiresAt?: Date | null;

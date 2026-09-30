@@ -1,5 +1,5 @@
 import { Queue } from "bullmq";
-import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
+import { createMaintenanceQueue, type SchedulerOptions } from "@resources/queues/queueFactory";
 
 const CLEANUP_QUEUE_NAME = "cleanup-orphan-temp-images";
 
@@ -7,21 +7,19 @@ let queue: Queue | null = null;
 
 const getCleanupQueue = () => {
   if (!queue) {
-    queue = new Queue(CLEANUP_QUEUE_NAME, {
-      connection: getBullMQRedisConnection(),
-    });
+    queue = createMaintenanceQueue(CLEANUP_QUEUE_NAME);
   }
   return queue;
 };
 
-export const scheduleCleanupOrphanTempImagesJob = async () => {
+export const scheduleCleanupOrphanTempImagesJob = async ({ quiet = false }: SchedulerOptions = {}) => {
   const q = getCleanupQueue();
 
   await q.upsertJobScheduler("cleanup-orphan-temp-daily", {
     pattern: "0 3 * * *", // 03:00 UTC diariamente
   });
 
-  console.log(
+  if (!quiet) console.log(
     "🕐 (bullmq) Job de limpeza de imagens temporárias agendado para 03:00 UTC diariamente.",
   );
 };

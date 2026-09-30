@@ -1,5 +1,5 @@
 import { Queue } from "bullmq";
-import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
+import { createMaintenanceQueue, type SchedulerOptions } from "@resources/queues/queueFactory";
 
 const CLEANUP_QUEUE_NAME = "cleanup-desynced-accounts";
 
@@ -7,21 +7,19 @@ let queue: Queue | null = null;
 
 const getCleanupQueue = () => {
   if (!queue) {
-    queue = new Queue(CLEANUP_QUEUE_NAME, {
-      connection: getBullMQRedisConnection(),
-    });
+    queue = createMaintenanceQueue(CLEANUP_QUEUE_NAME);
   }
   return queue;
 };
 
-export const scheduleCleanupDesyncedAccountsJob = async () => {
+export const scheduleCleanupDesyncedAccountsJob = async ({ quiet = false }: SchedulerOptions = {}) => {
   const q = getCleanupQueue();
 
   await q.upsertJobScheduler("cleanup-desynced-accounts-daily", {
     pattern: "0 5 * * *", // 05:00 UTC diariamente
   });
 
-  console.log(
+  if (!quiet) console.log(
     "🕐 (bullmq) Job de reconciliação Firebase/Mongo agendado para 05:00 UTC diariamente.",
   );
 };

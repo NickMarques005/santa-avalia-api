@@ -4,26 +4,10 @@ import { aggregateReportData } from "@domains/reports/services/reportAggregation
 import { renderReportFile } from "@domains/reports/services/reportFileRenderer.service";
 import { reportStorageService, buildReportStorageKey } from "@resources/storage/services/reportStorage.service";
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
-import { getSocketIO } from "@resources/socket";
-import { emitToRoom } from "@resources/socket/utils/emit";
-import { reportRoom } from "@resources/socket/handlers/report.handler";
+import { emitReportUpdate } from "@domains/reports/helpers/emitReportUpdate.helper";
 import { GenerateReportJobData } from "./generateReport.job";
-import { ReportDocument } from "@app-types/models/report.model.types";
 
 const EPHEMERAL_TTL_MS = 60 * 60 * 1000; // 1h (RDN §4/§6)
-
-const emitReportUpdate = (report: ReportDocument) => {
-    try {
-        emitToRoom(getSocketIO(), reportRoom(String(report._id)), "report:update", {
-            reportId: String(report._id),
-            status: report.status,
-            errorMessage: report.errorMessage ?? null,
-            updatedAt: (report.updatedAt ?? new Date()).toISOString(),
-        });
-    } catch {
-        // Socket.IO pode não estar inicializado em contexto de worker isolado — não deve derrubar o job.
-    }
-};
 
 /**
  * Job `generate-report` (RDN spec técnica §5). Roda pros dois caminhos
@@ -31,12 +15,18 @@ const emitReportUpdate = (report: ReportDocument) => {
  * `generateReportService`, aqui só resta montar o arquivo.
  */
 export const generateReportProcessor = async (job: Job<GenerateReportJobData>) => {
-    const { reportId, persist } = job.data;
+    const { reportId } = job.data;
 
     const report = await ReportModel.findById(reportId).exec();
     if (!report) return;
 
+    // Idempotência: a recuperação de relatórios presos (`reconcileStuckReports`) pode reenfileirar um relatório e
+    // sobrar um job duplicado; quem já terminou (ou foi dado como falho/expirado) não é gerado de novo.
+    if ((["ready", "persisted", "expired", "failed"] as string[]).includes(report.status)) return;
+    const persist = job.data.persist ?? report.persistRequested ?? false;
+
     report.status = "generating";
+    report.generationAttempts = (report.generationAttempts ?? 0) + 1;
     await report.save();
     emitReportUpdate(report);
 

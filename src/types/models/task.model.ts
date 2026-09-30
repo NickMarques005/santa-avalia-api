@@ -29,6 +29,11 @@ export interface ITask {
   status: TaskStatus;
   priority?: TaskPriority | null;
   dueDate?: Date | null;
+  /**
+   * Quando o lembrete de prazo foi enviado (claim atômico em `sendTaskDueReminder`) — é o que impede aviso duplicado
+   * e o que permite ao varredor reconstruir lembretes se o Redis perder o job. Zerado ao mudar o prazo.
+   */
+  dueReminderSentAt?: Date | null;
 
   // scope/eventId/projectId são imutáveis após criação (ver task.service.ts)
   scope: TaskScope;

@@ -1,6 +1,14 @@
 import { ENV } from "@config/environment";
 import Redis from "ioredis";
 
+/**
+ * TCP keep-alive com sonda a cada 30 s nas conexões do Redis: no Redis Cloud a conexão ociosa entre jobs horários
+ * era derrubada pela rede e o job seguinte falhava com `read ECONNRESET` (5 falhas em 55 dias, sempre na hora do
+ * job). Com a sonda a conexão não fica "ociosa" para o caminho de rede; se cair mesmo assim, o ioredis reconecta
+ * sozinho e os jobs de manutenção têm `attempts: 3` (ver `queueFactory`).
+ */
+const KEEP_ALIVE_MS = 30_000;
+
 let redis: Redis;
 let bullMQConnection: Redis | null = null; // conexão única compartilhada por todos os workers/filas BullMQ
 
@@ -15,6 +23,7 @@ export const connectRedisDatabase = async (): Promise<Redis> => {
 
   redis = new Redis(ENV.REDIS_URL, {
     connectionName: "general-cache",
+    keepAlive: KEEP_ALIVE_MS,
   });
 
   return new Promise((resolve, reject) => {
@@ -53,6 +62,7 @@ export const getBullMQRedisConnection = () => {
   if (!bullMQConnection) {
     bullMQConnection = new Redis(ENV.REDIS_URL, {
       connectionName: "bullmq-shared",
+      keepAlive: KEEP_ALIVE_MS,
       maxRetriesPerRequest: null, // ESSENCIAL para BullMQ
       enableReadyCheck: false, // recomendado pelo BullMQ
     });

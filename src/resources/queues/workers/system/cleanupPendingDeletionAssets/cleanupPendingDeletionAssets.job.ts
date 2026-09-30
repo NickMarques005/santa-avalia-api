@@ -1,5 +1,5 @@
 import { Queue } from "bullmq";
-import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
+import { createMaintenanceQueue, type SchedulerOptions } from "@resources/queues/queueFactory";
 
 const CLEANUP_QUEUE_NAME = "cleanup-pending-deletion-assets";
 
@@ -7,14 +7,12 @@ let queue: Queue | null = null;
 
 const getCleanupQueue = () => {
   if (!queue) {
-    queue = new Queue(CLEANUP_QUEUE_NAME, {
-      connection: getBullMQRedisConnection(),
-    });
+    queue = createMaintenanceQueue(CLEANUP_QUEUE_NAME);
   }
   return queue;
 };
 
-export const scheduleCleanupPendingDeletionAssetsJob = async () => {
+export const scheduleCleanupPendingDeletionAssetsJob = async ({ quiet = false }: SchedulerOptions = {}) => {
   const q = getCleanupQueue();
 
   await q.upsertJobScheduler("cleanup-pending-deletion-assets-daily", {
@@ -23,7 +21,7 @@ export const scheduleCleanupPendingDeletionAssetsJob = async () => {
     pattern: "0 4 * * *",
   });
 
-  console.log(
+  if (!quiet) console.log(
     "🕐 (bullmq) Job de limpeza de assets pending_deletion agendado para 04:00 UTC diariamente.",
   );
 };

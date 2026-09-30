@@ -25,9 +25,9 @@ const jobs = vi.hoisted(() => ({
 
 vi.mock("@domains/events/repositories/eventLifecycle.repository", () => finders);
 vi.mock("@domains/events/services/eventTransition.service", () => ({ EventTransitionService: transitions }));
-vi.mock("../eventScheduleLifecycle/eventScheduleLifecycle.job", () => jobs);
+vi.mock("@resources/queues/workers/system/eventScheduleLifecycle/eventScheduleLifecycle.job", () => jobs);
 
-import { reconcileEventLifecycle } from "./eventLifecycleReconciler.processor";
+import { reconcileEventLifecycle } from "./eventLifecycleReconciler.service";
 
 const NOW = new Date("2026-10-10T12:00:00.000Z");
 const MIN = 60_000;

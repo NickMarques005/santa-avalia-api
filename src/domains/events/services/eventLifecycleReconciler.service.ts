@@ -12,7 +12,7 @@ import {
 import {
     findMissingLifecycleJobs,
     syncEventLifecycleJobs,
-} from "../eventScheduleLifecycle/eventScheduleLifecycle.job";
+} from "@resources/queues/workers/system/eventScheduleLifecycle/eventScheduleLifecycle.job";
 
 /** Eventos que começam dentro deste horizonte têm os jobs conferidos a cada tick (os mais distantes só quando se aproximam). */
 const JOB_HEALING_HORIZON_MS = 48 * 60 * 60 * 1000;
@@ -29,7 +29,8 @@ type LeanEvent = LifecycleEventSnapshot & { _id: Types.ObjectId };
 
 /**
  * Reconciliador do ciclo de vida (plano D2): o Mongo é a fonte da verdade e os jobs delayed são só o
- * "acelerador". A cada minuto (e no boot):
+ * "acelerador". Roda num loop DENTRO da API (`maintenanceLoop`, a cada minuto e no boot) e NÃO como job do
+ * BullMQ — se o Redis zerar com a API no ar, um scheduler guardado nele sumiria junto e nada mais se curaria:
  *  1. executa transições VENCIDAS (início/fim que o job não cumpriu: Redis perdeu o job, API fora do ar…);
  *  2. retoma efeitos que ficaram pela metade (transição feita, avaliações/avisos não);
  *  3. recria jobs ausentes ou desatualizados dos eventos próximos.
@@ -121,7 +122,8 @@ export const reconcileEventLifecycle = async (now: Date = new Date()): Promise<R
     return report;
 };
 
-export const eventLifecycleReconcilerProcessor = async () => {
+/** Passada do loop de manutenção: reconcilia e só loga quando fez alguma coisa. */
+export const runEventLifecycleReconciler = async (): Promise<ReconcileReport> => {
     const report = await reconcileEventLifecycle();
     const acted = report.started + report.completed + report.effectsResumed + report.jobsHealed + report.failed;
     if (acted > 0) console.log("🔄 (event-lifecycle-reconciler)", report);

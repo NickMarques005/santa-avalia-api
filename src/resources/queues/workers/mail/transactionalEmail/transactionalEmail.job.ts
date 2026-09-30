@@ -1,4 +1,4 @@
-import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
+import { createQueue } from "@resources/queues/queueFactory";
 import { Queue } from "bullmq";
 import { TransactionalEmailJobData } from "./transactionalEmail.types";
 
@@ -8,8 +8,7 @@ let queue: Queue | null = null;
 
 export const getTransactionalEmailQueue = async () => {
   if (!queue) {
-    const connection = await getBullMQRedisConnection();
-    queue = new Queue(TRANSACTIONAL_EMAIL_QUEUE_NAME, { connection });
+    queue = createQueue(TRANSACTIONAL_EMAIL_QUEUE_NAME);
   }
   return queue;
 };

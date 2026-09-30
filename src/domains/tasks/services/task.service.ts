@@ -222,7 +222,12 @@ export const updateTaskService = async (id: string, updates: UpdateTaskInput, ac
   let dueDateChanged = false;
   if (dueDate !== undefined) {
     dueDateChanged = true;
-    setUpdates.dueDate = dueDate ? new Date(dueDate) : null;
+    const nextDueDate = dueDate ? new Date(dueDate) : null;
+    setUpdates.dueDate = nextDueDate;
+    // Prazo REALMENTE novo = lembrete novo (o claim do varredor/job só passa com dueReminderSentAt nulo); salvar a
+    // tarefa com a mesma data não rearma o aviso.
+    const currentDueMs = current.dueDate ? new Date(current.dueDate).getTime() : null;
+    if ((nextDueDate?.getTime() ?? null) !== currentDueMs) setUpdates.dueReminderSentAt = null;
   }
 
   const updated = await TaskRepository.updateById(id, setUpdates);

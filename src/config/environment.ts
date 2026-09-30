@@ -45,6 +45,12 @@ process.env.SERVER_BASE_URL = (isProduction
     ? process.env.SERVER_BASE_URL_PROD
     : process.env.SERVER_BASE_URL_DEV) ?? "";
 
+const numberFromEnv = (raw: string | undefined, fallback: number): number => {
+    if (raw === undefined || raw.trim() === "") return fallback;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+};
+
 export const ENV = {
     MONGO_URI: process.env.MONGO_URI,
     PORT: process.env.PORT,
@@ -58,4 +64,9 @@ export const ENV = {
     WORKERS_ENABLED: process.env.WORKERS_ENABLED !== "false",
     /** `false` desliga o adapter Redis do Socket.io (útil só em dev com uma instância). Padrão `true`. */
     SOCKET_REDIS_ADAPTER: process.env.SOCKET_REDIS_ADAPTER !== "false",
+    /**
+     * Teto de memória do Redis (MB) usado só para o ALERTA de uso — o Redis Cloud não informa `maxmemory` no INFO.
+     * O plano gratuito tem 30 MB (padrão). `0` desliga o alerta de percentual.
+     */
+    REDIS_MAX_MEMORY_MB: numberFromEnv(process.env.REDIS_MAX_MEMORY_MB, 30),
 };

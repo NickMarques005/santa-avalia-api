@@ -8,7 +8,7 @@ import { cleanupUnconfirmedAdminUsersWorker } from "./system/cleanupUnconfirmedA
 import { cleanupDesyncedAccountsWorker } from "./system/cleanupDesyncedAccounts/cleanupDesyncedAccounts.worker";
 import { cleanupExpiredEventInvitationsWorker } from "./system/cleanupExpiredEventInvitations/cleanupExpiredEventInvitations.worker";
 import { eventScheduleLifecycleWorker } from "./system/eventScheduleLifecycle/eventScheduleLifecycle.worker";
-import { eventLifecycleReconcilerWorker } from "./system/eventLifecycleReconciler/eventLifecycleReconciler.worker";
+import { startBackgroundMaintenance } from "@resources/maintenance/backgroundMaintenance";
 import { ENV } from "@config/environment";
 import { taskDueReminderWorker } from "./system/taskDueReminder/taskDueReminder.worker";
 import { generateReportWorker } from "./reports/generateReport/generateReport.worker";
@@ -56,13 +56,14 @@ export const initializeWorkers = async () => {
     await cleanupDesyncedAccountsWorker();
     await cleanupExpiredEventInvitationsWorker();
     await eventScheduleLifecycleWorker();
-    await eventLifecycleReconcilerWorker();
     await taskDueReminderWorker();
     await generateReportWorker();
     await checkReportSchedulesWorker();
     await cleanupEphemeralReportsWorker();
     await cleanupExpiredReportRecordsWorker();
     await cleanupExpiredShareLinksWorker();
+
+    await startBackgroundMaintenance();
 
     console.log("📬 (worker) Todos os workers de filas foram inicializados com sucesso!");
 };

@@ -47,6 +47,7 @@ const TaskSchema = new Schema<TaskDocument>(
       default: null,
     },
     dueDate: { type: Date, default: null },
+    dueReminderSentAt: { type: Date, default: null },
 
     scope: { type: String, enum: ["personal", "event", "project"], required: true },
     eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", default: null },

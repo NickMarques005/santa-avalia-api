@@ -1,5 +1,5 @@
 import { Queue } from "bullmq";
-import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
+import { createQueue } from "@resources/queues/queueFactory";
 import type { PushPayload } from "@domains/pushDevices/services/pushSender.service";
 
 export type PushNotificationJobData = {
@@ -12,8 +12,7 @@ let queue: Queue | null = null;
 
 export const getPushNotificationQueue = async () => {
   if (!queue) {
-    const connection = await getBullMQRedisConnection();
-    queue = new Queue("send-push", { connection });
+    queue = createQueue("send-push");
   }
   return queue;
 };

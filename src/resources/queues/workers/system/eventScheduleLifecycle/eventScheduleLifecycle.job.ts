@@ -1,4 +1,4 @@
-import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
+import { createQueue } from "@resources/queues/queueFactory";
 import { JobsOptions, Queue } from "bullmq";
 import { Types } from "mongoose";
 import { AcademicEventModel } from "@domains/events/models/event.model";
@@ -33,8 +33,7 @@ let queue: Queue | null = null;
  */
 export const getEventScheduleLifecycleQueue = async () => {
   if (!queue) {
-    const connection = await getBullMQRedisConnection();
-    queue = new Queue(EVENT_SCHEDULE_LIFECYCLE_QUEUE_NAME, { connection });
+    queue = createQueue(EVENT_SCHEDULE_LIFECYCLE_QUEUE_NAME);
   }
   return queue;
 };

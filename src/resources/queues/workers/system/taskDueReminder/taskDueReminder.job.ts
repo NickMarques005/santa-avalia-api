@@ -1,4 +1,4 @@
-import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
+import { createQueue, DEFAULT_JOB_RETENTION } from "@resources/queues/queueFactory";
 import { Queue } from "bullmq";
 
 export const TASK_DUE_REMINDER_QUEUE_NAME = "task-due-reminder";
@@ -14,8 +14,7 @@ let queue: Queue | null = null;
  */
 export const getTaskDueReminderQueue = async () => {
   if (!queue) {
-    const connection = await getBullMQRedisConnection();
-    queue = new Queue(TASK_DUE_REMINDER_QUEUE_NAME, { connection });
+    queue = createQueue(TASK_DUE_REMINDER_QUEUE_NAME);
   }
   return queue;
 };
@@ -39,7 +38,7 @@ export const scheduleTaskDueJob = async (taskId: string, dueDate: Date) => {
       jobId,
       delay: delayUntil(dueDate),
       removeOnComplete: true,
-      removeOnFail: false,
+      removeOnFail: DEFAULT_JOB_RETENTION.removeOnFail,
     },
   );
 };
