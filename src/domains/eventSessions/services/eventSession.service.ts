@@ -7,9 +7,12 @@ import { FormAssignmentRepository } from "@domains/formAssignments/repositories/
 import { EventSessionRepository } from "../repositories/eventSession.repository";
 import { ProjectSessionAssignmentRepository } from "../repositories/projectSessionAssignment.repository";
 import { EventSessionStatus, UpdateEventSessionInput } from "../dtos/eventSession.dto";
+import { getEventSessionStatus } from "../helpers/sessionStatus.helper";
 
-const fmt = (doc: unknown): EventSession =>
-  formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as EventSession;
+const fmt = (doc: unknown): EventSession => {
+  const session = formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Omit<EventSession, "status">;
+  return { ...session, status: getEventSessionStatus(session.startsAt, session.endsAt) };
+};
 
 const safeEmit = (
   eventId: string,

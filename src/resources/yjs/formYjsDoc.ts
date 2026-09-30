@@ -6,6 +6,7 @@ import * as decoding from "lib0/decoding";
 import WebSocket from "ws";
 import { IFormSection } from "@app-types/models/form.model.types";
 import { FormRepository } from "@domains/forms/repositories/form.repository";
+import { isFormStructureLocked } from "@domains/forms/helpers/formStructureLock.helper";
 import { hydrateSectionsYMap, IMAGE_RESOLVE_ORIGIN } from "./formYjsSchema";
 import { flushFormPersistence, scheduleFormPersistence } from "./formYjsPersistence";
 
@@ -26,6 +27,12 @@ export class WSSharedDoc extends Y.Doc {
   private ready = false;
   /** uids de todo mundo que já se conectou nesta sessão do doc — persistido em `Form.editorIds` a cada ciclo (RDN Fase O, §3). Só acumula, nunca remove num disconnect. */
   readonly editingUids = new Set<string>();
+  /**
+   * Form fora de `draft` (publicado/arquivado): estrutura congelada. Updates de clientes são
+   * descartados em `handleMessage` (awareness/presença seguem funcionando) e `persistFormDoc`
+   * não grava. Mantido em dia por `getOrCreateFormDoc` e `syncFormDocLock` (transições de status).
+   */
+  readOnly = false;
 
   constructor(formId: string, eventId: string) {
     super({ gc: true });
@@ -97,9 +104,22 @@ export async function getOrCreateFormDoc(formId: string, eventId: string): Promi
 
   const form = await FormRepository.findByIdLean(formId);
   hydrateSectionsYMap(doc, ((form?.sections as IFormSection[]) ?? []));
+  doc.readOnly = isFormStructureLocked(form?.status);
   doc.markReady();
 
   return doc;
+}
+
+/** Atualiza o congelamento do doc ativo (se houver) quando o status do form muda — no-op sem sessão aberta. */
+export function syncFormDocLock(formId: string, status: string): void {
+  const doc = docs.get(formId);
+  if (doc) doc.readOnly = isFormStructureLocked(status);
+}
+
+/** Grava já a árvore pendente do doc ativo (se houver) — chamado antes de publicar, que congela a estrutura. */
+export async function flushActiveFormDoc(formId: string): Promise<void> {
+  const doc = docs.get(formId);
+  if (doc) await flushFormPersistence(doc);
 }
 
 export function registerConnection(doc: WSSharedDoc, conn: WebSocket): void {
@@ -135,7 +155,14 @@ export function handleMessage(doc: WSSharedDoc, conn: WebSocket, data: Uint8Arra
   switch (messageType) {
     case MESSAGE_SYNC: {
       encoding.writeVarUint(encoder, MESSAGE_SYNC);
-      syncProtocol.readSyncMessage(decoder, encoder, doc, conn);
+      if (doc.readOnly) {
+        // Congelado: o cliente ainda pode PEDIR o estado (SyncStep1 → responde com SyncStep2),
+        // mas SyncStep2/Update dele (edições) são descartados.
+        const syncType = decoding.readVarUint(decoder);
+        if (syncType === syncProtocol.messageYjsSyncStep1) syncProtocol.readSyncStep1(decoder, encoder, doc);
+      } else {
+        syncProtocol.readSyncMessage(decoder, encoder, doc, conn);
+      }
       if (encoding.length(encoder) > 1) send(conn, encoding.toUint8Array(encoder));
       break;
     }

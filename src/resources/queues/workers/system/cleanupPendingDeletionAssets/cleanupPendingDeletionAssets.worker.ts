@@ -2,6 +2,7 @@ import { Worker } from "bullmq";
 import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
 import { cleanupPendingDeletionAssetsProcessor } from "./cleanupPendingDeletionAssets.processor";
 import { scheduleCleanupPendingDeletionAssetsJob } from "./cleanupPendingDeletionAssets.job";
+import { trackWorker } from "@resources/queues/workers/workerRegistry";
 
 const CLEANUP_QUEUE_NAME = "cleanup-pending-deletion-assets";
 
@@ -16,6 +17,8 @@ export const cleanupPendingDeletionAssetsWorker = async () => {
       concurrency: 1,
     },
   );
+
+  trackWorker(worker);
 
   worker.on("completed", (job) => {
     console.log(`✅ (cleanup) Job de limpeza de assets concluído (ID: ${job.id})`);

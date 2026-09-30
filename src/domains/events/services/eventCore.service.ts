@@ -293,35 +293,3 @@ const notifyEventInfoUpdated = async (event: AcademicEvent, userId: string) => {
   emitToRoom(getSocketIO(), `event:${event.id}`, "event:update", payload);
 };
 
-/** Modifica evento — aqui aplicamos mínima validação. Mantido para PUT /:id legado. */
-export const modifyEvent = async (
-  id: string,
-  updates: Partial<AcademicEvent>,
-) => {
-  if (!Types.ObjectId.isValid(id)) throw new BadRequestError("ID inválido");
-
-  const finalUpdates: Record<string, unknown> = { ...updates };
-  if (updates.period !== undefined) {
-    validatePeriodSlotBounds(updates.period as unknown as EventPeriod | null);
-    finalUpdates.effectiveStartAt = computeEventEffectiveStartAt(
-      updates.period,
-    );
-    finalUpdates.effectiveEndAt = computeEventEffectiveEndAt(updates.period);
-  }
-
-  const updated = await eventCoreRepo.updateEvent(id, finalUpdates as any);
-  if (!updated)
-    throw new NotFoundError("Evento não encontrado para atualizar.");
-
-  if (updates.period !== undefined) {
-    await syncEventSessionsForPeriod(id, updates.period as unknown as EventPeriod | null, null);
-  }
-
-  const mapped = formatEntityId(updated, {
-    removeV: true,
-    dateToIso: true,
-    deep: true,
-  }) as AcademicEvent;
-  mapped.period = normalizePeriodOutput(mapped.period) ?? undefined;
-  return mapped;
-};

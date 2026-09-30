@@ -51,4 +51,11 @@ export const ENV = {
     REDIS_URL: process.env.REDIS_URL,
     FIREBASE_API_KEY: process.env.FIREBASE_API_KEY,
     IS_PRODUCTION: isProduction,
+    /**
+     * `false` = este processo NÃO sobe os workers BullMQ (só enfileira). Permite separar API e workers em
+     * processos distintos no futuro; padrão `true` (hoje API e workers rodam juntos).
+     */
+    WORKERS_ENABLED: process.env.WORKERS_ENABLED !== "false",
+    /** `false` desliga o adapter Redis do Socket.io (útil só em dev com uma instância). Padrão `true`. */
+    SOCKET_REDIS_ADAPTER: process.env.SOCKET_REDIS_ADAPTER !== "false",
 };

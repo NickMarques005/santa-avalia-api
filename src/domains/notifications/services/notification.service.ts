@@ -43,6 +43,14 @@ const getUnreadCount = async (userId: Types.ObjectId): Promise<number> => {
   return NotificationRepository.countUnread(userId);
 };
 
+/** Uma notificação do próprio usuário — usada pelo link de clique do Web Push (`/notificacoes/abrir/:id`). */
+const getById = async (notificationId: string, userId: Types.ObjectId) => {
+  const doc = await NotificationRepository.findByIdForUser(notificationId, userId);
+  if (!doc) throw new NotFoundError("Notificação não encontrada.");
+  const [formatted] = formatNotifications([doc] as any);
+  return formatted;
+};
+
 const markAsRead = async (notificationId: string, userId: Types.ObjectId) => {
   const updated = await NotificationRepository.markAsRead(
     notificationId,
@@ -81,6 +89,7 @@ export const NotificationService = {
   dispatchNotification,
   listForUser,
   getUnreadCount,
+  getById,
   markAsRead,
   markBatchAsRead,
   markAllAsRead,

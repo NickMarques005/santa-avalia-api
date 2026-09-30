@@ -198,6 +198,20 @@ export const formEventController = {
     return handleSuccess({ res, message: "Formulário arquivado", data: updated, type: "form" });
   }),
 
+  // Bulk-publish: 1 endpoint só; cada form passa pelas regras do publish singular e falha isolado.
+  publishManyForms: asyncHandler(async (req: Request, res: Response) => {
+    const eventId = req.params.eventId;
+    const uid = req.user!.uid;
+    const { ids } = BulkFormIdsDto.parse(req.body);
+    const result = await FormService.publishManyFormsService(ids, eventId, uid);
+    return handleSuccess({
+      res,
+      message: `${result.published.length} formulário(s) publicado(s)${result.failed.length ? `, ${result.failed.length} falharam` : ""}`,
+      data: result,
+      type: "form",
+    });
+  }),
+
   // Bulk-archive: 1 endpoint só, mesmo padrão de deleteManyForms.
   archiveManyForms: asyncHandler(async (req: Request, res: Response) => {
     const eventId = req.params.eventId;

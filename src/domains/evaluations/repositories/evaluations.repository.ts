@@ -151,7 +151,145 @@ export const aggregateRoundsSummaryByFormAssignment = (formAssignmentId: string)
         { $sort: { _id: 1 } },
     ]);
 
+/** Avaliações (não descartadas) do evento nos status dados — guarda de despublicação do evento. */
+export const countEvaluationsByEventAndStatuses = (eventId: string, statuses: EvaluationStatus[]) =>
+    EvaluationModel.countDocuments({
+        eventId: new Types.ObjectId(eventId),
+        status: { $in: statuses },
+        discarded: { $ne: true },
+    }).exec();
+
+/** Avaliações (não descartadas) do projeto nos status dados — guarda de despublicação do projeto. */
+export const countEvaluationsByProjectAndStatuses = (projectId: string, statuses: EvaluationStatus[]) =>
+    EvaluationModel.countDocuments({
+        projectId: new Types.ObjectId(projectId),
+        status: { $in: statuses },
+        discarded: { $ne: true },
+    }).exec();
+
+/** ids (string) dos projetos do evento com ao menos 1 avaliação (não descartada) nos status dados — 1 query pra listagem inteira. */
+export const findProjectIdsWithEvaluationStatusesByEvent = async (
+    eventId: string,
+    statuses: EvaluationStatus[],
+): Promise<string[]> => {
+    const ids = await EvaluationModel.distinct("projectId", {
+        eventId: new Types.ObjectId(eventId),
+        status: { $in: statuses },
+        discarded: { $ne: true },
+    }).exec();
+    return ids.map((id) => String(id));
+};
+
+/** Avaliações (não descartadas) dos vínculos nos status dados — guarda de desvinculação. */
+export const countEvaluationsByFormAssignmentsAndStatuses = (formAssignmentIds: string[], statuses: EvaluationStatus[]) =>
+    EvaluationModel.countDocuments({
+        formAssignmentId: { $in: formAssignmentIds.map((id) => new Types.ObjectId(id)) },
+        status: { $in: statuses },
+        discarded: { $ne: true },
+    }).exec();
+
+/** ids (string) dos vínculos, dentre os dados, com ao menos 1 avaliação (não descartada) nos status dados — 1 query pro lote. */
+export const findFormAssignmentIdsWithEvaluationStatuses = async (
+    formAssignmentIds: string[],
+    statuses: EvaluationStatus[],
+): Promise<Set<string>> => {
+    if (formAssignmentIds.length === 0) return new Set();
+    const ids = await EvaluationModel.distinct("formAssignmentId", {
+        formAssignmentId: { $in: formAssignmentIds.map((id) => new Types.ObjectId(id)) },
+        status: { $in: statuses },
+        discarded: { $ne: true },
+    }).exec();
+    return new Set(ids.map((id) => String(id)));
+};
+
+/** ids (string) dos avaliadores com ao menos 1 avaliação (não descartada) no evento — destinatários dos avisos de ciclo de vida. */
+export const findEvaluatorIdsByEvent = async (eventId: string): Promise<string[]> => {
+    const ids = await EvaluationModel.distinct("evaluatorId", {
+        eventId: new Types.ObjectId(eventId),
+        discarded: { $ne: true },
+    }).exec();
+    return ids.map((id) => String(id));
+};
+
+/**
+ * Contagem de avaliações do evento nos status dados, por (avaliador, status) — 1 aggregate pro evento inteiro.
+ * Alimenta o "falta pouco" (#10) e o resumo de pendências de encerrar/cancelar.
+ */
+export const countEvaluationsByEvaluatorAndStatusForEvent = async (
+    eventId: string,
+    statuses: EvaluationStatus[],
+): Promise<{ evaluatorId: string; status: EvaluationStatus; count: number }[]> => {
+    const rows = await EvaluationModel.aggregate<{ _id: { evaluatorId: Types.ObjectId; status: EvaluationStatus }; count: number }>([
+        {
+            $match: {
+                eventId: new Types.ObjectId(eventId),
+                status: { $in: statuses },
+                discarded: { $ne: true },
+            },
+        },
+        { $group: { _id: { evaluatorId: "$evaluatorId", status: "$status" }, count: { $sum: 1 } } },
+    ]);
+    return rows.map((row) => ({ evaluatorId: String(row._id.evaluatorId), status: row._id.status, count: row.count }));
+};
+
+/** Avaliações (não descartadas) do formulário nos status dados — guarda de exclusão do formulário. */
+export const countEvaluationsByFormAndStatuses = (formId: string, statuses: EvaluationStatus[]) =>
+    EvaluationModel.countDocuments({
+        formId: new Types.ObjectId(formId),
+        status: { $in: statuses },
+        discarded: { $ne: true },
+    }).exec();
+
+/**
+ * Remove as avaliações do projeto nos status dados (quem chama passa só os pendentes) — usado ao despublicar o
+ * projeto. `not_evaluated`/`no_show` ficam como histórico; as iniciadas nunca são apagadas por aqui.
+ */
+export const deleteEvaluationsByProjectAndStatuses = async (projectId: string, statuses: EvaluationStatus[]) => {
+    const result = await EvaluationModel.deleteMany({
+        projectId: new Types.ObjectId(projectId),
+        status: { $in: statuses },
+    }).exec();
+    return result.deletedCount ?? 0;
+};
+
+/** Idem, no escopo do evento inteiro — usado ao despublicar o evento. */
+export const deleteEvaluationsByEventAndStatuses = async (eventId: string, statuses: EvaluationStatus[]) => {
+    const result = await EvaluationModel.deleteMany({
+        eventId: new Types.ObjectId(eventId),
+        status: { $in: statuses },
+    }).exec();
+    return result.deletedCount ?? 0;
+};
+
+/**
+ * Cascata de desvinculação: o vínculo deixa de existir, então nada que aponte pra ele pode sobrar — apaga tudo
+ * que NÃO é trabalho válido de avaliador (status não iniciados, ou qualquer avaliação já `discarded`). As
+ * iniciadas e não descartadas são barradas ANTES pelos services (`countByFormAssignmentsAndStatuses`).
+ */
+export const deleteNonStartedEvaluationsByFormAssignments = async (
+    formAssignmentIds: string[],
+    startedStatuses: EvaluationStatus[],
+) => {
+    if (formAssignmentIds.length === 0) return 0;
+    const result = await EvaluationModel.deleteMany({
+        formAssignmentId: { $in: formAssignmentIds.map((id) => new Types.ObjectId(id)) },
+        $or: [{ status: { $nin: startedStatuses } }, { discarded: true }],
+    }).exec();
+    return result.deletedCount ?? 0;
+};
+
 export const EvaluationsRepository = {
+    countByFormAssignmentsAndStatuses: countEvaluationsByFormAssignmentsAndStatuses,
+    countByFormAndStatuses: countEvaluationsByFormAndStatuses,
+    findEvaluatorIdsByEvent,
+    countByEvaluatorAndStatusForEvent: countEvaluationsByEvaluatorAndStatusForEvent,
+    findFormAssignmentIdsWithStatuses: findFormAssignmentIdsWithEvaluationStatuses,
+    deleteByProjectAndStatuses: deleteEvaluationsByProjectAndStatuses,
+    deleteByEventAndStatuses: deleteEvaluationsByEventAndStatuses,
+    deleteNonStartedByFormAssignments: deleteNonStartedEvaluationsByFormAssignments,
+    countByEventAndStatuses: countEvaluationsByEventAndStatuses,
+    countByProjectAndStatuses: countEvaluationsByProjectAndStatuses,
+    findProjectIdsWithStatusesByEvent: findProjectIdsWithEvaluationStatusesByEvent,
     createEvaluation,
     createManyEvaluations,
     findEvaluationById,

@@ -6,9 +6,23 @@ import { getSocketIO } from "@resources/socket";
 import { NOTIFICATION_REQUIRES_ACTION } from "@app-types/features/notification/notification.types";
 import { recordUserActivity } from "@domains/activities/services/userActivity.service";
 import { NotificationJobData } from "./notification.job";
+import {
+  NOTIFICATION_POLICY,
+  resolveNotificationTrigger,
+} from "@domains/notifications/policy/notificationPolicy";
+import { resolveDeliveryChannels } from "@domains/notificationPreferences/services/notificationPreference.service";
+import { addPushNotificationJob } from "./push/pushNotification.job";
 
 export const notificationProcessor = async (job: Job<NotificationJobData>) => {
-  const { userId, title, message, type, content } = job.data;
+  const { userId, title, message, type, content, subType } = job.data;
+
+  // Ponto único de política: gatilho → canais permitidos ∩ preferências do usuário.
+  const trigger = job.data.trigger ?? resolveNotificationTrigger(type, content);
+  const policy = NOTIFICATION_POLICY[trigger];
+  const channels = await resolveDeliveryChannels(userId, trigger);
+
+  // Usuário desligou o in-app desta categoria: nada é persistido (e, por consequência, nem push).
+  if (!channels.inApp) return;
 
   const notification = await NotificationModel.create({
     userId: new Types.ObjectId(userId),
@@ -26,7 +40,9 @@ export const notificationProcessor = async (job: Job<NotificationJobData>) => {
   try {
     const io = getSocketIO();
     const [formatted] = formatNotifications([notification.toObject()]);
-    io.to(`notifications_${userId}`).emit("receiveNotification", formatted);
+    // Nome do evento alinhado ao que o front escuta (`notification:new`) — antes
+    // emitia "receiveNotification", que ninguém ouvia (contador não subia ao vivo).
+    io.to(`notifications_${userId}`).emit("notification:new", formatted);
   } catch {
     // Socket not initialized or user offline — notification persisted, delivery skipped
   }
@@ -48,5 +64,28 @@ export const notificationProcessor = async (job: Job<NotificationJobData>) => {
     });
   } catch (err) {
     console.error("(notificationProcessor) Falha ao registrar activity:", err);
+  }
+
+  // Push só DEPOIS de persistir: o clique abre `/app/notificacoes/abrir/:id` e precisa do id.
+  // Falha aqui não pode relançar — o retry do job recriaria a notificação (duplicada).
+  if (channels.push) {
+    try {
+      await addPushNotificationJob({
+        userId,
+        payload: {
+          title,
+          body: message,
+          notificationId: String(notification._id),
+          type,
+          subType,
+          // Mesma tag substitui a anterior no navegador (lembretes repetidos, retries).
+          tag: job.data.dedupeKey ?? String(notification._id),
+          priority: policy.priority === "P0" ? "high" : "normal",
+          ttlSeconds: "pushTtlSeconds" in policy ? policy.pushTtlSeconds : undefined,
+        },
+      });
+    } catch (err) {
+      console.error("(notificationProcessor) Falha ao enfileirar push:", err);
+    }
   }
 };

@@ -12,6 +12,7 @@ import { sendAccountReactivationRequestEmailProcessor } from "../accountReactiva
 import { sendEventInviteEmailProcessor } from "../eventInvite/eventInvite.mail.processor";
 import { sendEventJoinRequestEmailProcessor } from "../eventJoinRequest/eventJoinRequest.mail.processor";
 import { sendRequestRejectedEmailProcessor } from "../requestRejected/requestRejected.mail.processor";
+import { trackWorker } from "@resources/queues/workers/workerRegistry";
 
 // Dispatcher: cada processor já sabe extrair seus próprios campos de job.data.payload
 const emailProcessors: Record<TransactionalEmailType, (job: Job) => Promise<void>> = {
@@ -39,6 +40,8 @@ export const sendTransactionalEmailWorker = async () => {
     },
     { connection, concurrency: 20 },
   );
+
+  trackWorker(worker);
 
   worker.on("completed", (job) => {
     console.log(`✅ Email (${job.data.type}) enviado (ID: ${job.id})`);

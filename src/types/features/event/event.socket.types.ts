@@ -20,12 +20,31 @@ export interface EventInfoUpdatedSocketPayload {
   event: AcademicEvent;
 }
 
+/**
+ * Contrato único de subtypes de ciclo de vida (Fase 1.B do plano do ciclo de vida) — o front
+ * espelha esta lista em `event.update.types.ts`. `started`/`completed` já são emitidos pelo
+ * processador do agendador; `cancelled`/`extended`/`rescheduled` ficam declarados para os
+ * controles manuais das Fases 2–3 (o contrato não muda de novo).
+ */
 export type EventLifecycleSubType =
   | "archived"
   | "unarchived"
   | "deleted"
   | "published"
-  | "unpublished";
+  | "unpublished"
+  | "started"
+  | "completed"
+  | "cancelled"
+  | "extended"
+  | "rescheduled";
+
+/** Agenda devolvida junto do evento em `publish` (campo `meta` da resposta). */
+export interface EventPublishSchedule {
+  scheduledStartAt: string;
+  scheduledEndAt: string;
+  /** true quando o início já passou: o job de start roda imediatamente. */
+  startsImmediately: boolean;
+}
 
 /**
  * `event` ausente quando subType === "deleted" — o front redireciona pra fora
@@ -38,6 +57,8 @@ export interface EventLifecycleSocketPayload {
   updatedAt: string;
   updatedById: string;
   event?: AcademicEvent;
+  /** Só em `published`: agenda criada (início/fim) para o front mostrar sem refetch. */
+  schedule?: EventPublishSchedule;
 }
 
 /**

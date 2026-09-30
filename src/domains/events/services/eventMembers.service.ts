@@ -314,6 +314,7 @@ export const leaveEvent = async (event: AcademicEvent, userId: string) => {
       title: "Membro saiu do evento",
       message: `${user.name} saiu de "${event.name}".`,
       type: "event",
+      trigger: "event_member_left",
       content: {
         eventId: event.id,
         eventName: event.name,
@@ -452,6 +453,7 @@ const notifyMembersAdded = async (
       title: "Você foi adicionado a um evento",
       message: `Você agora é membro de "${event.name}".`,
       type: "event",
+      trigger: "event_member_added",
       content: {
         eventId: event.id,
         eventName: event.name,

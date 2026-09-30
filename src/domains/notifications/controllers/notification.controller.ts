@@ -75,6 +75,19 @@ export const notificationController = {
     return handleSuccess({ res, message: "Contagem de não lidas.", data: { unread } });
   }),
 
+  getNotificationById: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user?.uid;
+    if (!uid)
+      return handleError({ res, status: 401, error: "Não autenticado." });
+
+    const userId = await resolveMongoUserId(uid);
+    if (!userId)
+      return handleError({ res, status: 404, error: "Usuário não encontrado." });
+
+    const data = await NotificationService.getById(String(req.params.id), userId);
+    return handleSuccess({ res, message: "Notificação encontrada.", data });
+  }),
+
   markAsRead: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user?.uid;
     if (!uid)

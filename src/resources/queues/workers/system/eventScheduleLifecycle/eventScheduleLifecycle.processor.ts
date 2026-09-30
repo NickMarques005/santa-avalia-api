@@ -1,65 +1,36 @@
 import { Job } from "bullmq";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { bulkCreateEvaluationsForEvent, finalizeEventEvaluations } from "@domains/evaluations/services/evaluation.service";
-import { archivePublishedEventFormsService } from "@domains/forms/services/form.services";
-import { triggerOnEventCompleteSchedulesService } from "@domains/reports/services/reportSchedule.service";
-import { EventEndJobData, EventStartJobData } from "./eventScheduleLifecycle.job";
+import { EventTransitionService } from "@domains/events/services/eventTransition.service";
+import type { EventLifecycleJobData } from "./eventScheduleLifecycle.job";
 
 /**
- * Cada branch é guarded pelo status esperado — se o evento foi despublicado
- * entre o agendamento e o disparo do job (que não deu tempo de ser
- * removido), a atualização vira no-op silencioso.
+ * Despacha os jobs do ciclo de vida para o `EventTransitionService` — o MESMO caminho usado pelo
+ * reconciliador e pelos endpoints manuais. Este arquivo não decide nada: o serviço relê o Mongo, confere o
+ * horário (`scheduledFor`) e o status, e vira no-op se o job está velho (evento prorrogado, despublicado,
+ * arquivado, já iniciado/encerrado…). Qualquer exceção propaga para o BullMQ repetir (`attempts`/backoff).
  */
-export const eventScheduleLifecycleProcessor = async (job: Job) => {
+export const eventScheduleLifecycleProcessor = async (job: Job<EventLifecycleJobData>) => {
+  const { eventId, scheduledFor } = job.data;
+
   switch (job.name) {
-    case "event-start": {
-      const { eventId } = job.data as EventStartJobData;
-      const updated = await AcademicEventModel.findOneAndUpdate(
-        { _id: eventId, status: "upcoming" },
-        { $set: { status: "in_progress" } },
-      ).exec();
-
-      // Bulk-create de Evaluation (Tarefa 4, 4.1) — só dispara se a transição
-      // realmente aconteceu aqui (evita recriar em reentrância de job já
-      // no-op). Índice único (formAssignmentId, evaluatorId, round) no
-      // Evaluation ainda protege contra duplicata mesmo se isso mudar.
-      if (updated) {
-        await bulkCreateEvaluationsForEvent(eventId);
-      }
+    case "event-start":
+      await EventTransitionService.startEvent(eventId, { reason: "schedule", scheduledFor });
       return;
-    }
 
-    case "event-end": {
-      const { eventId } = job.data as EventEndJobData;
-
-      // Guard prévio (não só o do findOneAndUpdate abaixo): sem isso,
-      // finalizeEventEvaluations/archivePublishedEventFormsService rodariam
-      // mesmo se o evento tiver sido cancelado/despublicado antes do job
-      // disparar — cancelamento não é "encerramento com sucesso".
-      const current = await AcademicEventModel.findById(eventId).select("status").lean().exec();
-      if (!current || current.status !== "in_progress") return;
-
-      // "Tarefa 6" / RDN Relatórios §16 — evaluations pendentes travadas em
-      // `not_evaluated` e forms `event` publicados arquivados ANTES da
-      // transição pra completed, nunca em paralelo: garante que qualquer
-      // relatório gerado na hora do encerramento (on_event_complete, logo
-      // abaixo) lê dado já num estado terminal. Ambas as operações são
-      // idempotentes — reentrância do job vira no-op.
-      await finalizeEventEvaluations(eventId);
-      await archivePublishedEventFormsService(eventId, null);
-
-      const updated = await AcademicEventModel.findOneAndUpdate(
-        { _id: eventId, status: "in_progress" },
-        { $set: { status: "completed" } },
-      ).exec();
-
-      // RDN Relatórios §9 — dispara DEPOIS da transição persistida, nunca em
-      // paralelo, e só se ela realmente aconteceu aqui (evita reentrância).
-      if (updated) {
-        await triggerOnEventCompleteSchedulesService(eventId);
-      }
+    case "event-end":
+      await EventTransitionService.completeEvent(eventId, { reason: "schedule", scheduledFor });
       return;
-    }
+
+    case "event-reminder-24h":
+      await EventTransitionService.sendEventReminder(eventId, "24h", scheduledFor);
+      return;
+
+    case "event-reminder-1h":
+      await EventTransitionService.sendEventReminder(eventId, "1h", scheduledFor);
+      return;
+
+    case "event-ending-soon":
+      await EventTransitionService.sendEndingSoonAlert(eventId, scheduledFor);
+      return;
 
     default:
       throw new Error(`(eventScheduleLifecycleProcessor) job.name desconhecido: ${job.name}`);

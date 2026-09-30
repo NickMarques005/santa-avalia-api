@@ -32,3 +32,11 @@ export const firebaseAuth = () => {
     }
     return admin.auth();
 };
+
+// FCM (Web Push) — mesmo app/credencial do Auth; o Admin SDK usa a API HTTP v1.
+export const firebaseMessaging = () => {
+    if (!isFirebaseInitialized) {
+        throw new Error("Firebase não foi inicializado. Execute initializeFirebase() primeiro.");
+    }
+    return admin.messaging();
+};

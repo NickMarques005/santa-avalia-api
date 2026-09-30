@@ -62,7 +62,7 @@ export function slotOccursOnDate(
 // evento. App é só para o público brasileiro (pt-BR, sem i18n), então
 // "America/Sao_Paulo" é o default correto até que timezone por evento seja
 // algo configurável de fato.
-const DEFAULT_EVENT_TIMEZONE = "America/Sao_Paulo";
+export const DEFAULT_EVENT_TIMEZONE = "America/Sao_Paulo";
 
 export function combineDateAndTime(dateStr: string, timeStr: string, timezone?: string): Date {
   return DateTime.fromISO(`${dateStr}T${timeStr}`, { zone: timezone || DEFAULT_EVENT_TIMEZONE })

@@ -4,6 +4,7 @@ import * as eventCoreRepo from "@domains/events/repositories/eventCore.repositor
 import * as eventMembersRepo from "@domains/events/repositories/eventMembers.repository";
 import * as userRepo from "@domains/users/repositories/user.repository";
 import { NotificationService } from "@domains/notifications/services/notification.service";
+import { resolveDeliveryChannels } from "@domains/notificationPreferences/services/notificationPreference.service";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
 import { AcademicEvent } from "@app-types/features/event/event.types";
@@ -141,7 +142,9 @@ export const createEntryRequest = async (event: AcademicEvent, requesterUid: str
       },
     });
 
-    const orgUser = await userRepo.findUserById(org.id);
+    // O canal e-mail respeita as preferências do organizador (matriz categoria × canal).
+    const orgChannels = await resolveDeliveryChannels(org.id, "event_entry_request_received");
+    const orgUser = orgChannels.email ? await userRepo.findUserById(org.id) : null;
     if (orgUser) {
       addTransactionalEmailJob({
         type: "event-join-request",
@@ -236,16 +239,19 @@ export const createEntryInvite = async (
     },
   });
 
-  addTransactionalEmailJob({
-    type: "event-invite",
-    payload: {
-      name: target.name,
-      email: target.email,
-      eventName: event.name,
-      invitedByName: actingUser.name,
-      respondUrl,
-    },
-  }).catch(() => {});
+  // O canal e-mail respeita as preferências do convidado (matriz categoria × canal).
+  if ((await resolveDeliveryChannels(targetUserId, "event_invitation_received")).email) {
+    addTransactionalEmailJob({
+      type: "event-invite",
+      payload: {
+        name: target.name,
+        email: target.email,
+        eventName: event.name,
+        invitedByName: actingUser.name,
+        respondUrl,
+      },
+    }).catch(() => {});
+  }
 
   emitEventMemberSocket(event.id, "entry_invite_sent", String(actingUser._id), {
     invitationId: String(invitation._id),
@@ -367,6 +373,7 @@ const respondToInvitation = async (
       title: response === "accepted" ? "Convite/solicitação aceito(a)" : "Convite/solicitação recusado(a)",
       message: `${actingUser.name} ${verb} "${eventName}".`,
       type: "event",
+      trigger: "event_invitation_resolved",
       content: {
         eventId,
         eventName,
@@ -468,16 +475,18 @@ export const resendInvitation = async (invitationId: string, actingUid: string) 
     },
   });
 
-  addTransactionalEmailJob({
-    type: "event-invite",
-    payload: {
-      name: target.name,
-      email: target.email,
-      eventName,
-      invitedByName: actingUser.name,
-      respondUrl,
-    },
-  }).catch(() => {});
+  if ((await resolveDeliveryChannels(String(invitation.targetId), "event_invitation_received")).email) {
+    addTransactionalEmailJob({
+      type: "event-invite",
+      payload: {
+        name: target.name,
+        email: target.email,
+        eventName,
+        invitedByName: actingUser.name,
+        respondUrl,
+      },
+    }).catch(() => {});
+  }
 
   return formatEntityId(updated, { removeV: true, dateToIso: true, deep: true });
 };

@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
 import { notificationProcessor } from "./notification.processor";
+import { trackWorker } from "@resources/queues/workers/workerRegistry";
 
 export const notificationWorker = async () => {
   const connection = await getBullMQRedisConnection();
@@ -9,6 +10,8 @@ export const notificationWorker = async () => {
     connection,
     concurrency: 10,
   });
+
+  trackWorker(worker);
 
   worker.on("completed", (job) => {
     console.log(`✅ Notificação enviada (ID: ${job.id})`);

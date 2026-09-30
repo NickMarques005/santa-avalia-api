@@ -76,6 +76,15 @@ formEventRouter.post(
   formEventController.duplicateForm,
 );
 
+// Bulk-publish: mesmo nível de permissão do publish singular ("/publish" tem 1 segmento — não
+// colide com "/:id/publish").
+formEventRouter.post(
+  "/publish",
+  loadEvent,
+  requireEventPermission("canManageResources"),
+  formEventController.publishManyForms,
+);
+
 formEventRouter.post(
   "/:id/publish",
   loadEvent,

@@ -15,18 +15,29 @@ import { recordEventActivity } from "@domains/activities/services/eventActivity.
 import { emitResourceSocket } from "@domains/events/helpers/emitResourceSocket.helper";
 import { checkAndNotifyMainTaskProgress } from "@domains/events/services/eventMainTasks.service";
 import { EventResourceSubType } from "@app-types/features/event/event.socket.types";
-import { createEvaluationsForNewFormAssignment } from "@domains/evaluations/services/evaluation.service";
+import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
+import { EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
 
 /**
- * Fire-and-forget: se o evento já estiver `in_progress`, gera de imediato as
- * Evaluations (round 1) deste vínculo — o gatilho `event-start` (Tarefa 4,
- * 4.1) só cobre vínculos que já existiam quando o evento começou. Nunca
- * bloqueia/quebra a criação do FormAssignment por falha aqui.
+ * Um vínculo não pode sumir levando junto avaliação já iniciada/concluída (trabalho do avaliador): só chega aqui
+ * com avaliação iniciada um projeto despublicado por override de emergência. Nem o override autoriza perder respostas.
  */
-const triggerEvaluationsForNewAssignment = (eventId: string, formAssignmentId: string) => {
-  createEvaluationsForNewFormAssignment(eventId, formAssignmentId).catch((err) => {
-    console.error("(triggerEvaluationsForNewAssignment) Falha ao criar Evaluations do novo vínculo:", err);
-  });
+const assertAssignmentsHaveNoStartedEvaluations = async (assignmentIds: string[]): Promise<void> => {
+  const started = await EvaluationsRepository.countByFormAssignmentsAndStatuses(assignmentIds, EVALUATION_STARTED_STATUSES);
+  if (started > 0) {
+    throw new ConflictError(
+      "Este vínculo tem avaliações em andamento ou concluídas e não pode ser removido — isso apagaria o trabalho dos avaliadores.",
+    );
+  }
+};
+
+/**
+ * Apaga as Evaluations pendentes dos vínculos que acabaram de ser removidos — sem isso ficariam órfãs (avaliador
+ * veria uma avaliação de um vínculo inexistente). Evaluations só nascem para projeto publicado de evento
+ * `in_progress` (`createEvaluationsForProject`/`bulkCreateEvaluationsForEvent`), nunca por criação de vínculo.
+ */
+const releaseEvaluationsOfRemovedAssignments = async (assignmentIds: string[]): Promise<void> => {
+  await EvaluationsRepository.deleteNonStartedByFormAssignments(assignmentIds, EVALUATION_STARTED_STATUSES);
 };
 
 const fmt = <T = FormAssignment>(doc: unknown): T =>
@@ -186,7 +197,6 @@ export const createFormAssignmentService = async (opts: CreateOpts): Promise<For
   );
   // evaluations (EventMainTask) pode ter virado true com esse vínculo.
   checkAndNotifyMainTaskProgress(eventId, createdBy);
-  triggerEvaluationsForNewAssignment(eventId, assignmentOut.id);
   return assignmentOut;
 };
 
@@ -303,7 +313,6 @@ export const bulkCreateFormAssignmentsService = async (
       );
     });
     checkAndNotifyMainTaskProgress(eventId, createdBy);
-    created.forEach((a) => triggerEvaluationsForNewAssignment(eventId, a.id));
   }
 
   return { createdCount: created.length, created, failed };
@@ -448,9 +457,11 @@ export const deleteFormAssignmentService = async (
     throw new NotFoundError("Vínculo formulário×projeto não encontrado neste evento.");
   }
   await assertProjectNotPublishedForAssignmentChange(String(existing.projectId));
+  await assertAssignmentsHaveNoStartedEvaluations([id]);
 
   const deleted = await FormAssignmentRepository.deleteById(id);
   if (!deleted) throw new NotFoundError("Vínculo formulário×projeto não encontrado.");
+  await releaseEvaluationsOfRemovedAssignments([id]);
 
   // Rompe também a designação de sessão (ProjectSessionAssignment) deste
   // FormAssignment — sem isso ela ficaria órfã, apontando pra um vínculo
@@ -480,6 +491,11 @@ export interface BulkDeleteFormAssignmentsResult {
   deletedCount: number;
   deletedIds: string[];
   notFoundIds: string[];
+  /**
+   * Vínculos que o delete singular também recusaria — de projeto publicado (despublique primeiro) ou com avaliação
+   * já iniciada/concluída (preserva o trabalho dos avaliadores); não são removidos.
+   */
+  blockedIds: string[];
 }
 
 /**
@@ -493,15 +509,29 @@ export const bulkDeleteFormAssignmentsService = async (
   eventId: string,
   deletedBy?: string | null,
 ): Promise<BulkDeleteFormAssignmentsResult> => {
-  const found = await FormAssignmentRepository.findByIdsForEvent(assignmentIds, eventId);
+  const foundAll = await FormAssignmentRepository.findByIdsForEvent(assignmentIds, eventId);
+  const foundAllIds = foundAll.map((a) => String(a._id));
+  const notFoundIds = assignmentIds.filter((id) => !foundAllIds.includes(id));
+
+  // Mesma trava do delete singular: vínculo de projeto publicado não sai (o bulk
+  // não pode ser um atalho pra contornar). Os bloqueados não abortam o lote.
+  const publishedProjectIds = await FormAssignmentRepository.findPublishedProjectIds(foundAll.map((a) => a.projectId));
+  const withStartedEvaluations = await EvaluationsRepository.findFormAssignmentIdsWithStatuses(
+    foundAll.map((a) => String(a._id)),
+    EVALUATION_STARTED_STATUSES,
+  );
+  const isBlocked = (a: (typeof foundAll)[number]) =>
+    publishedProjectIds.has(String(a.projectId)) || withStartedEvaluations.has(String(a._id));
+  const found = foundAll.filter((a) => !isBlocked(a));
+  const blockedIds = foundAll.filter(isBlocked).map((a) => String(a._id));
   const foundIds = found.map((a) => String(a._id));
-  const notFoundIds = assignmentIds.filter((id) => !foundIds.includes(id));
 
   if (foundIds.length === 0) {
-    return { deletedCount: 0, deletedIds: [], notFoundIds };
+    return { deletedCount: 0, deletedIds: [], notFoundIds, blockedIds };
   }
 
   await FormAssignmentRepository.deleteManyByIds(foundIds);
+  await releaseEvaluationsOfRemovedAssignments(foundIds);
 
   // Rompe as designações de sessão (ProjectSessionAssignment) dos
   // FormAssignments removidos — mesma razão do delete individual.
@@ -542,7 +572,7 @@ export const bulkDeleteFormAssignmentsService = async (
     );
   });
 
-  return { deletedCount: foundIds.length, deletedIds: foundIds, notFoundIds };
+  return { deletedCount: foundIds.length, deletedIds: foundIds, notFoundIds, blockedIds };
 };
 
 /**
@@ -562,6 +592,7 @@ export const cascadeUnlinkFormAssignmentsByProject = async (projectId: string): 
   const ids = assignments.map((a) => String(a._id));
   await ProjectSessionAssignmentRepository.deleteByFormAssignmentIds(ids);
   await FormAssignmentRepository.deleteManyByIds(ids);
+  await releaseEvaluationsOfRemovedAssignments(ids);
 };
 
 /**
@@ -577,6 +608,7 @@ export const cascadeUnlinkFormAssignmentsByForm = async (formId: string): Promis
   const ids = assignments.map((a) => String(a._id));
   await ProjectSessionAssignmentRepository.deleteByFormAssignmentIds(ids);
   await FormAssignmentRepository.deleteManyByIds(ids);
+  await releaseEvaluationsOfRemovedAssignments(ids);
 
   const projectIds = assignments.map((a) => a.projectId);
   await ProjectModel.updateMany({ _id: { $in: projectIds } }, { $pull: { formIds: new Types.ObjectId(formId) } });

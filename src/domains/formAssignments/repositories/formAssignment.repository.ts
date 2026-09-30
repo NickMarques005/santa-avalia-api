@@ -1,5 +1,6 @@
 import { FormAssignmentModel } from "../models/formAssignment.model";
 import { IFormAssignment } from "@app-types/models/formAssignment.model.types";
+import type { FormLinkedProjectSummary } from "@app-types/features/form/form.types";
 import { PipelineStage, Types } from "mongoose";
 import { FormModel } from "@domains/forms/models/form.model";
 import { ProjectModel } from "@domains/projects/models/project.model";
@@ -17,6 +18,10 @@ export const findFormAssignmentsByProject = (projectId: string) =>
 export const findFormAssignmentsByForm = (formId: string) =>
   FormAssignmentModel.find({ formId }).sort({ createdAt: 1 }).lean();
 
+/** Só a flag `restrictedToSessionPeriod` de vários vínculos (qualquer evento) — disponibilidade derivada das avaliações (2.D). */
+export const findRestrictionByFormAssignmentIds = (ids: string[]) =>
+  FormAssignmentModel.find({ _id: { $in: ids } }).select("restrictedToSessionPeriod").lean();
+
 /** Docs crus (não denormalizados) de todos os vínculos do evento — usado pelo bulk-create de Evaluation (Tarefa 4, 4.1). */
 export const findFormAssignmentsRawByEvent = (eventId: string) =>
   FormAssignmentModel.find({ eventId }).lean();
@@ -28,8 +33,8 @@ export const findFormAssignmentsRawByEvent = (eventId: string) =>
  */
 export const findProjectsByFormIds = async (
   formIds: string[],
-): Promise<Map<string, { id: string; name: string; avatarUrl: string | null }[]>> => {
-  const map = new Map<string, { id: string; name: string; avatarUrl: string | null }[]>();
+): Promise<Map<string, FormLinkedProjectSummary[]>> => {
+  const map = new Map<string, FormLinkedProjectSummary[]>();
   if (formIds.length === 0) return map;
 
   const rows = await FormAssignmentModel.aggregate([
@@ -44,6 +49,7 @@ export const findProjectsByFormIds = async (
             id: { $toString: "$project._id" },
             name: "$project.name",
             avatarUrl: { $ifNull: ["$project.image.url", null] },
+            isPublished: { $ifNull: ["$project.isPublished", false] },
           },
         },
       },
@@ -51,7 +57,7 @@ export const findProjectsByFormIds = async (
   ]);
 
   for (const row of rows) {
-    map.set(String(row._id), row.projects as { id: string; name: string; avatarUrl: string | null }[]);
+    map.set(String(row._id), row.projects as FormLinkedProjectSummary[]);
   }
   return map;
 };
@@ -121,6 +127,13 @@ export const findPublishedProjectLinkedToForm = async (
     .lean();
 
   return project ? { id: String(project._id), name: project.name as string } : null;
+};
+
+/** Subconjunto de `projectIds` cujo projeto está publicado — versão em lote da checagem de `assertProjectNotPublishedForAssignmentChange`. */
+export const findPublishedProjectIds = async (projectIds: Types.ObjectId[]): Promise<Set<string>> => {
+  if (projectIds.length === 0) return new Set();
+  const projects = await ProjectModel.find({ _id: { $in: projectIds }, isPublished: true }).select("_id").lean();
+  return new Set(projects.map((p) => String(p._id)));
 };
 
 export const updateFormAssignmentById = (
@@ -286,8 +299,10 @@ export const FormAssignmentRepository = {
   findByProject: findFormAssignmentsByProject,
   findByForm: findFormAssignmentsByForm,
   findRawByEvent: findFormAssignmentsRawByEvent,
+  findRestrictionByIds: findRestrictionByFormAssignmentIds,
   findProjectsByFormIds,
   findPublishedProjectLinkedToForm,
+  findPublishedProjectIds,
   findProjectIdsWithAssignmentByEvent,
   findScheduledProjectIdsByEvent,
   isProjectScheduled,

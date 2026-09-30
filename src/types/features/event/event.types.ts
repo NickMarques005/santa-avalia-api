@@ -29,6 +29,18 @@ export interface AcademicEventBase {
    */
   effectiveStartAt?: string | null; // ISO 8601 completo, com hora
   effectiveEndAt?: string | null; // ISO 8601 completo, com hora
+  /** Fim prorrogado (Fase 2) — o fim que vale é `extendedEndAt` quando posterior a `effectiveEndAt`. */
+  extendedEndAt?: string | null;
+  /** Início/fim reais (automáticos ou manuais) — `null` enquanto a transição não aconteceu. */
+  actualStartAt?: string | null;
+  actualEndAt?: string | null;
+  lifecycle?: {
+    jobsSyncedAt?: string | null;
+    lastTransitionError?: { kind: "start" | "complete"; message: string; at: string; attempts: number } | null;
+    cancelledAt?: string | null;
+    cancelReason?: string | null;
+    lastExtension?: { previousEndAt: string; newEndAt: string; reason: string; at: string } | null;
+  };
   location?: EventLocation | null;
   image?: EventImage | null;
   organizerIds: string[];

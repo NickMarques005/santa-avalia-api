@@ -6,10 +6,12 @@ import {
   IFormSettings,
   IFormTheme,
 } from "@app-types/models/form.model.types";
-import { Form } from "@app-types/features/form/form.types";
+import { Form, FormLinkedProjectSummary } from "@app-types/features/form/form.types";
 import { FormRepository } from "../repositories/form.repository";
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
 import { FormAssignmentService } from "@domains/formAssignments/services/formAssignment.service";
+import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
+import { EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { withFormSnapshotUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
@@ -37,6 +39,12 @@ import { Types } from "mongoose";
 import crypto from "crypto";
 import { resolveImageField, resolveFormSnapshotField, syncSectionImages, referenceSectionImages, referenceSingleImage } from "../helpers/syncSectionImages.helper";
 import { normalizeFormSections } from "../helpers/normalizeFormContent.helper";
+import {
+  assertFormStructureEditable,
+  isFormStructureLocked,
+  pickScoringSettings,
+} from "../helpers/formStructureLock.helper";
+import { flushActiveFormDoc, syncFormDocLock } from "@resources/yjs/formYjsDoc";
 import { decrementAssetReference } from "@domains/assets/services/asset.service";
 import { extractImageIdsFromDocument } from "@domains/assets/helpers/extractImageIdsFromDocument.helper";
 import * as formBuilderPresenceStore from "@resources/socket/presence/formBuilderPresence.store";
@@ -73,8 +81,41 @@ const enrichWithProjects = async (items: Form[]): Promise<Form[]> => {
   const projectsByForm =
     eventFormIds.length > 0
       ? await FormAssignmentRepository.findProjectsByFormIds(eventFormIds)
-      : new Map<string, { id: string; name: string; avatarUrl: string | null }[]>();
+      : new Map<string, FormLinkedProjectSummary[]>();
   return items.map((item) => ({ ...item, projects: projectsByForm.get(item.id) ?? [] }));
+};
+
+/**
+ * Form ligado a projeto PUBLICADO fica congelado quanto a excluir/arquivar/
+ * despublicar: o projeto publicado exige todos os forms vinculados publicados
+ * (publishProjectService), e excluir/arquivar aqui deixaria o projeto publicado
+ * sem formulário. O caminho é despublicar o projeto antes (o que já passa pela
+ * checagem de avaliações iniciadas). Só faz sentido pra forms `type:"event"`
+ * (single não tem FormAssignment — a consulta volta vazia).
+ */
+const assertFormNotLinkedToPublishedProject = async (
+  formId: string,
+  action: "excluir" | "arquivar" | "despublicar",
+): Promise<void> => {
+  const linked = await FormAssignmentRepository.findPublishedProjectLinkedToForm(formId);
+  if (linked) {
+    throw new ConflictError(
+      `Este formulário está vinculado ao projeto publicado "${linked.name}". Despublique o projeto antes de ${action} este formulário.`,
+    );
+  }
+};
+
+/**
+ * Excluir o formulário rompe os vínculos (`cascadeUnlinkFormAssignmentsByForm`) e com eles as avaliações já
+ * iniciadas/concluídas — trabalho dos avaliadores que ficaria órfão. Só sobra como caminho arquivar.
+ */
+const assertFormHasNoStartedEvaluations = async (formId: string): Promise<void> => {
+  const started = await EvaluationsRepository.countByFormAndStatuses(formId, EVALUATION_STARTED_STATUSES);
+  if (started > 0) {
+    throw new ConflictError(
+      "Este formulário já tem avaliações em andamento ou concluídas e não pode ser excluído. Para preservá-las, arquive-o.",
+    );
+  }
 };
 
 type CreateOpts = {
@@ -658,6 +699,14 @@ export const updateFormService = async (
   updatedBy?: string,
 ): Promise<Form> => {
   const { settings: rawSettings, formSnapshot: rawSnapshot, ...rest } = updates;
+
+  // Estrutura só é editável em draft (ver formStructureLock.helper.ts). Metadados
+  // (título, descrição, tema, header, miniatura) passam livres em qualquer status.
+  if (rest.sections !== undefined || rest.scoring !== undefined) {
+    const lockCheck = await FormRepository.findByIdLean(id);
+    if (lockCheck) assertFormStructureEditable(lockCheck.status);
+  }
+
   // Remove de cada item de content os campos que não se aplicam ao seu
   // type/questionType (ex: grid/fileConfig vazios fora de contexto) — ver
   // normalizeFormContent.helper.ts.
@@ -681,6 +730,15 @@ export const updateFormService = async (
       rawSettings,
       (current.settings as IFormSettings) ?? DEFAULT_FORM_SETTINGS,
     );
+
+    // Só as opções que mudam COMO a nota é calculada/agregada travam junto com a
+    // estrutura; experiência, visibilidade e notificações seguem editáveis.
+    if (
+      isFormStructureLocked(current.status) &&
+      pickScoringSettings(payload.settings) !== pickScoringSettings(current.settings as IFormSettings)
+    ) {
+      assertFormStructureEditable(current.status);
+    }
   }
 
   // Ajusta a contagem de referência sempre que `formSnapshot` muda — mesmo
@@ -770,6 +828,9 @@ export const deleteFormService = async (
   hard = false,
   opts?: { skipActivity?: boolean },
 ): Promise<Form | null> => {
+  await assertFormNotLinkedToPublishedProject(id, "excluir");
+  await assertFormHasNoStartedEvaluations(id);
+
   if (hard) {
     const deleted = await FormRepository.hardDeleteById(id);
     if (!deleted) return null;
@@ -930,7 +991,16 @@ export const duplicateFormService = async (
 };
 
 /** `draft → published`. Exige pelo menos 1 seção. */
-export const publishFormService = async (id: string, actorId?: string | null): Promise<Form> => {
+export const publishFormService = async (
+  id: string,
+  actorId?: string | null,
+  opts?: { skipActivity?: boolean },
+): Promise<Form> => {
+  // A árvore de forms type:"event" persiste via Yjs com debounce de 2s: grava o que ainda
+  // está pendente ANTES de checar seções e de travar a estrutura, senão a última edição
+  // seria descartada pela trava (e "ao menos 1 seção" olharia um estado velho).
+  await flushActiveFormDoc(id);
+
   const form = await FormRepository.findById(id);
   if (!form) throw new NotFoundError("Formulário não encontrado.");
   if (form.status !== "draft") {
@@ -947,8 +1017,9 @@ export const publishFormService = async (id: string, actorId?: string | null): P
     publishedBy: actorOid,
   });
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
+  syncFormDocLock(id, "published");
   const formOut = fmt<Form>(updated);
-  notifyFormChange(formOut, actorId, "form_published", "form-published", `Formulário "${formOut.title}" foi publicado.`);
+  notifyFormChange(formOut, actorId, "form_published", "form-published", `Formulário "${formOut.title}" foi publicado.`, opts);
   return formOut;
 };
 
@@ -969,14 +1040,7 @@ export const unpublishFormService = async (id: string, actorId?: string | null):
     throw new ConflictError("Só é possível despublicar um formulário publicado.");
   }
 
-  if (form.type === "event") {
-    const linkedPublishedProject = await FormAssignmentRepository.findPublishedProjectLinkedToForm(id);
-    if (linkedPublishedProject) {
-      throw new ConflictError(
-        `Este formulário está vinculado ao projeto publicado "${linkedPublishedProject.name}". Despublique o projeto antes de despublicar este formulário.`,
-      );
-    }
-  }
+  if (form.type === "event") await assertFormNotLinkedToPublishedProject(id, "despublicar");
 
   const updated = await FormRepository.updateById(id, {
     status: "draft",
@@ -984,6 +1048,7 @@ export const unpublishFormService = async (id: string, actorId?: string | null):
     publishedBy: null,
   });
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
+  syncFormDocLock(id, "draft");
   const formOut = fmt<Form>(updated);
   notifyFormChange(formOut, actorId, "form_unpublished", "form-unpublished", `Formulário "${formOut.title}" foi despublicado.`);
   return formOut;
@@ -993,19 +1058,23 @@ export const unpublishFormService = async (id: string, actorId?: string | null):
 export const archiveFormService = async (
   id: string,
   actorId?: string | null,
-  opts?: { skipActivity?: boolean },
+  // `bypassPublishedProjectGuard`: só o job de encerramento do evento (archivePublishedEventFormsService)
+  // — ao fim do evento as avaliações já estão travadas, então os forms arquivam mesmo com projeto publicado.
+  opts?: { skipActivity?: boolean; bypassPublishedProjectGuard?: boolean },
 ): Promise<Form> => {
   const form = await FormRepository.findById(id);
   if (!form) throw new NotFoundError("Formulário não encontrado.");
   if (form.status !== "published") {
     throw new ConflictError("Só é possível arquivar um formulário publicado.");
   }
+  if (!opts?.bypassPublishedProjectGuard) await assertFormNotLinkedToPublishedProject(id, "arquivar");
 
   const updated = await FormRepository.updateById(id, {
     status: "archived",
     isPublished: false,
   });
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
+  syncFormDocLock(id, "archived");
   const formOut = fmt<Form>(updated);
   notifyFormChange(formOut, actorId, "form_archived", "form-archived", `Formulário "${formOut.title}" foi arquivado.`, opts);
   return formOut;
@@ -1021,6 +1090,7 @@ export const archiveManyFormsService = async (
   ids: string[],
   eventId: string,
   actorId?: string | null,
+  opts?: { bypassPublishedProjectGuard?: boolean },
 ): Promise<ArchiveManyFormsResult> => {
   const archived: string[] = [];
   const failed: { id: string; reason: string }[] = [];
@@ -1028,7 +1098,7 @@ export const archiveManyFormsService = async (
   for (const id of ids) {
     try {
       await assertEventFormOwnership(id, eventId);
-      await archiveFormService(id, actorId, { skipActivity: true });
+      await archiveFormService(id, actorId, { skipActivity: true, ...opts });
       archived.push(id);
     } catch (err: any) {
       failed.push({ id, reason: err?.message || "Erro ao arquivar formulário" });
@@ -1048,6 +1118,47 @@ export const archiveManyFormsService = async (
   return { archived, failed };
 };
 
+export type PublishManyFormsResult = {
+  published: string[];
+  failed: { id: string; reason: string }[];
+};
+
+/**
+ * Bulk-publish — mesmo padrão de `archiveManyFormsService`: cada id passa pelas MESMAS regras do
+ * publish singular (draft + ao menos 1 seção) e falha isoladamente, sem abortar o lote; 1 única
+ * EventActivity resume os publicados (cada form ainda emite seu socket individual).
+ */
+export const publishManyFormsService = async (
+  ids: string[],
+  eventId: string,
+  actorId?: string | null,
+): Promise<PublishManyFormsResult> => {
+  const published: string[] = [];
+  const failed: { id: string; reason: string }[] = [];
+
+  for (const id of ids) {
+    try {
+      await assertEventFormOwnership(id, eventId);
+      await publishFormService(id, actorId, { skipActivity: true });
+      published.push(id);
+    } catch (err: any) {
+      failed.push({ id, reason: err?.message || "Erro ao publicar formulário" });
+    }
+  }
+
+  if (published.length > 0) {
+    await recordBulkActivity(
+      eventId,
+      actorId,
+      "form-published",
+      "form",
+      buildBulkActivityMessage(published.length, "formulário", "formulários", "publicado", "publicados"),
+    );
+  }
+
+  return { published, failed };
+};
+
 /**
  * Chamado por `eventScheduleLifecycleProcessor` (job `event-end`), ANTES da
  * transição do evento pra `completed` — arquiva todos os forms `event`
@@ -1062,7 +1173,7 @@ export const archivePublishedEventFormsService = async (eventId: string, actorId
   if (forms.length === 0) return { archived: [], failed: [] };
 
   const ids = forms.map((f: any) => String(f._id));
-  return archiveManyFormsService(ids, eventId, actorId);
+  return archiveManyFormsService(ids, eventId, actorId, { bypassPublishedProjectGuard: true });
 };
 
 /** `archived → draft`. Nunca volta direto pra `published`. */
@@ -1078,6 +1189,7 @@ export const restoreFormService = async (id: string, actorId?: string | null): P
     isPublished: false,
   });
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
+  syncFormDocLock(id, "draft");
   const formOut = fmt<Form>(updated);
   notifyFormChange(formOut, actorId, "form_restored", "form-restored", `Formulário "${formOut.title}" foi restaurado para rascunho.`);
   return formOut;
@@ -1247,6 +1359,7 @@ export const FormService = {
   deleteManyFormsService,
   duplicateFormService,
   publishFormService,
+  publishManyFormsService,
   unpublishFormService,
   archiveFormService,
   archiveManyFormsService,

@@ -61,6 +61,26 @@ export const updateEventSettings = async (
     );
   }
 
+  // Fase 1.D — o método de consolidação e o limite de outlier definem COMO a nota final é calculada:
+  // mudar depois de publicado (com avaliações a caminho) alteraria o resultado de quem já foi avaliado.
+  // Só bloqueia quando o valor realmente muda (reenviar o mesmo valor é inofensivo).
+  if ((event as any).isPublished === true) {
+    const currentEvaluation = ((event as any).settings?.evaluation ?? {}) as {
+      consolidationMethod?: string;
+      outlierThresholdPoints?: number;
+    };
+    const changesConsolidation =
+      (dto.evaluation?.consolidationMethod !== undefined &&
+        dto.evaluation.consolidationMethod !== currentEvaluation.consolidationMethod) ||
+      (dto.evaluation?.outlierThresholdPoints !== undefined &&
+        dto.evaluation.outlierThresholdPoints !== currentEvaluation.outlierThresholdPoints);
+    if (changesConsolidation) {
+      throw new ConflictError(
+        "O método de consolidação e o limite de outlier não podem ser alterados após a publicação do evento — despublique primeiro.",
+      );
+    }
+  }
+
   const currentSettings = (event as any).settings ?? {};
   // Ausente (evento criado antes desta feature) é tratado como "custom" —
   // preserva o comportamento anterior (roles sempre editável à mão).

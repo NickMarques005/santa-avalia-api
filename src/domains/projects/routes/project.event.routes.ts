@@ -56,6 +56,15 @@ projectEventRouter.patch(
 
 // Publicação (RDN 3.6) — canManageResources para publish/unpublish normal;
 // override de emergência é ação de risco elevado, organizer/admin.
+// Bulk-publish: mesma permissão do publish singular; "/publish" (1 segmento) nunca colide com
+// "/:projectId/publish" (2 segmentos) nem com o POST "/" de criação.
+projectEventRouter.post(
+  "/publish",
+  loadEvent,
+  requireEventPermission("canManageResources"),
+  projectController.publishManyProjects,
+);
+
 projectEventRouter.post(
   "/:projectId/publish",
   loadEvent,

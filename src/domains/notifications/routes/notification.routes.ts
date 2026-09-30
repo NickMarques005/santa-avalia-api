@@ -3,6 +3,7 @@ import { isAuthenticatedMiddleware } from "@middlewares/authenticateUser.middlew
 import { requireActiveAccountMiddleware } from "@middlewares/requireActiveAccount.middleware";
 import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
 import { notificationController } from "../controllers/notification.controller";
+import pushDeviceRoutes from "@domains/pushDevices/routes/pushDevice.routes";
 
 const notificationRouter = Router();
 
@@ -10,8 +11,12 @@ notificationRouter.use(isAuthenticatedMiddleware);
 notificationRouter.use(requireActiveAccountMiddleware);
 notificationRouter.use(apiRateLimitMiddleware);
 
+// Web Push (FCM): /api/notifications/push/* — declarado antes das rotas com /:id
+notificationRouter.use("/push", pushDeviceRoutes);
+
 notificationRouter.get("/", notificationController.listNotifications);
 notificationRouter.get("/unread-count", notificationController.getUnreadCount);
+notificationRouter.get("/:id", notificationController.getNotificationById);
 notificationRouter.patch("/read-all", notificationController.markAllAsRead);
 notificationRouter.patch("/read-batch", notificationController.markBatchAsRead);
 notificationRouter.patch("/:id/read", notificationController.markAsRead);

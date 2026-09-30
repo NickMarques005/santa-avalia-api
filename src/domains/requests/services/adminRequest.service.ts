@@ -15,6 +15,7 @@ import { FormModel } from "@domains/forms/models/form.model";
 import { NotFoundError, BadRequestError } from "@utils/errors";
 import { addNotificationJob } from "@resources/queues/workers/notifications/notification.job";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
+import { resolveDeliveryChannels } from "@domains/notificationPreferences/services/notificationPreference.service";
 import { APP_ROLE_KEYS } from "@app-types/user/role.types";
 import { FindRequestsOpts } from "../types/request.local.types";
 import { ListRequestsQueryDto } from "../dtos/request/request.dto";
@@ -161,15 +162,18 @@ const rejectRequest = async (
     },
   }).catch(() => {});
 
-  addTransactionalEmailJob({
-    type: "request-rejected",
-    payload: {
-      name: requester.name,
-      email: requester.email,
-      requestTitle: request.title,
-      rejectionReason,
-    },
-  }).catch(() => {});
+  // O canal e-mail respeita as preferências do solicitante (matriz categoria × canal).
+  if ((await resolveDeliveryChannels(requesterId, "admin_request_resolved")).email) {
+    addTransactionalEmailJob({
+      type: "request-rejected",
+      payload: {
+        name: requester.name,
+        email: requester.email,
+        requestTitle: request.title,
+        rejectionReason,
+      },
+    }).catch(() => {});
+  }
 
   return mapToRequestDto(updated);
 };

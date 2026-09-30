@@ -22,6 +22,15 @@ export type EvaluationStatus = (typeof EVALUATION_STATUSES)[number];
 export const EVALUATION_TERMINAL_STATUSES: EvaluationStatus[] = ["completed", "not_evaluated", "no_show"];
 
 /**
+ * Avaliação que já carrega trabalho do avaliador (respostas em andamento/pausadas ou enviadas) —
+ * é o que impede despublicar evento/projeto sem override de emergência (Fase 1.F).
+ */
+export const EVALUATION_STARTED_STATUSES: EvaluationStatus[] = ["in_progress", "paused", "completed"];
+
+/** Avaliação ainda sem nenhum trabalho do avaliador — descartável sem perda (é recriada por `createEvaluationsForProject`/`bulkCreateEvaluationsForEvent`). */
+export const EVALUATION_PENDING_STATUSES: EvaluationStatus[] = ["scheduled", "available"];
+
+/**
  * Espelha `QuestionResponseValue` do frontend (form.response.types.ts) — só
  * o valor fornecido pelo avaliador, sem metadado de pontuação.
  */

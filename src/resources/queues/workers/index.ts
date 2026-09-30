@@ -1,12 +1,15 @@
 import { cleanAllQueues } from "@utils/queues/cleanCompletedJobs";
 import { sendTransactionalEmailWorker } from "./mail/transactionalEmail/transactionalEmail.worker";
 import { notificationWorker } from "./notifications/notification.worker";
+import { pushNotificationWorker } from "./notifications/push/pushNotification.worker";
 import { cleanupOrphanTempImagesWorker } from "./system/cleanupOrphanTempImages/cleanupOrphanTempImages.worker";
 import { cleanupPendingDeletionAssetsWorker } from "./system/cleanupPendingDeletionAssets/cleanupPendingDeletionAssets.worker";
 import { cleanupUnconfirmedAdminUsersWorker } from "./system/cleanupUnconfirmedAdminUsers/cleanupUnconfirmedAdminUsers.worker";
 import { cleanupDesyncedAccountsWorker } from "./system/cleanupDesyncedAccounts/cleanupDesyncedAccounts.worker";
 import { cleanupExpiredEventInvitationsWorker } from "./system/cleanupExpiredEventInvitations/cleanupExpiredEventInvitations.worker";
 import { eventScheduleLifecycleWorker } from "./system/eventScheduleLifecycle/eventScheduleLifecycle.worker";
+import { eventLifecycleReconcilerWorker } from "./system/eventLifecycleReconciler/eventLifecycleReconciler.worker";
+import { ENV } from "@config/environment";
 import { taskDueReminderWorker } from "./system/taskDueReminder/taskDueReminder.worker";
 import { generateReportWorker } from "./reports/generateReport/generateReport.worker";
 import { checkReportSchedulesWorker } from "./reports/checkReportSchedules/checkReportSchedules.worker";
@@ -32,6 +35,11 @@ const workerCleaningPeriodically = () => {
 };
 
 export const initializeWorkers = async () => {
+    if (!ENV.WORKERS_ENABLED) {
+        console.log("⏸️  (worker) WORKERS_ENABLED=false — este processo não sobe workers BullMQ (apenas enfileira).");
+        return;
+    }
+
      // Limpeza inicial de filas
     //cleanAllQueues().catch(console.error);
 
@@ -41,12 +49,14 @@ export const initializeWorkers = async () => {
     // Inicialização dos Workers
     await sendTransactionalEmailWorker();
     await notificationWorker();
+    await pushNotificationWorker();
     await cleanupOrphanTempImagesWorker();
     await cleanupPendingDeletionAssetsWorker();
     await cleanupUnconfirmedAdminUsersWorker();
     await cleanupDesyncedAccountsWorker();
     await cleanupExpiredEventInvitationsWorker();
     await eventScheduleLifecycleWorker();
+    await eventLifecycleReconcilerWorker();
     await taskDueReminderWorker();
     await generateReportWorker();
     await checkReportSchedulesWorker();

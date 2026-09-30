@@ -115,6 +115,42 @@ const EventImageSchema = new Schema(
   { _id: false }
 );
 
+// LIFECYCLE (Fase 2) — estado operacional do agendador/transições
+const EventLifecycleSchema = new Schema(
+  {
+    startEffectsDoneAt: { type: Date, default: null },
+    endEffectsDoneAt: { type: Date, default: null },
+    jobsSyncedAt: { type: Date, default: null },
+    lastTransitionError: {
+      type: new Schema(
+        {
+          kind: { type: String, enum: ["start", "complete"], required: true },
+          message: { type: String, required: true },
+          at: { type: Date, required: true },
+          attempts: { type: Number, default: 1 },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    cancelledAt: { type: Date, default: null },
+    cancelReason: { type: String, default: null },
+    lastExtension: {
+      type: new Schema(
+        {
+          previousEndAt: { type: Date, required: true },
+          newEndAt: { type: Date, required: true },
+          reason: { type: String, required: true },
+          at: { type: Date, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+  },
+  { _id: false },
+);
+
 // ACADEMIC EVENT SCHEMA
 const AcademicEventSchema = new Schema<AcademicEventDocument>(
   {
@@ -128,6 +164,11 @@ const AcademicEventSchema = new Schema<AcademicEventDocument>(
     // (ver effectiveEventDates.helper.ts). Nunca setados manualmente.
     effectiveStartAt: { type: Date, default: null },
     effectiveEndAt: { type: Date, default: null },
+    // Ciclo de vida (Fase 2) — ver IAcademicEvent. Zerados ao despublicar.
+    extendedEndAt: { type: Date, default: null },
+    actualStartAt: { type: Date, default: null },
+    actualEndAt: { type: Date, default: null },
+    lifecycle: { type: EventLifecycleSchema, default: () => ({}) },
     location: { type: EventLocationSchema, default: null },
     image: { type: EventImageSchema, default: null },
     organizerIds: [{ type: Schema.Types.ObjectId, ref: "User", default: [] }],
@@ -166,6 +207,16 @@ AcademicEventSchema.index({ isPublished: 1 });
 AcademicEventSchema.index({ isFeatured: 1 });
 AcademicEventSchema.index({ status: 1 });
 AcademicEventSchema.index({ effectiveStartAt: 1 });
+// Reconciliador do ciclo de vida (Fase 2): "upcoming com início vencido" / "in_progress com fim vencido".
+// Parciais por isPublished — as queries do reconciliador SEMPRE filtram isPublished:true para usá-los.
+AcademicEventSchema.index(
+  { status: 1, effectiveStartAt: 1 },
+  { partialFilterExpression: { isPublished: true }, name: "lifecycle_status_start" },
+);
+AcademicEventSchema.index(
+  { status: 1, effectiveEndAt: 1 },
+  { partialFilterExpression: { isPublished: true }, name: "lifecycle_status_end" },
+);
 
 // Índices de relacionamento (arrays)
 AcademicEventSchema.index({ organizerIds: 1 });

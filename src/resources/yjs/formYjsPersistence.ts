@@ -1,6 +1,7 @@
 import { IFormSection } from "@app-types/models/form.model.types";
 import { FormRepository } from "@domains/forms/repositories/form.repository";
 import { syncSectionImages } from "@domains/forms/helpers/syncSectionImages.helper";
+import { isFormStructureLocked } from "@domains/forms/helpers/formStructureLock.helper";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { applyResolvedSectionImages, readSectionsFromYMap } from "./formYjsSchema";
 import type { WSSharedDoc } from "./formYjsDoc";
@@ -95,6 +96,13 @@ async function persistFormDoc(doc: WSSharedDoc): Promise<void> {
   const current = await FormRepository.findByIdLean(doc.formId); // persistência Yjs só é pra forms do tipo "event", que sempre têm `_id` no Mongo
   if (!current) {
     console.warn(`(Yjs) Persistência abortada: form ${doc.formId} não encontrado no Mongo.`);
+    return;
+  }
+
+  // Trava autoritativa (lê o status atual do Mongo): form publicado/arquivado nunca tem a estrutura
+  // regravada, mesmo que um cliente desatualizado tenha conseguido editar o doc em memória.
+  if (isFormStructureLocked(current.status)) {
+    console.warn(`(Yjs) Persistência ignorada: form ${doc.formId} está ${current.status} (estrutura congelada).`);
     return;
   }
 

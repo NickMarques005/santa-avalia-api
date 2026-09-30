@@ -260,7 +260,14 @@ export const hardDeleteFormById = (id: string) => FormModel.findByIdAndDelete(id
 export const unsetFormViewToken = (id: string) =>
   FormModel.findByIdAndUpdate(id, { $unset: { viewToken: "" } }, { new: true });
 
+/** `{ _id, status }` de vários forms de uma vez — checagem de prontidão de publicação do evento (sem N+1). */
+export const findFormStatusesByIds = (ids: Array<string | Types.ObjectId>) =>
+  FormModel.find({ _id: { $in: ids } })
+    .select("_id status")
+    .lean();
+
 export const FormRepository = {
+  findStatusesByIds: findFormStatusesByIds,
   create: createForm,
   findById: findFormById,
   findByIdLean: findFormByIdLean,

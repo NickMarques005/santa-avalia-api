@@ -2,6 +2,7 @@ import { Worker } from "bullmq";
 import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
 import { cleanupDesyncedAccountsProcessor } from "./cleanupDesyncedAccounts.processor";
 import { scheduleCleanupDesyncedAccountsJob } from "./cleanupDesyncedAccounts.job";
+import { trackWorker } from "@resources/queues/workers/workerRegistry";
 
 const CLEANUP_QUEUE_NAME = "cleanup-desynced-accounts";
 
@@ -16,6 +17,8 @@ export const cleanupDesyncedAccountsWorker = async () => {
       concurrency: 1,
     },
   );
+
+  trackWorker(worker);
 
   worker.on("completed", (job) => {
     console.log(`✅ (cleanup-desynced) Job de reconciliação concluído (ID: ${job.id})`);

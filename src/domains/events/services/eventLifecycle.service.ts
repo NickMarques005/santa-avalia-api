@@ -12,28 +12,42 @@ import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import generateEventSlug from "@utils/helpers/generate/generateResourceSlug.helper";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
-import { getSocketIO } from "@resources/socket";
-import { emitToRoom } from "@resources/socket/utils/emit";
 import {
-  EventLifecycleSocketPayload,
   EventLifecycleSubType,
+  EventPublishSchedule,
 } from "@app-types/features/event/event.socket.types";
 import { checkAndNotifyMainTaskProgress } from "./eventMainTasks.service";
 import { EventActivityKind } from "@app-types/features/activity/activity.types";
 import { CreateEventResponse } from "../dtos/eventCore.dto";
 import {
   cancelEventLifecycleJobs,
-  scheduleEventEndJob,
-  scheduleEventStartJob,
+  syncEventLifecycleJobs,
 } from "@resources/queues/workers/system/eventScheduleLifecycle/eventScheduleLifecycle.job";
+import { computeEventReadiness, computePublishSchedule } from "./eventPublishReadiness.service";
+import { emitEventLifecycleSocket } from "../helpers/emitEventLifecycleSocket.helper";
+import { DEFAULT_EVENT_TIMEZONE } from "../helpers/effectiveEventDates.helper";
+import { formatEventDateTime } from "../helpers/eventDateFormat.helper";
+import { NotificationService } from "@domains/notifications/services/notification.service";
+import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
+import { EVALUATION_PENDING_STATUSES, EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
+import type { EventReadinessIssue } from "@app-types/features/event/event.readiness.types";
+import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
+import { HttpError, UnprocessableEntityError } from "@utils/errors";
 
-const EVENT_LIFECYCLE_ACTIVITY: Record<
-  EventLifecycleSubType,
-  {
-    kind: EventActivityKind;
-    actorMessage: (actorName: string, eventName: string) => string;
-    fallbackMessage: (eventName: string) => string;
-  }
+/** Código devolvido quando publicar é recusado por pendências (o front abre o diálogo de pendências). */
+export const EVENT_NOT_READY_CODE = "EVENT_NOT_READY";
+/** Código devolvido quando despublicar é recusado por haver avaliações em andamento/concluídas. */
+export const EVENT_HAS_EVALUATIONS_CODE = "EVENT_HAS_EVALUATIONS";
+
+const EVENT_LIFECYCLE_ACTIVITY: Partial<
+  Record<
+    EventLifecycleSubType,
+    {
+      kind: EventActivityKind;
+      actorMessage: (actorName: string, eventName: string) => string;
+      fallbackMessage: (eventName: string) => string;
+    }
+  >
 > = {
   archived: {
     kind: "event-archived",
@@ -76,35 +90,94 @@ const notifyEventLifecycleChange = async (
   userId: string,
   subType: EventLifecycleSubType,
   kindOverride?: EventActivityKind,
+  extra?: { schedule?: EventPublishSchedule },
 ) => {
   const actingUser = await userRepo.findUserByUid(userId);
   const actor = actingUser ? buildActivityActor(actingUser) : undefined;
   const meta = EVENT_LIFECYCLE_ACTIVITY[subType];
 
-  await recordEventActivity({
-    eventId: event.id,
-    kind: kindOverride ?? meta.kind,
-    scope: "event-info",
-    message: actor
-      ? meta.actorMessage(actor.name, event.name)
-      : meta.fallbackMessage(event.name),
-    entity: {
-      type: "event-info",
-      label: event.name,
-      avatarUrl: event.image?.url ?? null,
-    },
-    actor,
-  });
+  // Subtypes sem entrada aqui (started/completed/…) são transições do agendador: emitem socket mas
+  // o registro de EventActivity delas entra junto com o EventTransitionService (Fase 2).
+  if (meta) {
+    await recordEventActivity({
+      eventId: event.id,
+      kind: kindOverride ?? meta.kind,
+      scope: "event-info",
+      message: actor
+        ? meta.actorMessage(actor.name, event.name)
+        : meta.fallbackMessage(event.name),
+      entity: {
+        type: "event-info",
+        label: event.name,
+        avatarUrl: event.image?.url ?? null,
+      },
+      actor,
+    });
+  }
 
-  const payload: EventLifecycleSocketPayload = {
-    kind: "lifecycle",
-    subType,
-    eventId: event.id,
-    updatedAt: event.updatedAt ?? new Date().toISOString(),
-    updatedById: actor?.id ?? userId,
-    ...(subType === "deleted" ? {} : { event }),
-  };
-  emitToRoom(getSocketIO(), `event:${event.id}`, "event:update", payload);
+  emitEventLifecycleSocket(event, subType, actor?.id ?? userId, extra);
+};
+
+/**
+ * Remove os jobs do evento sem nunca falhar a ação do usuário: o estado já mudou e todo processador reconfere
+ * o Mongo antes de agir (job que sobrar vira no-op). Usado em arquivar/excluir.
+ */
+const cancelJobsBestEffort = async (eventId: string, action: string) => {
+  try {
+    await cancelEventLifecycleJobs(eventId);
+  } catch (err) {
+    console.error(`(${action}) Falha ao cancelar jobs de ciclo de vida:`, err);
+  }
+};
+
+/**
+ * Avisa os membros do evento (menos quem executou a ação) — notificações #6 (publicado, só in-app) e
+ * #12 (despublicado, P0 in-app + push). Os canais reais saem da política + preferências de cada
+ * destinatário no processador de notificações; aqui só se escolhe o gatilho. `dedupeKey` inclui o
+ * instante da ação para que publicar → despublicar → publicar de novo notifique de novo, mas um retry
+ * do mesmo request não duplique.
+ */
+const notifyMembersOfLifecycleChange = async (
+  event: AcademicEvent,
+  actorUid: string,
+  opts: {
+    trigger: "event_published" | "event_schedule_changed";
+    subType: "published" | "unpublished";
+    title: string;
+    message: string;
+    dedupeKey: string;
+  },
+) => {
+  const [actorOid, actingUser] = await Promise.all([
+    resolveUserObjectId(actorUid),
+    userRepo.findUserByUid(actorUid),
+  ]);
+  const actor = actingUser ? buildActivityActor(actingUser) : undefined;
+  const recipients = (event.memberIds ?? [])
+    .map(String)
+    .filter((memberId) => memberId !== String(actorOid ?? ""));
+
+  await Promise.allSettled(
+    recipients.map((memberId) =>
+      NotificationService.dispatchNotification({
+        userId: memberId,
+        title: opts.title,
+        message: opts.message,
+        type: "event",
+        trigger: opts.trigger,
+        subType: opts.subType,
+        dedupeKey: opts.dedupeKey,
+        content: {
+          eventId: event.id,
+          eventName: event.name,
+          eventDate: event.effectiveStartAt ?? undefined,
+          actor: actor
+            ? { id: actor.id, name: actor.name, avatarUrl: actor.avatarUrl ?? undefined }
+            : undefined,
+        },
+      }),
+    ),
+  );
 };
 
 /**
@@ -121,6 +194,9 @@ export const archiveEvent = async (eventId: string, userId: string) => {
     user?._id as Types.ObjectId | undefined,
   );
   if (!updated) throw new ConflictError("Evento já está arquivado.");
+
+  // Evento arquivado não transiciona sozinho (o serviço de transição ignora arquivados); sem jobs soltos.
+  await cancelJobsBestEffort(eventId, "archiveEvent");
 
   const mapped = formatEntityId(updated, {
     removeV: true,
@@ -149,6 +225,14 @@ export const unarchiveEvent = async (eventId: string, userId: string) => {
   const updated = await eventLifecycleRepo.unarchiveEvent(eventId);
   if (!updated) throw new ConflictError("Evento não está arquivado.");
 
+  // Volta a ser agendável: recria os jobs a partir do Mongo (se já passou do horário, o reconciliador/job
+  // imediato executa a transição vencida). Best-effort — o reconciliador cura de qualquer forma.
+  try {
+    await syncEventLifecycleJobs(updated.toObject() as never);
+  } catch (err) {
+    console.error("(unarchiveEvent) Falha ao recriar jobs de ciclo de vida:", err);
+  }
+
   const mapped = formatEntityId(updated, {
     removeV: true,
     dateToIso: true,
@@ -165,36 +249,70 @@ export const unarchiveEvent = async (eventId: string, userId: string) => {
   return mapped;
 };
 
+export interface PublishEventResult {
+  event: AcademicEvent;
+  schedule: EventPublishSchedule;
+  /** Avisos não bloqueantes (ex.: sem descrição) que existiam no momento de publicar. */
+  warnings: EventReadinessIssue[];
+}
+
 /**
- * Publica o evento (RDN 3.5, Fase 6a) — exige `period` válido com
- * `effectiveStartAt/EndAt` computados. Efeito colateral: o evento ganha os
- * jobs delayed `event-start`/`event-end`. Como `period` fica travado após a
- * publicação (ver `updateEventInfo`), os jobs só são criados uma vez.
+ * Publica o evento (Fase 1). Sequência:
+ * 1. Estado: não arquivado/removido/publicado e em `draft`.
+ * 2. Prontidão recalculada AQUI (fonte única — nunca confia no front): qualquer blocker → 422 com a
+ *    lista em `data` (`EVENT_NOT_READY`). Isso inclui `end` no passado; `start` no passado é permitido
+ *    (o job de start roda na hora e o de end sempre passa pelo start antes).
+ * 3. Transição atômica `draft → upcoming` (guarda contra publicação concorrente).
+ * 4. Sincroniza os jobs do ciclo de vida (`syncEventLifecycleJobs`: start, end, lembretes, "falta pouco").
+ *    Falha ao agendar DESFAZ a publicação (compensação) — o organizador fica sabendo na hora, em vez de ter um
+ *    evento "publicado" que não vai iniciar sozinho. Isso se mantém na Fase 2 de propósito: o reconciliador
+ *    também roda sobre o Redis, então ele cura a PERDA posterior de jobs, não um Redis que recusa agendar agora.
+ * 5. Efeitos: activity + socket `published` (com a agenda) e notificação #6 aos membros. Como `period`
+ *    fica travado após publicar (ver `updateEventInfo`), os jobs só nascem uma vez por publicação.
  */
-export const publishEvent = async (eventId: string, userId: string) => {
+export const publishEvent = async (eventId: string, userId: string): Promise<PublishEventResult> => {
   if (!Types.ObjectId.isValid(eventId))
     throw new BadRequestError("ID inválido.");
 
   const event = await eventCoreRepo.findEventById(eventId);
   if (!event) throw new NotFoundError("Evento não encontrado.");
-  if (!event.period || !event.effectiveStartAt || !event.effectiveEndAt) {
-    throw new BadRequestError(
-      "Evento precisa de um período válido para ser publicado.",
+  const source = event.toObject() as unknown as Record<string, any>;
+
+  if (source.isArchived) throw new ConflictError("Evento arquivado — desarquive para publicar.", "EVENT_ARCHIVED");
+  if (source.isPublished) throw new ConflictError("Evento já está publicado.");
+  if (source.status && source.status !== "draft") {
+    throw new ConflictError(`Evento com status "${source.status}" não pode ser publicado.`);
+  }
+
+  const readiness = await computeEventReadiness(source as any);
+  if (!readiness.canPublish) {
+    const blockers = readiness.issues.filter((i) => i.severity === "blocker");
+    throw new UnprocessableEntityError(
+      `O evento tem ${blockers.length} ${blockers.length === 1 ? "pendência" : "pendências"} que impedem a publicação.`,
+      EVENT_NOT_READY_CODE,
+      readiness,
     );
   }
 
   const updated = await eventLifecycleRepo.publishEvent(eventId);
   if (!updated) throw new ConflictError("Evento já está publicado.");
 
+  const schedule = computePublishSchedule(updated)!;
   try {
-    await Promise.all([
-      scheduleEventStartJob(eventId, updated.effectiveStartAt as Date),
-      scheduleEventEndJob(eventId, updated.effectiveEndAt as Date),
-    ]);
+    await syncEventLifecycleJobs(updated.toObject() as never);
   } catch (err) {
-    // Best-effort: a publicação já foi persistida — não reverte, só loga.
-    // Idealmente teria reconciliação de jobs órfãos, fora de escopo aqui.
-    console.error("(publishEvent) Falha ao agendar jobs de ciclo de vida:", err);
+    console.error("(publishEvent) Falha ao agendar jobs de ciclo de vida — desfazendo a publicação:", err);
+    try {
+      await eventLifecycleRepo.unpublishEvent(eventId);
+      await cancelEventLifecycleJobs(eventId);
+    } catch (rollbackErr) {
+      console.error("(publishEvent) Falha ao desfazer a publicação após erro de agendamento:", rollbackErr);
+    }
+    throw new HttpError(
+      "Não foi possível agendar o início e o fim do evento. A publicação foi desfeita — tente novamente em instantes.",
+      503,
+      "EVENT_SCHEDULE_FAILED",
+    );
   }
 
   const mapped = formatEntityId(updated, {
@@ -203,22 +321,36 @@ export const publishEvent = async (eventId: string, userId: string) => {
     deep: true,
   }) as AcademicEvent;
 
-  notifyEventLifecycleChange(mapped, userId, "published").catch((err) => {
+  notifyEventLifecycleChange(mapped, userId, "published", undefined, { schedule }).catch((err) => {
     console.error(
       "(publishEvent) Falha ao registrar activity/emitir socket:",
       err,
     );
   });
+  notifyMembersOfLifecycleChange(mapped, userId, {
+    trigger: "event_published",
+    subType: "published",
+    title: "Evento publicado",
+    message: schedule.startsImmediately
+      ? `O evento "${mapped.name}" foi publicado e já está em andamento.`
+      : `O evento "${mapped.name}" foi publicado e começa em ${formatEventDateTime(schedule.scheduledStartAt)}.`,
+    dedupeKey: `event-published:${mapped.id}:${new Date(mapped.publishedAt ?? Date.now()).getTime()}`,
+  }).catch((err) => {
+    console.error("(publishEvent) Falha ao notificar membros:", err);
+  });
   // published (EventMainTask) virou true com essa publicação.
   checkAndNotifyMainTaskProgress(mapped.id, userId);
 
-  return mapped;
+  return {
+    event: mapped,
+    schedule,
+    warnings: readiness.issues.filter((i) => i.severity === "warning"),
+  };
 };
 
 /**
- * Despublica o evento. Checagem de "sessões em andamento" foi removida
- * junto com o sistema antigo de Occurrence — bloqueio equivalente por
- * Evaluation em andamento é escopo de Tarefa 4, não implementado ainda.
+ * Despublica o evento. Bloqueia (409 `EVENT_HAS_EVALUATIONS`) se já houver avaliação em andamento,
+ * pausada ou concluída — o override de emergência (organizador/admin) é o único caminho nesse caso.
  */
 export const unpublishEvent = async (eventId: string, userId: string) => {
   if (!Types.ObjectId.isValid(eventId))
@@ -227,11 +359,11 @@ export const unpublishEvent = async (eventId: string, userId: string) => {
   const event = await eventCoreRepo.findEventById(eventId);
   if (!event) throw new NotFoundError("Evento não encontrado.");
 
-  return unpublishEventInternal(eventId, userId, "unpublished");
+  return unpublishEventInternal(eventId, userId, { override: false });
 };
 
 /**
- * Despublica ignorando a checagem de sessões em andamento/concluídas — ação
+ * Despublica ignorando a guarda de avaliações em andamento/concluídas — ação
  * de risco elevado, só organizer/admin (garantido pelo middleware de rota,
  * não `canPublish`). Sempre grava EventActivity com kind próprio.
  */
@@ -242,19 +374,59 @@ export const emergencyUnpublishEvent = async (eventId: string, userId: string) =
   const event = await eventCoreRepo.findEventById(eventId);
   if (!event) throw new NotFoundError("Evento não encontrado.");
 
-  return unpublishEventInternal(eventId, userId, "unpublished", "event-emergency-unpublished");
+  return unpublishEventInternal(eventId, userId, {
+    override: true,
+    kindOverride: "event-emergency-unpublished",
+  });
 };
 
 const unpublishEventInternal = async (
   eventId: string,
   userId: string,
-  subType: EventLifecycleSubType,
-  kindOverride?: EventActivityKind,
+  opts: { override: boolean; kindOverride?: EventActivityKind },
 ) => {
+  // Evento que já terminou não volta a rascunho (ressuscitaria um encerrado/cancelado e o reagendaria).
+  const current = await eventCoreRepo.findEventById(eventId);
+  if (current?.isPublished && (current.status === "completed" || current.status === "cancelled")) {
+    throw new ConflictError(
+      `Evento ${current.status === "completed" ? "encerrado" : "cancelado"} não pode ser despublicado.`,
+      "EVENT_ALREADY_FINISHED",
+    );
+  }
+
+  if (!opts.override) {
+    const startedEvaluations = await EvaluationsRepository.countByEventAndStatuses(
+      eventId,
+      EVALUATION_STARTED_STATUSES,
+    );
+    if (startedEvaluations > 0) {
+      throw new ConflictError(
+        `O evento tem ${startedEvaluations} ${startedEvaluations === 1 ? "avaliação em andamento ou concluída" : "avaliações em andamento ou concluídas"} — despublicar exige o override de emergência (organizador/admin).`,
+        EVENT_HAS_EVALUATIONS_CODE,
+        { startedEvaluations },
+      );
+    }
+  }
+
   const updated = await eventLifecycleRepo.unpublishEvent(eventId);
   if (!updated) throw new ConflictError("Evento não está publicado.");
 
-  await cancelEventLifecycleJobs(eventId);
+  // Best-effort: o estado já voltou a `draft` e os processadores conferem o status antes de agir (job
+  // que sobrar vira no-op); republicar remove jobs antigos antes de agendar (`syncEventLifecycleJobs`).
+  try {
+    await cancelEventLifecycleJobs(eventId);
+  } catch (err) {
+    console.error("(unpublishEvent) Falha ao cancelar jobs de ciclo de vida:", err);
+  }
+
+  // Evento em `draft` não é avaliável: apaga as avaliações ainda sem trabalho (evento despublicado estando
+  // `in_progress`). Republicar → `event-start` → `bulkCreateEvaluationsForEvent` recria as dos projetos publicados.
+  // Iniciadas/concluídas (só no override de emergência) ficam. Best-effort, como o cancelamento de jobs.
+  try {
+    await EvaluationsRepository.deleteByEventAndStatuses(eventId, EVALUATION_PENDING_STATUSES);
+  } catch (err) {
+    console.error("(unpublishEvent) Falha ao descartar Evaluations pendentes:", err);
+  }
 
   const mapped = formatEntityId(updated, {
     removeV: true,
@@ -262,11 +434,20 @@ const unpublishEventInternal = async (
     deep: true,
   }) as AcademicEvent;
 
-  notifyEventLifecycleChange(mapped, userId, subType, kindOverride).catch((err) => {
+  notifyEventLifecycleChange(mapped, userId, "unpublished", opts.kindOverride).catch((err) => {
     console.error(
       "(unpublishEvent) Falha ao registrar activity/emitir socket:",
       err,
     );
+  });
+  notifyMembersOfLifecycleChange(mapped, userId, {
+    trigger: "event_schedule_changed",
+    subType: "unpublished",
+    title: "Evento despublicado",
+    message: `O evento "${mapped.name}" foi despublicado e voltou a ser rascunho.`,
+    dedupeKey: `event-unpublished:${mapped.id}:${new Date(mapped.updatedAt ?? Date.now()).getTime()}`,
+  }).catch((err) => {
+    console.error("(unpublishEvent) Falha ao notificar membros:", err);
   });
 
   return mapped;
@@ -286,6 +467,7 @@ export const deleteEvent = async (eventId: string, userId: string) => {
     user?._id as Types.ObjectId | undefined,
   );
   if (!deleted) throw new NotFoundError("Evento não encontrado para remover.");
+  await cancelJobsBestEffort(eventId, "deleteEvent");
 
   // Imagem não é deletada no soft delete — só quando o admin excluir de vez
   // via adminEventManagement (a implementar), junto com o hard delete.

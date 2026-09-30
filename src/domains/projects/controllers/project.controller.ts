@@ -188,6 +188,20 @@ export const projectController = {
     });
   }),
 
+  // Bulk-publish: 1 endpoint só; cada projeto passa pelas regras do publish singular e falha isolado.
+  publishManyProjects: asyncHandler(async (req: Request, res: Response) => {
+    const eventId = req.params.eventId;
+    const uid = req.user!.uid;
+    const { ids } = BulkProjectIdsDto.parse(req.body);
+    const result = await ProjectService.publishManyProjectsService(ids, eventId, uid);
+    return handleSuccess({
+      res,
+      message: `${result.published.length} projeto(s) publicado(s)${result.failed.length ? `, ${result.failed.length} falharam` : ""}`,
+      data: result,
+      type: "project",
+    });
+  }),
+
   // Bulk-archive: 1 endpoint só, mesmo padrão de deleteManyProjects.
   archiveManyProjects: asyncHandler(async (req: Request, res: Response) => {
     const eventId = req.params.eventId;

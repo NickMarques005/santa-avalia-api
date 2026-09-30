@@ -17,6 +17,11 @@ export interface EventSession {
   location?: string | null;
   isVirtual?: boolean | null;
   orphaned: boolean;
+  /**
+   * Derivado de `startsAt/endsAt` × agora a cada leitura (nunca persistido, sem job de transição) — ver
+   * `getEventSessionStatus`. Mesmos valores do filtro `status` da listagem.
+   */
+  status: "upcoming" | "ongoing" | "ended";
   createdAt: string;
   updatedAt?: string;
 }

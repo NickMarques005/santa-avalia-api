@@ -19,6 +19,9 @@ import { EventResourceSubType } from "@app-types/features/event/event.socket.typ
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
 import { FormAssignmentService } from "@domains/formAssignments/services/formAssignment.service";
 import { FormModel } from "@domains/forms/models/form.model";
+import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
+import { EVALUATION_PENDING_STATUSES, EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
+import { createEvaluationsForProject } from "@domains/evaluations/services/evaluation.service";
 import { DisciplineRepository } from "@domains/discipline/repositories/discipline.repository";
 import { withAvatarUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
 import { createEntityFormatter } from "@utils/helpers/format/entityFormatter.helper";
@@ -176,8 +179,11 @@ export const getProjectDetailService = async (
   eventId: string,
 ): Promise<Project & { recentActivity: EventActivityLogEntry[] }> => {
   const project = await assertProjectBelongsToEvent(id, eventId);
-  const recentActivity = await getRecentActivityForResource(eventId, "projectId", project.id);
-  return { ...project, recentActivity };
+  const [recentActivity, startedCount] = await Promise.all([
+    getRecentActivityForResource(eventId, "projectId", project.id),
+    countCompletedEvaluationsForProject(project.id),
+  ]);
+  return { ...project, hasStartedEvaluations: startedCount > 0, recentActivity };
 };
 
 /**
@@ -250,6 +256,11 @@ export const listProjectsService = async (opts: {
     ? new Set(await FormAssignmentRepository.findScheduledProjectIdsByEvent(opts.eventId))
     : null;
 
+  // Idem: 1 query pro evento inteiro pra anotar `hasStartedEvaluations` (bloqueia excluir no front).
+  const startedProjectIds = opts.eventId
+    ? new Set(await EvaluationsRepository.findProjectIdsWithStatusesByEvent(opts.eventId, EVALUATION_STARTED_STATUSES))
+    : null;
+
   let includeIds = opts.ids ?? null;
   if (opts.scheduled === true && scheduledProjectIds) {
     const scheduledArr = Array.from(scheduledProjectIds);
@@ -274,6 +285,7 @@ export const listProjectsService = async (opts: {
   items = items.map((p) => ({
     ...p,
     isScheduled: Boolean(p.isPublished && scheduledProjectIds?.has(p.id)),
+    hasStartedEvaluations: Boolean(startedProjectIds?.has(p.id)),
   }));
   if (opts.includeCompactDisciplines) {
     items = await attachCompactDisciplines(items, opts.eventId);
@@ -351,13 +363,45 @@ export const updateProjectService = async (
 // existe mais no modelo novo. Abaixo, a publicação de verdade (RDN 3.6).
 
 /**
- * Publica o projeto (`isPublished: false → true`) — trava a configuração
- * (disciplinas/formulários/avaliadores). Exige, nesta ordem:
+ * Publica o projeto (`isPublished: false → true`) — trava vínculos de formulário e
+ * avaliadores (FormAssignment), além de excluir/arquivar o projeto e excluir/arquivar/
+ * despublicar os formulários vinculados. Nome, descrição, imagem, membros, data de entrega
+ * e disciplinas seguem editáveis (não mudam o que/quem/como é avaliado). Exige, nesta ordem:
  * 1. Ao menos 1 FormAssignment vinculado ao projeto.
  * 2. Cada FormAssignment referencia um Form com status "published".
  * 3. Soma de relativeWeight dos FormAssignments = 100, SE algum estiver definido.
  */
-export const publishProjectService = async (id: string, actorId?: string | null): Promise<Project> => {
+/**
+ * Projeto publicado com o evento já `in_progress` (criado/republicado depois do `event-start`) → gera na hora as
+ * avaliações dele; `createEvaluationsForProject` ignora evento que não está em andamento (o `event-start` cobre
+ * os demais casos). Best-effort: o projeto já está publicado e a criação é idempotente — falhar aqui só loga.
+ */
+const materializeEvaluationsOnPublish = async (eventId: string, projectId: string): Promise<void> => {
+  try {
+    await createEvaluationsForProject(eventId, projectId);
+  } catch (err) {
+    console.error("(publishProjectService) Falha ao criar Evaluations do projeto publicado:", err);
+  }
+};
+
+/**
+ * Projeto despublicado sai da avaliação: apaga as avaliações ainda sem trabalho (`scheduled`/`available`) pra não
+ * sobrarem pro avaliador. Iniciadas/concluídas ficam (só existem no override de emergência) e `not_evaluated`/
+ * `no_show` ficam como histórico. Republicar recria as pendentes. Best-effort, como `materializeEvaluationsOnPublish`.
+ */
+const discardPendingEvaluationsOnUnpublish = async (projectId: string): Promise<void> => {
+  try {
+    await EvaluationsRepository.deleteByProjectAndStatuses(projectId, EVALUATION_PENDING_STATUSES);
+  } catch (err) {
+    console.error("(unpublishProjectService) Falha ao descartar Evaluations pendentes do projeto:", err);
+  }
+};
+
+export const publishProjectService = async (
+  id: string,
+  actorId?: string | null,
+  opts?: { skipActivity?: boolean },
+): Promise<Project> => {
   const project = await getProjectByIdService(id);
   if (project.isPublished) throw new ConflictError("Projeto já está publicado.");
 
@@ -385,35 +429,78 @@ export const publishProjectService = async (id: string, actorId?: string | null)
 
   const updated = await ProjectRepository.updateById(id, { isPublished: true, publishedAt: new Date() });
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
+  await materializeEvaluationsOnPublish(String(updated.eventId), id);
   const projectOut = fmt<Project>(updated);
-  notifyProjectChange(projectOut, actorId, "project_published", "project-published", `Projeto "${projectOut.name}" foi publicado.`);
+  notifyProjectChange(projectOut, actorId, "project_published", "project-published", `Projeto "${projectOut.name}" foi publicado.`, opts);
   return projectOut;
 };
 
-/**
- * Checa quantas Evaluation "completed" existem vinculadas a algum
- * FormAssignment do projeto. `Evaluation` ainda não tem campo `status` nem
- * link a FormAssignment (Tarefa 4 implementa isso de verdade) — por ora
- * sempre retorna 0, um no-op preparado que não bloqueia nada ainda.
- */
-export const countCompletedEvaluationsForProject = async (_projectId: string): Promise<number> => {
-  return 0;
+export type PublishManyProjectsResult = {
+  published: string[];
+  failed: { id: string; reason: string }[];
 };
 
-/** Despublica livremente, a menos que já haja Evaluation "completed" vinculada — nesse caso, exige override de emergência. */
+/**
+ * Bulk-publish — mesmo padrão de `archiveManyProjectsService`: cada id passa pelas MESMAS regras do
+ * publish singular (vínculo, forms publicados, pesos) e falha isoladamente, sem abortar o lote; 1
+ * única EventActivity resume os publicados (cada um ainda emite seu socket individual).
+ */
+export const publishManyProjectsService = async (
+  ids: string[],
+  eventId: string,
+  actorId?: string | null,
+): Promise<PublishManyProjectsResult> => {
+  const published: string[] = [];
+  const failed: { id: string; reason: string }[] = [];
+
+  for (const id of ids) {
+    try {
+      await assertProjectBelongsToEvent(id, eventId);
+      await publishProjectService(id, actorId, { skipActivity: true });
+      published.push(id);
+    } catch (err: any) {
+      failed.push({ id, reason: err?.message || "Erro ao publicar projeto" });
+    }
+  }
+
+  if (published.length > 0) {
+    await recordBulkActivity(
+      eventId,
+      actorId,
+      "project-published",
+      "project",
+      buildBulkActivityMessage(published.length, "projeto", "projetos", "publicado", "publicados"),
+    );
+  }
+
+  return { published, failed };
+};
+
+/**
+ * Quantas Evaluation (não descartadas) do projeto já carregam trabalho do avaliador — em andamento,
+ * pausadas ou concluídas (`EVALUATION_STARTED_STATUSES`). Avaliações apenas `scheduled`/`available`
+ * (criadas no início do evento, ainda sem resposta) não contam: despublicar não perde nada.
+ * (Nome mantido por compatibilidade com o export abaixo.)
+ */
+export const countCompletedEvaluationsForProject = async (projectId: string): Promise<number> => {
+  return EvaluationsRepository.countByProjectAndStatuses(projectId, EVALUATION_STARTED_STATUSES);
+};
+
+/** Despublica livremente, a menos que já haja Evaluation em andamento/concluída — nesse caso, exige override de emergência. */
 export const unpublishProjectService = async (id: string, actorId?: string | null): Promise<Project> => {
   const project = await getProjectByIdService(id);
   if (!project.isPublished) throw new ConflictError("Projeto não está publicado.");
 
-  const completedCount = await countCompletedEvaluationsForProject(id);
-  if (completedCount > 0) {
+  const startedCount = await countCompletedEvaluationsForProject(id);
+  if (startedCount > 0) {
     throw new ConflictError(
-      "Este projeto tem avaliações concluídas vinculadas — use o override de emergência (organizador/admin).",
+      "Este projeto tem avaliações em andamento ou concluídas — use o override de emergência (organizador/admin).",
     );
   }
 
   const updated = await ProjectRepository.updateById(id, { isPublished: false, publishedAt: null });
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
+  await discardPendingEvaluationsOnUnpublish(id);
   const projectOut = fmt<Project>(updated);
   notifyProjectChange(projectOut, actorId, "project_unpublished", "project-unpublished", `Projeto "${projectOut.name}" foi despublicado.`);
   return projectOut;
@@ -431,6 +518,7 @@ export const emergencyUnpublishProjectService = async (id: string, actorId?: str
 
   const updated = await ProjectRepository.updateById(id, { isPublished: false, publishedAt: null });
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
+  await discardPendingEvaluationsOnUnpublish(id);
   const projectOut = fmt<Project>(updated);
   notifyProjectChange(
     projectOut,
@@ -447,6 +535,13 @@ export const archiveProjectService = async (
   archivedBy?: string | null,
   opts?: { skipActivity?: boolean },
 ): Promise<Project> => {
+  // Arquivar tira o projeto de circulação; com avaliadores já escalados, o caminho é despublicar antes
+  // (o que passa pela checagem de avaliações iniciadas / override de emergência).
+  const current = await ProjectRepository.findById(id);
+  if (current?.isPublished) {
+    throw new ConflictError("Projeto publicado não pode ser arquivado — despublique-o primeiro.");
+  }
+
   const archivedByOid = await resolveUserObjectId(archivedBy);
   const archived = await ProjectRepository.setArchived(id, true, archivedByOid);
   if (!archived) throw new NotFoundError("Projeto não encontrado.");
@@ -475,6 +570,21 @@ export const deleteProjectService = async (
   opts?: { skipActivity?: boolean },
 ): Promise<Project | null> => {
   if (!Types.ObjectId.isValid(id)) throw new BadRequestError("ID inválido.");
+
+  // Excluir apaga os vínculos (e as designações de sessão) e deixaria as Evaluation órfãs. Por isso:
+  // publicado → despublicar antes; com avaliação iniciada → nunca exclui (arquiva, preservando o trabalho
+  // dos avaliadores). Vale para soft e hard delete.
+  const current = await ProjectRepository.findById(id);
+  if (current) {
+    if ((await countCompletedEvaluationsForProject(id)) > 0) {
+      throw new ConflictError(
+        "Este projeto tem avaliações em andamento ou concluídas e não pode ser excluído. Para preservá-las, arquive o projeto (despublicando-o antes, se estiver publicado).",
+      );
+    }
+    if (current.isPublished) {
+      throw new ConflictError("Projeto publicado não pode ser excluído — despublique-o primeiro.");
+    }
+  }
 
   if (hard) {
     const d = await ProjectRepository.deleteById(id);
@@ -626,6 +736,7 @@ export const ProjectService = {
   listProjectsService,
   updateProjectService,
   publishProjectService,
+  publishManyProjectsService,
   countCompletedEvaluationsForProject,
   unpublishProjectService,
   emergencyUnpublishProjectService,

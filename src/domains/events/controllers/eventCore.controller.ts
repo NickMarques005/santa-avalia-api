@@ -75,27 +75,6 @@ export const eventCoreController = {
     }
   }),
 
-  // Mantido para compatibilidade com PUT /:id legado
-  updateEvent: asyncHandler(async (req: Request, res: Response) => {
-    try {
-      const id = req.params.id;
-      const updates = req.body;
-      const updated = await eventCoreService.modifyEvent(id, updates);
-      return handleSuccess({
-        res,
-        message: "Evento atualizado",
-        data: updated,
-        type: "event",
-      });
-    } catch (error: any) {
-      return handleError({
-        res,
-        status: error.statusCode || 500,
-        error: error.message || "Erro ao atualizar evento",
-      });
-    }
-  }),
-
   // Retorna o evento já carregado pelo loadEvent. "private" é a única
   // visibilidade que bloqueia acesso direto por id — "unlisted" só fica de
   // fora de listagem/busca, mas é acessível por quem já tem o id.

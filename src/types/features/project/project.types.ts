@@ -82,6 +82,13 @@ export interface ProjectBase {
    * Ver `listProjectsService`/`FormAssignmentRepository.findScheduledProjectIdsByEvent`.
    */
   isScheduled?: boolean;
+
+  /**
+   * Computado na leitura (nunca persistido): o projeto tem avaliação (não descartada) em andamento,
+   * pausada ou concluída (`EVALUATION_STARTED_STATUSES`). Nesse caso o projeto não pode ser excluído
+   * (só arquivado) e despublicar exige o override de emergência — o front usa pra bloquear com motivo.
+   */
+  hasStartedEvaluations?: boolean;
 }
 
 /** Projeto com audit (createdAt/updatedAt) */

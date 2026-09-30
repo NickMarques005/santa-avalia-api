@@ -1,2 +1,2 @@
 export * as firebaseAuthService from "./services/firebaseAuth.service";
-export { firebaseAuth } from "./config/firebase.config";
+export { firebaseAuth, firebaseMessaging } from "./config/firebase.config";

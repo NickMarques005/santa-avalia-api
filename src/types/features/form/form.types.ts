@@ -275,7 +275,18 @@ export interface FormBase {
    * form.services.ts — nunca persistido. Só populado pra forms type
    * "event"; "single" sempre `[]`.
    */
-  projects?: { id: string; name: string; avatarUrl: string | null }[];
+  projects?: FormLinkedProjectSummary[];
+}
+
+/**
+ * Resumo do projeto vinculado a um form. `isPublished` alimenta a trava do
+ * front: form ligado a projeto publicado não pode ser excluído/arquivado/despublicado.
+ */
+export interface FormLinkedProjectSummary {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  isPublished: boolean;
 }
 
 export type Form = WithAudit<WithLifecycle<FormBase>>;

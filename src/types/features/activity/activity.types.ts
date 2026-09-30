@@ -86,7 +86,12 @@ export type EventActivityKind =
   | "project-unarchived"
   | "event-published"
   | "event-unpublished"
-  | "event-emergency-unpublished";
+  | "event-emergency-unpublished"
+  | "event-started"
+  | "event-completed"
+  | "event-cancelled"
+  | "event-extended"
+  | "event-lifecycle-failed";
 
 export type EventActivityScope =
   | "event-info"
@@ -170,6 +175,11 @@ export const EVENT_ACTIVITY_SEVERITY_BASE: Partial<
   "event-published": "info",
   "event-unpublished": "warning",
   "event-emergency-unpublished": "critical",
+  "event-started": "info",
+  "event-completed": "info",
+  "event-cancelled": "critical",
+  "event-extended": "warning",
+  "event-lifecycle-failed": "critical",
   "task-created": "info",
   "task-completed": "info",
   "task-updated": "info",

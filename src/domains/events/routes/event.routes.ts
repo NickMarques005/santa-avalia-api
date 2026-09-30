@@ -88,8 +88,9 @@ eventRouter.patch("/:id/settings", loadEvent, requireEventPermission("canManageS
 // Toggle de destaque do evento (apenas administrador)
 eventRouter.patch("/:id/featured", loadEvent, checkRoleMiddleware(["administrador"]), eventFeaturedController.toggleEventFeatured);
 
-// PUT mantido para compatibilidade — sem validacao de permissao granular por enquanto
-eventRouter.put("/:id", eventCoreController.updateEvent);
+// (O PUT /:id legado foi removido na Fase 1.E: aceitava `status`/`isPublished`/`period` crus sem checar
+// permissão nem evento arquivado, contornando publish/unpublish. Nenhum caller do front o usava —
+// edição de info é sempre PATCH /:id/info; publicação, POST /:id/publish.)
 
 // Arquivar / desarquivar evento (reversível, apenas com permissao canEditEvent)
 eventRouter.patch("/:id/archive", loadEvent, requireEventPermission("canEditEvent"), eventLifecycleController.archiveEvent);
@@ -97,9 +98,20 @@ eventRouter.patch("/:id/unarchive", loadEvent, requireEventPermission("canEditEv
 
 // Publicar / despublicar evento (RDN 3.5, Fase 6a) — canPublish para o fluxo normal;
 // override de emergência é ação de risco elevado, organizer/admin.
-eventRouter.post("/:id/publish", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.publishEvent);
+// Prontidão de publicação (blockers/warnings) — qualquer membro vê o que falta; é a mesma checagem que o publish reexecuta.
+eventRouter.get("/:id/publish-readiness", loadEvent, requireEventMember, eventLifecycleController.retrievePublishReadiness);
+eventRouter.post("/:id/publish", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.publishEvent);
 eventRouter.post("/:id/unpublish", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.unpublishEvent);
 eventRouter.post("/:id/unpublish/emergency-override", loadEvent, requireOrganizerOrAdmin, eventLifecycleController.emergencyUnpublishEvent);
+
+// Ciclo de vida agendado (Fase 2). O início/fim automáticos vêm do agendador; estas são as ações MANUAIS do
+// organizador (mesmo EventTransitionService do job). `lifecycle` (leitura) mostra horários reais, pendências e
+// o que dá pra fazer agora — base dos botões da Fase 3.
+eventRouter.get("/:id/lifecycle", loadEvent, requireEventMember, eventLifecycleController.retrieveLifecycle);
+eventRouter.post("/:id/start", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.startEvent);
+eventRouter.post("/:id/complete", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.completeEvent);
+eventRouter.post("/:id/extend", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.extendEvent);
+eventRouter.post("/:id/cancel", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.cancelEvent);
 
 // Duplicar evento — clona info básica + settings + disciplinas, sem dados de execução
 eventRouter.post("/:id/duplicate", loadEvent, requireEventPermission("canEditEvent"), eventLifecycleController.duplicateEvent);

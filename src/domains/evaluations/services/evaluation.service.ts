@@ -33,8 +33,72 @@ import {
 } from "@app-types/models/evaluation.model.types";
 import { EventEvaluationSettings } from "@app-types/features/event/event.settings.types";
 import { calculateFormScore, findMissingRequiredQuestions } from "../utils/scoring/scoreCalculator";
+import {
+    AvailabilityReason,
+    SessionWindow,
+    deriveEvaluationStatus,
+    evaluateAvailability,
+    isNotStartedStatus,
+} from "../utils/evaluationAvailability.helper";
+import { formatEventDateTime } from "@domains/events/helpers/eventDateFormat.helper";
 
 const fmt = (doc: unknown): Evaluation => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Evaluation;
+
+type AvailabilityContext = Map<string, { restricted: boolean; window: SessionWindow | null }>;
+
+/**
+ * Flag de restrição + janela da sessão de cada vínculo, em lote (3 queries, não 1 por avaliação). Vínculo sem
+ * sessão fica com `window: null` (nada a restringir). Base da disponibilidade derivada (plano 2.D).
+ */
+const loadAvailabilityContext = async (formAssignmentIds: string[]): Promise<AvailabilityContext> => {
+    const ids = Array.from(new Set(formAssignmentIds));
+    const context: AvailabilityContext = new Map();
+    if (ids.length === 0) return context;
+
+    const [assignments, sessionAssignments] = await Promise.all([
+        FormAssignmentRepository.findRestrictionByIds(ids),
+        ProjectSessionAssignmentRepository.findByFormAssignmentIds(ids),
+    ]);
+    const sessions = sessionAssignments.length
+        ? await EventSessionRepository.findByIds(sessionAssignments.map((sa) => sa.eventSessionId))
+        : [];
+    const sessionById = new Map(sessions.map((session: any) => [String(session._id), session]));
+    const sessionByAssignmentId = new Map(
+        sessionAssignments.map((sa) => [String(sa.formAssignmentId), sessionById.get(String(sa.eventSessionId))]),
+    );
+
+    for (const assignment of assignments) {
+        const session = sessionByAssignmentId.get(String(assignment._id));
+        context.set(String(assignment._id), {
+            restricted: assignment.restrictedToSessionPeriod ?? true,
+            window: session ? { startsAt: session.startsAt, endsAt: session.endsAt } : null,
+        });
+    }
+    return context;
+};
+
+/**
+ * Status efetivo de cada avaliação NESTE instante: `scheduled`/`available` são recalculados a partir da janela
+ * da sessão (o valor persistido só vale no momento da criação e nenhum job o atualiza — D2); os demais status
+ * são fatos já gravados e passam intactos. Não persiste nada.
+ */
+const deriveStatuses = async (
+    rows: { status: EvaluationStatus; formAssignmentId?: Types.ObjectId }[],
+): Promise<EvaluationStatus[]> => {
+    const notStarted = rows.filter((row) => isNotStartedStatus(row.status) && row.formAssignmentId);
+    const context = await loadAvailabilityContext(notStarted.map((row) => String(row.formAssignmentId)));
+    const now = new Date();
+    return rows.map((row) => {
+        const entry = row.formAssignmentId ? context.get(String(row.formAssignmentId)) : undefined;
+        if (!entry || !isNotStartedStatus(row.status)) return row.status;
+        return deriveEvaluationStatus(row.status, evaluateAvailability(entry.restricted, entry.window, now));
+    });
+};
+
+const availabilityBlockedMessage = (reason: AvailabilityReason, window: SessionWindow) =>
+    reason === "before_session"
+        ? `Esta avaliação só abre quando a sessão começar (${formatEventDateTime(window.startsAt)}).`
+        : `A sessão desta avaliação terminou em ${formatEventDateTime(window.endsAt)} e a avaliação não foi iniciada — fale com um organizador.`;
 
 /**
  * Formata a página de evaluations e resolve, em lote (3 queries por página,
@@ -42,14 +106,21 @@ const fmt = (doc: unknown): Evaluation => formatEntityId(doc, { removeV: true, d
  * usam; `GET /evaluations/:id` e o resto continuam devolvendo `fmt` puro.
  */
 const fmtWithDisplayNames = async (docs: unknown[]): Promise<EvaluationListItem[]> => {
-    const rows = docs as { projectId: Types.ObjectId; evaluatorId: Types.ObjectId; formId: Types.ObjectId }[];
+    const rows = docs as {
+        projectId: Types.ObjectId;
+        evaluatorId: Types.ObjectId;
+        formId: Types.ObjectId;
+        status: EvaluationStatus;
+        formAssignmentId?: Types.ObjectId;
+    }[];
     const uniqueIds = (pick: (row: (typeof rows)[number]) => Types.ObjectId | undefined) =>
         Array.from(new Set(rows.map((row) => pick(row)).filter(Boolean).map(String)));
 
-    const [projects, evaluators, forms] = await Promise.all([
+    const [projects, evaluators, forms, derivedStatuses] = await Promise.all([
         ProjectModel.find({ _id: { $in: uniqueIds((r) => r.projectId) } }).select("name").lean().exec(),
         UserModel.find({ _id: { $in: uniqueIds((r) => r.evaluatorId) } }).select("name").lean().exec(),
         FormModel.find({ _id: { $in: uniqueIds((r) => r.formId) } }).select("title").lean().exec(),
+        deriveStatuses(rows),
     ]);
     const projectNames = new Map(projects.map((p) => [String(p._id), p.name]));
     const evaluatorNames = new Map(evaluators.map((u) => [String(u._id), u.name]));
@@ -57,6 +128,7 @@ const fmtWithDisplayNames = async (docs: unknown[]): Promise<EvaluationListItem[
 
     return docs.map((doc, index) => ({
         ...fmt(doc),
+        status: derivedStatuses[index],
         projectName: projectNames.get(String(rows[index].projectId)) ?? null,
         evaluatorName: evaluatorNames.get(String(rows[index].evaluatorId)) ?? null,
         formTitle: formTitles.get(String(rows[index].formId)) ?? null,
@@ -85,11 +157,7 @@ const computeInitialStatus = (
     restrictedToSessionPeriod: boolean,
     sessionWindow?: { startsAt: Date; endsAt: Date } | null,
 ): EvaluationStatus => {
-    if (!restrictedToSessionPeriod) return "available";
-    if (!sessionWindow) return "scheduled";
-    const now = Date.now();
-    const withinWindow = now >= sessionWindow.startsAt.getTime() && now <= sessionWindow.endsAt.getTime();
-    return withinWindow ? "available" : "scheduled";
+    return evaluateAvailability(restrictedToSessionPeriod, sessionWindow).open ? "available" : "scheduled";
 };
 
 const EVALUATION_ACTIVITY_MESSAGE: Record<
@@ -171,12 +239,14 @@ const buildEvaluationPayloadsForAssignment = (
 };
 
 /**
- * Criação em lote (4.1) — plugada no gatilho `event-start` do worker de
- * lifecycle. Idempotente: índice único (formAssignmentId, evaluatorId,
- * round) descarta silenciosamente qualquer duplicata de reentrância.
+ * Materializa as Evaluations (round 1) dos vínculos dados — compartilhado pelo bulk do `event-start` e pela
+ * publicação de projeto em evento já `in_progress`. Idempotente: o índice único (formAssignmentId, evaluatorId,
+ * round) descarta silenciosamente qualquer duplicata (reentrância do job, republicação).
  */
-export const bulkCreateEvaluationsForEvent = async (eventId: string): Promise<{ createdCount: number }> => {
-    const assignments = await FormAssignmentRepository.findRawByEvent(eventId);
+const materializeEvaluationsForAssignments = async (
+    eventId: string,
+    assignments: Awaited<ReturnType<typeof FormAssignmentRepository.findRawByEvent>>,
+): Promise<{ createdCount: number }> => {
     if (assignments.length === 0) return { createdCount: 0 };
 
     const assignmentIds = assignments.map((a) => String(a._id));
@@ -205,6 +275,20 @@ export const bulkCreateEvaluationsForEvent = async (eventId: string): Promise<{ 
 };
 
 /**
+ * Criação em lote (4.1) — plugada no gatilho `event-start` do worker de lifecycle. Só projeto PUBLICADO é
+ * avaliável: projeto criado (ou despublicado) depois da publicação do evento fica de fora até ser publicado —
+ * nesse momento `createEvaluationsForProject` gera as avaliações dele.
+ */
+export const bulkCreateEvaluationsForEvent = async (eventId: string): Promise<{ createdCount: number }> => {
+    const assignments = await FormAssignmentRepository.findRawByEvent(eventId);
+    const publishedProjectIds = await FormAssignmentRepository.findPublishedProjectIds(assignments.map((a) => a.projectId));
+    return materializeEvaluationsForAssignments(
+        eventId,
+        assignments.filter((a) => publishedProjectIds.has(String(a.projectId))),
+    );
+};
+
+/**
  * Corolário do bulk-create no sentido oposto: quando o evento encerra
  * (`event-end`, ANTES da transição pra `completed`), toda Evaluation do
  * evento ainda em status não-terminal (nunca foi avaliada, ficou parada em
@@ -224,36 +308,24 @@ export const finalizeEventEvaluations = async (eventId: string): Promise<{ final
 };
 
 /**
- * Corolário do bulk-create acima: se um FormAssignment é criado DEPOIS que o
- * evento já virou `in_progress` (fluxo normal de "evento em andamento" —
- * organizador continua vinculando formulário×projeto com o evento rodando),
- * o gatilho `event-start` já passou e nunca vai gerar as Evaluations desse
- * vínculo. Chamado (fire-and-forget) por `createFormAssignmentService`/
- * `bulkCreateFormAssignmentsService` logo após a criação do vínculo.
+ * Corolário do bulk-create acima: se um projeto é PUBLICADO depois que o evento já virou `in_progress` (projeto
+ * criado com o evento no ar, ou despublicado e republicado), o gatilho `event-start` já passou e nunca geraria as
+ * Evaluations dele. Chamado por `publishProjectService` logo após publicar. Vínculos só existem em projeto
+ * despublicado (criar/editar/remover vínculo é barrado em projeto publicado), então este é o único gatilho
+ * necessário pós-start. Idempotente: republicar não duplica nem mexe nas avaliações já iniciadas.
  */
-export const createEvaluationsForNewFormAssignment = async (
+export const createEvaluationsForProject = async (
     eventId: string,
-    formAssignmentId: string,
+    projectId: string,
 ): Promise<{ createdCount: number }> => {
-    const event = await AcademicEventModel.findById(eventId).select("status").lean();
-    if (!event || (event as any).status !== "in_progress") return { createdCount: 0 };
+    const [event, isPublished] = await Promise.all([
+        AcademicEventModel.findById(eventId).select("status").lean(),
+        ProjectModel.exists({ _id: projectId, isPublished: true, isDeleted: false }),
+    ]);
+    if (!event || (event as any).status !== "in_progress" || !isPublished) return { createdCount: 0 };
 
-    const assignment = await FormAssignmentRepository.findById(formAssignmentId);
-    if (!assignment) return { createdCount: 0 };
-
-    const sessionAssignment = await ProjectSessionAssignmentRepository.findByFormAssignmentId(formAssignmentId);
-    const eventSession = sessionAssignment
-        ? await EventSessionRepository.findById(String(sessionAssignment.eventSessionId))
-        : null;
-
-    const payloads = buildEvaluationPayloadsForAssignment(
-        eventId,
-        assignment as any,
-        1,
-        eventSession ? { startsAt: eventSession.startsAt, endsAt: eventSession.endsAt } : null,
-    );
-    const created = await EvaluationsRepository.createManyEvaluations(payloads);
-    return { createdCount: created.length };
+    const assignments = await FormAssignmentRepository.findByProject(projectId);
+    return materializeEvaluationsForAssignments(eventId, assignments);
 };
 
 /**
@@ -382,7 +454,8 @@ export const getEvaluationByIdService = async (id: string, requesterUid: string)
     if (!isSelf) {
         await assertCanManageEvaluation(found, requesterUid);
     }
-    return fmt(found);
+    const [status] = await deriveStatuses([found]);
+    return { ...fmt(found), status };
 };
 
 /** Garante que quem está editando (autosave/submit) é o próprio avaliador designado, e que não está bloqueada. */
@@ -397,6 +470,24 @@ const assertEditable = async (id: string, requesterUid: string) => {
     // Trava independente do status — bloqueia mesmo que o status normalmente permita edição.
     if (found.lockedAt) {
         throw new ConflictError("Avaliação bloqueada — peça a um organizador/gerente para desbloquear.");
+    }
+
+    // A janela da sessão só impede COMEÇAR (scheduled/available): quem já iniciou (in_progress/paused) termina
+    // depois que ela fecha. Avaliações sem sessão vinculada não têm janela (window null → aberta).
+    if (found.contextType === "event" && found.formAssignmentId && isNotStartedStatus(found.status)) {
+        const entry = (await loadAvailabilityContext([String(found.formAssignmentId)])).get(String(found.formAssignmentId));
+        const availability = entry ? evaluateAvailability(entry.restricted, entry.window) : null;
+        if (entry?.window && availability && !availability.open && availability.reason) {
+            throw new ConflictError(
+                availabilityBlockedMessage(availability.reason, entry.window),
+                "EVALUATION_OUTSIDE_SESSION",
+                {
+                    reason: availability.reason,
+                    sessionStartsAt: entry.window.startsAt.toISOString(),
+                    sessionEndsAt: entry.window.endsAt.toISOString(),
+                },
+            );
+        }
     }
     return found;
 };
@@ -625,7 +716,7 @@ export const listRoundsService = async (formAssignmentId: string): Promise<Evalu
 
 export const EvaluationService = {
     bulkCreateEvaluationsForEvent,
-    createEvaluationsForNewFormAssignment,
+    createEvaluationsForProject,
     listMyEvaluationsService,
     listEventEvaluationsForManagementService,
     getEvaluationsOverviewSummaryService,

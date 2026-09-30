@@ -13,6 +13,35 @@ import { Types } from "mongoose";
  * Campos persistidos para o evento acadêmico.
  * - Use `AcademicEventDocument` quando for tipar o Schema/Model (inclui audit + lifecycle).
  */
+/**
+ * Estado operacional do ciclo de vida (Fase 2) — o que o agendador/transições precisam lembrar entre execuções.
+ * Sempre zerado ao despublicar (`unpublishEvent`), para que republicar refaça os efeitos de início/fim.
+ */
+export interface IEventLifecycleState {
+  /** Efeitos de início (avaliações criadas + activity/socket/notificações) concluídos — marcador de idempotência. */
+  startEffectsDoneAt?: Date | null;
+  /** Idem para o encerramento (formulários arquivados, relatórios `on_event_complete`, notificações). */
+  endEffectsDoneAt?: Date | null;
+  /** Última vez que os jobs BullMQ foram (re)criados a partir do Mongo. */
+  jobsSyncedAt?: Date | null;
+  /** Última transição automática que falhou após esgotar as tentativas — some quando a transição conclui. */
+  lastTransitionError?: {
+    kind: "start" | "complete";
+    message: string;
+    at: Date;
+    attempts: number;
+  } | null;
+  cancelledAt?: Date | null;
+  cancelReason?: string | null;
+  /** Última prorrogação (o histórico completo fica nas EventActivity `event-extended`). */
+  lastExtension?: {
+    previousEndAt: Date;
+    newEndAt: Date;
+    reason: string;
+    at: Date;
+  } | null;
+}
+
 export interface IAcademicEvent {
   name: string;
   shortDescription?: string | null;
@@ -27,6 +56,16 @@ export interface IAcademicEvent {
    */
   effectiveStartAt?: Date | null;
   effectiveEndAt?: Date | null;
+  /**
+   * Fim prorrogado pelo organizador (`POST /events/:id/extend`). Quando presente e posterior a `effectiveEndAt`,
+   * é o fim que vale para agendar/encerrar (ver `getScheduledEndAt`). Não mexe em slots/sessões.
+   */
+  extendedEndAt?: Date | null;
+  /** Momento real em que o evento passou a `in_progress` (automático ou manual). */
+  actualStartAt?: Date | null;
+  /** Momento real em que o evento passou a `completed` (automático ou manual). */
+  actualEndAt?: Date | null;
+  lifecycle?: IEventLifecycleState;
   location?: EventLocation | null;
   image?: EventImage | null;
   organizerIds?: Types.ObjectId[]; // ids dos usuários organizadores (ObjectId)

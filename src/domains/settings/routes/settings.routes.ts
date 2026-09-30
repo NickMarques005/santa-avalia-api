@@ -11,6 +11,7 @@ import {
 import { settingsProvidersRoutes } from "@domains/auth/routes/settings";
 import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
 import formGlobalSettingsRoutes from "@domains/formGlobalSettings/routes/formGlobalSettings.routes";
+import notificationPreferenceRoutes from "@domains/notificationPreferences/routes/notificationPreference.routes";
 
 const router = Router();
 
@@ -31,5 +32,7 @@ router.use("/providers", settingsProvidersRoutes);
 router.use("/sessions", settingsSessionRoutes);
 // Rota de Configurações Globais do Form Builder: /api/settings/form-builder
 router.use("/form-builder", formGlobalSettingsRoutes);
+// Rota de Preferências de Notificação (matriz categoria × canal): /api/settings/notifications
+router.use("/notifications", notificationPreferenceRoutes);
 
 export default router;

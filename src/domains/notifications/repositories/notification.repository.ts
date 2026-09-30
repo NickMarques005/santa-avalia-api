@@ -35,6 +35,12 @@ export const NotificationRepository = {
     return NotificationModel.countDocuments({ userId, read: false });
   },
 
+  /** Só devolve se a notificação for do usuário (o `userId` no filtro impede leitura de terceiros). */
+  async findByIdForUser(notificationId: string, userId: Types.ObjectId) {
+    if (!Types.ObjectId.isValid(notificationId)) return null;
+    return NotificationModel.findOne({ _id: new Types.ObjectId(notificationId), userId }).lean();
+  },
+
   async markAllAsRead(userId: Types.ObjectId) {
     return NotificationModel.updateMany(
       { userId, read: false },
