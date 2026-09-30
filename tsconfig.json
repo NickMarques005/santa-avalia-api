@@ -121,5 +121,7 @@
     /* Completeness */
     // "skipDefaultLibCheck": true,                      /* Skip type checking .d.ts files that are included with TypeScript. */
     "skipLibCheck": true                                 /* Skip type checking all .d.ts files. */
-  }
+  },
+  // Testes (vitest) rodam por transpile (esbuild) e não entram no build/dist.
+  "exclude": ["node_modules", "dist", "vitest.config.ts", "src/**/*.test.ts"]
 }

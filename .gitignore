@@ -11,3 +11,6 @@ docs/
 
 dist/
 build/
+
+# Cache incremental do tsc
+*.tsbuildinfo
