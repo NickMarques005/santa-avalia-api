@@ -111,3 +111,22 @@ export interface EventLiveResponse {
   createdAt: string;
   updatedAt: string;
 }
+
+/**
+ * Payload do evento de socket `event:progress` (servidor → room `event:{id}`): snapshot AGREGADO do andamento das
+ * avaliações, coalescido (no máx. 1 a cada 2 s por evento) em vez de um eco por autosave. Sempre snapshot — o
+ * cliente substitui o que tem. Só agregados: quem tem pendência (`perEvaluator`) fica de fora, a room é aberta a
+ * qualquer membro.
+ */
+export interface EventProgressPayload {
+  eventId: string;
+  dashboard: EventLiveDashboardStats;
+  pendingEvaluations: {
+    total: number;
+    byStatus: Record<"scheduled" | "available" | "in_progress" | "paused", number>;
+    /** Quantos avaliadores distintos ainda têm algo pendente. */
+    evaluators: number;
+  };
+  /** ISO do instante do cálculo — o cliente descarta payload mais antigo que o que já aplicou. */
+  at: string;
+}

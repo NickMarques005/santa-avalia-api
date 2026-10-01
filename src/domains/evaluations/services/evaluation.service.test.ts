@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   updateCalls: [] as unknown[],
   roomEmits: [] as { eventId: string; subType: string; data: any }[],
   userEmits: [] as { room: string; event: string; data: any }[],
+  progressCalls: [] as string[],
 }));
 
 vi.mock("../models/evaluation.model", () => ({
@@ -60,6 +61,11 @@ vi.mock("@domains/events/helpers/emitResourceSocket.helper", () => ({
     state.roomEmits.push({ eventId, subType, data });
   }),
 }));
+vi.mock("@domains/events/services/eventProgress.service", () => ({
+  scheduleEventProgress: vi.fn((eventId: string) => {
+    state.progressCalls.push(eventId);
+  }),
+}));
 vi.mock("@resources/socket", () => ({ getSocketIO: () => ({}) }));
 vi.mock("@resources/socket/utils/emit", () => ({
   emitToRoom: vi.fn((_io: unknown, room: string, event: string, data: any) => {
@@ -90,6 +96,7 @@ beforeEach(() => {
   state.updateCalls = [];
   state.roomEmits = [];
   state.userEmits = [];
+  state.progressCalls = [];
 });
 
 describe("guarda de evento no autosave/submit", () => {
@@ -146,6 +153,17 @@ describe("guarda de evento no autosave/submit", () => {
 });
 
 describe("socket do autosave", () => {
+  it("cada salvamento pede o progresso agregado do evento (o painel recalcula, coalescido à parte)", async () => {
+    await updateEvaluationAnswersService("eval-1", "uid-1", { answers });
+    expect(state.progressCalls).toEqual(["event-1"]);
+  });
+
+  it("autosave recusado pela guarda NÃO dispara progresso", async () => {
+    state.event = { status: "completed", isArchived: false, isDeleted: false };
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).rejects.toBeDefined();
+    expect(state.progressCalls).toEqual([]);
+  });
+
   it("a room do evento recebe só o resumo; o avaliador recebe o payload completo na room pessoal", async () => {
     await updateEvaluationAnswersService("eval-1", "uid-1", { answers, generalFeedback: SECRET });
 

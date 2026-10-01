@@ -17,6 +17,7 @@ import type { EventLifecycleSubType } from "@app-types/features/event/event.sock
 import * as eventLifecycleRepo from "../repositories/eventLifecycle.repository";
 import * as eventCoreRepo from "../repositories/eventCore.repository";
 import { emitEventLifecycleSocket } from "../helpers/emitEventLifecycleSocket.helper";
+import { scheduleEventProgress } from "./eventProgress.service";
 import { DEFAULT_EVENT_TIMEZONE } from "../helpers/effectiveEventDates.helper";
 import { formatEventDateTime } from "../helpers/eventDateFormat.helper";
 import {
@@ -121,8 +122,13 @@ const recordLifecycleActivity = (
     actor,
   });
 
-const emitSocket = (event: AcademicEvent, subType: EventLifecycleSubType, actor?: ResolvedActor["actor"]) =>
+/** Iniciar/encerrar/cancelar mexem nos contadores das avaliações (criam, finalizam ou anulam) — o painel recalcula. */
+const PROGRESS_SUBTYPES: EventLifecycleSubType[] = ["started", "completed", "cancelled"];
+
+const emitSocket = (event: AcademicEvent, subType: EventLifecycleSubType, actor?: ResolvedActor["actor"]) => {
   emitEventLifecycleSocket(event, subType, actor?.id ?? "system");
+  if (PROGRESS_SUBTYPES.includes(subType)) scheduleEventProgress(event.id);
+};
 
 /** Evento "vivo" para o agendador: publicado, não arquivado, não removido. */
 const isLive = (s: LifecycleEventSnapshot) => s.isPublished === true && s.isArchived !== true && s.isDeleted !== true;

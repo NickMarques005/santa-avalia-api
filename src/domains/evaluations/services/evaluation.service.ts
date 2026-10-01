@@ -16,6 +16,7 @@ import { buildActivityActor } from "@domains/activities/helpers/buildActivityAct
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 import { emitResourceSocket } from "@domains/events/helpers/emitResourceSocket.helper";
 import { getSocketIO } from "@resources/socket";
+import { scheduleEventProgress } from "@domains/events/services/eventProgress.service";
 import { emitToRoom } from "@resources/socket/utils/emit";
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
@@ -195,6 +196,8 @@ const emitEvaluationUpdate = (
     for (const evaluation of evaluations) {
         emitToRoom(getSocketIO(), evaluatorSocketRoom(evaluation.evaluatorId), "evaluation:updated", evaluation);
     }
+    // Painel agregado (coalescido em 2 s): qualquer mudança de avaliação — inclusive o autosave — pode mexer nos contadores.
+    scheduleEventProgress(eventId);
 };
 
 const notifyEvaluationChange = async (opts: {

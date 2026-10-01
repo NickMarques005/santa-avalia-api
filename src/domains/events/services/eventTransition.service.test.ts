@@ -70,6 +70,7 @@ vi.mock("../repositories/eventCore.repository", () => ({
   findEventById: vi.fn(async () => (store.event ? structuredClone(store.event) : null)),
 }));
 vi.mock("../helpers/emitEventLifecycleSocket.helper", () => ({ emitEventLifecycleSocket: vi.fn() }));
+vi.mock("./eventProgress.service", () => ({ scheduleEventProgress: vi.fn() }));
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({ resolveUserObjectId: vi.fn(async () => "oid-actor") }));
 vi.mock("@domains/users/repositories/user.repository", () => ({ findUserByUid: vi.fn(async () => ({ name: "Organizadora" })) }));
 vi.mock("@domains/activities/helpers/buildActivityActor.helper", () => ({
@@ -112,6 +113,7 @@ import { triggerOnEventCompleteSchedulesService } from "@domains/reports/service
 import { cancelEventLifecycleJobs, syncEventLifecycleJobs } from "@resources/queues/workers/system/eventScheduleLifecycle/eventScheduleLifecycle.job";
 import { emitEventLifecycleSocket } from "../helpers/emitEventLifecycleSocket.helper";
 import { EventLifecycleNotifications } from "./eventLifecycleNotifications.service";
+import { scheduleEventProgress } from "./eventProgress.service";
 import {
   EVENT_HAS_PENDING_EVALUATIONS_CODE,
   MAX_EXTENSION_MS,
@@ -648,5 +650,41 @@ describe("lembretes e aviso de 'falta pouco'", () => {
   it("'falta pouco' não sai para evento que ainda não começou", async () => {
     store.event = makeEvent({ status: "upcoming" });
     expect(await sendEndingSoonAlert("e1")).toBe(false);
+  });
+});
+
+describe("painel do live: transições pedem o progresso agregado", () => {
+  it("iniciar (start) pede o progresso do evento", async () => {
+    await startEvent("e1", { reason: "schedule" });
+    expect(scheduleEventProgress).toHaveBeenCalledWith("e1");
+  });
+
+  it("encerrar (complete) pede o progresso do evento", async () => {
+    store.event = makeEvent({
+      status: "in_progress",
+      actualStartAt: at(-3 * HOUR),
+      lifecycle: { startEffectsDoneAt: at(-3 * HOUR) },
+      effectiveStartAt: at(-3 * HOUR),
+      effectiveEndAt: at(-1 * MIN),
+    });
+    await completeEvent("e1", { reason: "schedule" });
+    expect(scheduleEventProgress).toHaveBeenCalledWith("e1");
+  });
+
+  it("cancelar pede o progresso do evento", async () => {
+    await cancelEvent("e1", { actorUid: "uid-1", reason: "Chuva forte" });
+    expect(scheduleEventProgress).toHaveBeenCalledWith("e1");
+  });
+
+  it("estender o prazo não mexe nos contadores — não pede progresso", async () => {
+    store.event = makeEvent({ status: "in_progress", actualStartAt: at(-HOUR), lifecycle: { startEffectsDoneAt: at(-HOUR) } });
+    await extendEvent("e1", { actorUid: "uid-1", newEndAt: at(4 * HOUR), reason: "Atraso na montagem" });
+    expect(scheduleEventProgress).not.toHaveBeenCalled();
+  });
+
+  it("transição que não aconteceu (no-op) não pede progresso", async () => {
+    store.event = makeEvent({ effectiveStartAt: at(2 * HOUR), effectiveEndAt: at(5 * HOUR) });
+    await startEvent("e1", { reason: "schedule" });
+    expect(scheduleEventProgress).not.toHaveBeenCalled();
   });
 });

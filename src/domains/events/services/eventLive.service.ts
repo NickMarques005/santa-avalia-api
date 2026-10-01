@@ -4,28 +4,19 @@ import { EventSession } from "@app-types/features/eventSession/eventSession.type
 import { eventPresence } from "@resources/socket/presence/eventPresence";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { EventSessionRepository } from "@domains/eventSessions/repositories/eventSession.repository";
-import { EventLiveDashboardStats, EventLiveMember, EventLiveResponse } from "../dtos/eventLive.dto";
+import { EventLiveMember, EventLiveResponse } from "../dtos/eventLive.dto";
 import { toDate } from "../helpers/eventLifecyclePlan.helper";
 import {
   buildLivePermissions,
-  computeLiveDashboard,
   computeLiveUserStats,
   pickLiveSettings,
   previewLiveMembers,
   toLiveOccurrences,
 } from "../helpers/eventLive.helper";
+import { loadLiveDashboard } from "./eventLiveDashboard.service";
 import { getEventLifecycleInfo } from "./eventTransition.service";
 
 const iso = (value: unknown): string | null => toDate(value as Date | string | null | undefined)?.toISOString() ?? null;
-
-/** Contadores do painel — compartilhado pelo `GET /live` e pelo `event:progress` (mesma conta nos dois). */
-export const loadLiveDashboard = async (eventId: string): Promise<EventLiveDashboardStats> => {
-  const [rows, evaluatorCount] = await Promise.all([
-    EvaluationsRepository.aggregateStatusByProjectForEvent(eventId),
-    EvaluationsRepository.countDistinctEvaluatorsForEvent(eventId),
-  ]);
-  return computeLiveDashboard(rows, evaluatorCount);
-};
 
 /** A presença vive no Redis: se ele falhar o live abre sem "online agora" em vez de falhar inteiro. */
 const loadPresence = async (eventId: string): Promise<{ onlineCount: number; onlineMembers: EventLiveMember[] }> => {
