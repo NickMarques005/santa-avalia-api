@@ -15,6 +15,8 @@ import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 import { emitResourceSocket } from "@domains/events/helpers/emitResourceSocket.helper";
+import { getSocketIO } from "@resources/socket";
+import { emitToRoom } from "@resources/socket/utils/emit";
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import { EventActivityKind } from "@app-types/features/activity/activity.types";
@@ -41,6 +43,7 @@ import {
     isNotStartedStatus,
 } from "../utils/evaluationAvailability.helper";
 import { formatEventDateTime } from "@domains/events/helpers/eventDateFormat.helper";
+import { evaluatorSocketRoom, toEvaluationProgressSummary } from "../utils/evaluationSocketPayload.helper";
 
 const fmt = (doc: unknown): Evaluation => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Evaluation;
 
@@ -172,6 +175,27 @@ const EVALUATION_ACTIVITY_MESSAGE: Record<
         `Novo round (${extra}) aberto em "${formTitle}" para "${projectName}".`,
 };
 
+/**
+ * Socket de uma mudança de avaliação. A room `event:{id}` recebe só o RESUMO de andamento (sem respostas, nota ou
+ * comentário — ver `evaluationSocketPayload.helper`); o payload completo vai apenas ao próprio avaliador
+ * (`evaluation:updated`), para sincronizar abas/dispositivos e reagir a bloqueio/desbloqueio.
+ */
+const emitEvaluationUpdate = (
+    eventId: string,
+    subType: EventResourceSubType,
+    resourceId: string,
+    updatedById: string,
+    data?: Evaluation | Evaluation[],
+) => {
+    const evaluations = data === undefined ? [] : Array.isArray(data) ? data : [data];
+    const summary = data === undefined ? undefined : Array.isArray(data) ? data.map(toEvaluationProgressSummary) : toEvaluationProgressSummary(data);
+
+    emitResourceSocket(eventId, "evaluation", subType, resourceId, updatedById, summary);
+    for (const evaluation of evaluations) {
+        emitToRoom(getSocketIO(), evaluatorSocketRoom(evaluation.evaluatorId), "evaluation:updated", evaluation);
+    }
+};
+
 const notifyEvaluationChange = async (opts: {
     /** null = contextType "presentation" (Fase C) — sem EventActivity/room de socket definida ainda pra esse caso. */
     eventId: string | null;
@@ -181,7 +205,7 @@ const notifyEvaluationChange = async (opts: {
     actingUid?: string | null;
     kind: keyof typeof EVALUATION_ACTIVITY_MESSAGE;
     subType: EventResourceSubType;
-    data?: unknown;
+    data?: Evaluation | Evaluation[];
     extraMessage?: string;
 }) => {
     if (!opts.eventId) return;
@@ -203,14 +227,7 @@ const notifyEvaluationChange = async (opts: {
             resources: { projectId: opts.projectId, formId: opts.formId, evaluationId: opts.evaluationId },
         });
 
-        emitResourceSocket(
-            opts.eventId,
-            "evaluation",
-            opts.subType,
-            opts.evaluationId,
-            actor?.id ?? opts.actingUid ?? "system",
-            opts.data,
-        );
+        emitEvaluationUpdate(opts.eventId, opts.subType, opts.evaluationId, actor?.id ?? opts.actingUid ?? "system", opts.data);
     } catch (err) {
         console.error("(notifyEvaluationChange) Falha ao registrar activity/emitir socket:", err);
     }
@@ -511,7 +528,12 @@ export const updateEvaluationAnswersService = async (
     const out = fmt(updated);
     // eventId ausente (contextType "presentation", Fase C) — sem room de socket definida ainda pra esse caso.
     if (found.eventId) {
-        emitResourceSocket(String(found.eventId), "evaluation", "evaluation_answers_saved", id, requesterUid, out);
+        // O save já está gravado: falha de socket não pode virar 500 no autosave.
+        try {
+            emitEvaluationUpdate(String(found.eventId), "evaluation_answers_saved", id, requesterUid, out);
+        } catch (err) {
+            console.error("(updateEvaluationAnswers) Falha ao emitir socket:", err);
+        }
     }
     return out;
 };

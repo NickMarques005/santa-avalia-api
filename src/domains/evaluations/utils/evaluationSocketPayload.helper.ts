@@ -1,0 +1,36 @@
+import { Evaluation } from "@app-types/features/evaluation/evaluation.types";
+import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { isAnsweredValue } from "./scoring/scoreCalculator";
+
+/**
+ * O que a room `event:{id}` pode saber de uma avaliação: andamento, nunca conteúdo. A room é aberta a qualquer
+ * membro (e, em evento não privado, a quem tem o id), então respostas, comentário, nota e rubricas ficam FORA —
+ * o payload completo só vai ao próprio avaliador (`evaluatorSocketRoom`).
+ */
+export interface EvaluationProgressSummary {
+    evaluationId: string;
+    evaluatorId: string;
+    projectId: string;
+    formAssignmentId: string;
+    round: number;
+    status: EvaluationStatus;
+    /** Quantas perguntas já têm resposta (o total vem do formulário, não daqui). */
+    answeredCount: number;
+    locked: boolean;
+    updatedAt: string | null;
+}
+
+export const toEvaluationProgressSummary = (evaluation: Evaluation): EvaluationProgressSummary => ({
+    evaluationId: evaluation.id,
+    evaluatorId: evaluation.evaluatorId,
+    projectId: evaluation.projectId,
+    formAssignmentId: evaluation.formAssignmentId,
+    round: evaluation.round,
+    status: evaluation.status,
+    answeredCount: (evaluation.answers ?? []).filter((item) => isAnsweredValue(item.answer)).length,
+    locked: Boolean(evaluation.lockedAt),
+    updatedAt: evaluation.updatedAt ?? null,
+});
+
+/** Mesma room usada por `notification:new` (`handlers/notification.handler.ts`) — só o dono entra nela. */
+export const evaluatorSocketRoom = (evaluatorId: string) => `notifications_${evaluatorId}`;

@@ -57,7 +57,7 @@ export interface FormScoreResult {
     questionsNeedingReview: number;
 }
 
-const isAnsweredValue = (value: QuestionResponseValue): boolean =>
+export const isAnsweredValue = (value: QuestionResponseValue): boolean =>
     value !== undefined && value !== null && value !== "";
 
 /**
