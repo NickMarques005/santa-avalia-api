@@ -1,7 +1,7 @@
 import { Server, Socket } from "socket.io";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import * as userRepo from "@domains/users/repositories/user.repository";
-import * as eventPresenceStore from "../presence/eventPresence.store";
+import { eventPresence } from "../presence/eventPresence";
 import { EventPresenceUpdatePayload } from "@app-types/features/event/event.presence.types";
 
 const eventRoom = (eventId: string) => `event:${eventId}`;
@@ -11,8 +11,8 @@ const eventRoom = (eventId: string) => `event:${eventId}`;
  * `socket.to`, pra quem acabou de inscrever também receber o estado atual
  * imediatamente, sem precisar de um segundo evento de request/response.
  */
-const broadcastPresence = (io: Server, eventId: string) => {
-  const snapshot = eventPresenceStore.getPresenceSnapshot(eventId);
+export const broadcastPresence = async (io: Server, eventId: string) => {
+  const snapshot = await eventPresence.getPresenceSnapshot(eventId);
   const payload: EventPresenceUpdatePayload = { eventId, ...snapshot };
   io.to(eventRoom(eventId)).emit("presence:update", payload);
 };
@@ -56,12 +56,12 @@ export const subscribeEvent = async (
 
     const user = await userRepo.findUserByUid(uid);
     if (user) {
-      eventPresenceStore.addPresence(
+      await eventPresence.addPresence(
         eventId,
         { id: String(user._id), name: user.name, avatar: (user as any).avatar ?? null },
         socket.id,
       );
-      broadcastPresence(io, eventId);
+      await broadcastPresence(io, eventId);
     }
   } catch (err) {
     console.error("Erro ao inscrever socket na room do evento:", err);
@@ -69,12 +69,12 @@ export const subscribeEvent = async (
 };
 
 /** Desinscreve o socket da room `event:{id}` e atualiza a presença. */
-export const unsubscribeEvent = (io: Server, socket: Socket, eventId: string) => {
+export const unsubscribeEvent = async (io: Server, socket: Socket, eventId: string) => {
   try {
     if (!eventId) return;
     socket.leave(eventRoom(eventId));
-    const affected = eventPresenceStore.removeSocket(socket.id, eventId);
-    if (affected.length > 0) broadcastPresence(io, eventId);
+    const affected = await eventPresence.removeSocket(socket.id, eventId);
+    if (affected.length > 0) await broadcastPresence(io, eventId);
   } catch (err) {
     console.error("Erro ao desinscrever socket da room do evento:", err);
   }
@@ -85,9 +85,25 @@ export const unsubscribeEvent = (io: Server, socket: Socket, eventId: string) =>
  * unsubscribeEvent. Um socket pode estar presente em vários eventos (várias
  * abas/páginas); remove de todos e broadcasta só pros que de fato mudaram.
  */
-export const handleEventPresenceDisconnect = (io: Server, socket: Socket) => {
-  const affected = eventPresenceStore.removeSocket(socket.id);
-  for (const eventId of affected) {
-    broadcastPresence(io, eventId);
+export const handleEventPresenceDisconnect = async (io: Server, socket: Socket) => {
+  try {
+    const affected = await eventPresence.removeSocket(socket.id);
+    for (const eventId of affected) {
+      await broadcastPresence(io, eventId);
+    }
+  } catch (err) {
+    console.error("Erro ao remover a presença do socket desconectado:", err);
+  }
+};
+
+/**
+ * Batimento de presença (loop de manutenção, 30 s): reafirma os sockets desta instância no Redis — se ele tiver
+ * sido zerado a presença se reconstrói — e apaga campos vencidos de instâncias que caíram sem `disconnect`,
+ * avisando a room só dos eventos que de fato mudaram.
+ */
+export const runEventPresenceHeartbeat = async (io: Server) => {
+  await eventPresence.refreshLocalPresence();
+  for (const eventId of eventPresence.getLocalEventIds()) {
+    if (await eventPresence.purgeStale(eventId)) await broadcastPresence(io, eventId);
   }
 };

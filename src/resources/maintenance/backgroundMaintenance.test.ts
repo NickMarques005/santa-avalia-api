@@ -10,6 +10,7 @@ const fakes = vi.hoisted(() => ({
   lifecycle: vi.fn(async () => undefined),
   tasks: vi.fn(async () => undefined),
   reports: vi.fn(async () => undefined),
+  presence: vi.fn(async (_io?: unknown) => undefined),
   ensure: vi.fn(async (_opts?: unknown) => 9),
   clean: vi.fn(async () => []),
   removeLegacy: vi.fn(async () => false),
@@ -30,6 +31,8 @@ vi.mock("@resources/queues/repeatableSchedulers", () => ({
 vi.mock("@domains/events/services/eventLifecycleReconciler.service", () => ({ runEventLifecycleReconciler: fakes.lifecycle }));
 vi.mock("@domains/tasks/services/taskReminder.service", () => ({ runTaskReminderSweep: fakes.tasks }));
 vi.mock("@domains/reports/services/reportRecovery.service", () => ({ runStuckReportSweep: fakes.reports }));
+vi.mock("@resources/socket", () => ({ getSocketIO: () => ({ io: true }) }));
+vi.mock("@resources/socket/handlers/event.handler", () => ({ runEventPresenceHeartbeat: fakes.presence }));
 
 import { MAINTENANCE_SCHEDULE, startBackgroundMaintenance } from "./backgroundMaintenance";
 import { resetMaintenanceLoopForTests, stopMaintenanceLoop } from "./maintenanceLoop";
@@ -42,6 +45,7 @@ const counts = () => ({
   lifecycle: fakes.lifecycle.mock.calls.length,
   tasks: fakes.tasks.mock.calls.length,
   reports: fakes.reports.mock.calls.length,
+  presence: fakes.presence.mock.calls.length,
   ensure: fakes.ensure.mock.calls.length,
   clean: fakes.clean.mock.calls.length,
   health: fakes.info.mock.calls.filter(([section]) => section === "memory").length,
@@ -68,7 +72,7 @@ describe("agenda das tarefas", () => {
     await startBackgroundMaintenance();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(counts()).toEqual({ lifecycle: 1, tasks: 0, reports: 0, ensure: 0, clean: 1, health: 1 });
+    expect(counts()).toEqual({ lifecycle: 1, tasks: 0, reports: 0, presence: 0, ensure: 0, clean: 1, health: 1 });
   });
 
   it("cadência: ciclo de vida e tarefas a cada 1 min, relatórios a cada 2, saúde a cada 5, schedulers a cada 10", async () => {
@@ -88,6 +92,19 @@ describe("agenda das tarefas", () => {
     expect(counts()).toMatchObject({ lifecycle: 11, health: 3, ensure: 1 });
   });
 
+  it("o batimento da presença roda a cada 30 s (não no boot) com o Socket.IO da API", async () => {
+    await startBackgroundMaintenance();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fakes.presence).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(30 * SEC);
+    expect(fakes.presence).toHaveBeenCalledTimes(1);
+    expect(fakes.presence).toHaveBeenCalledWith({ io: true });
+
+    await vi.advanceTimersByTimeAsync(2 * MIN);
+    expect(fakes.presence).toHaveBeenCalledTimes(5);
+  });
+
   it("a limpeza de filas roda no boot e de novo só depois de 6 h", async () => {
     await startBackgroundMaintenance();
     await vi.advanceTimersByTimeAsync(6 * HOUR - MIN);
@@ -100,6 +117,7 @@ describe("agenda das tarefas", () => {
   it("o intervalo de cada tarefa segue a tabela documentada", () => {
     const every = Object.fromEntries(Object.values(MAINTENANCE_SCHEDULE).map((t) => [t.name, t.everyMs]));
     expect(every).toEqual({
+      "event-presence": 30 * SEC,
       "event-lifecycle": 1 * MIN,
       "task-reminders": 1 * MIN,
       "stuck-reports": 2 * MIN,
