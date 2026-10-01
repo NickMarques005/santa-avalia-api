@@ -74,8 +74,10 @@ export const withDerivedStatus = (
 };
 
 /** Rodada mais recente por vínculo × avaliador (um avaliador pode ter várias rodadas abertas ao longo do evento). */
-export const latestEvaluationByKey = (evaluations: LiveEvaluationSummary[]): Map<string, LiveEvaluationSummary> => {
-  const latest = new Map<string, LiveEvaluationSummary>();
+export const latestEvaluationByKey = <T extends Pick<LiveEvaluationSummary, "formAssignmentId" | "evaluatorId" | "round">>(
+  evaluations: T[],
+): Map<string, T> => {
+  const latest = new Map<string, T>();
   for (const evaluation of evaluations) {
     const key = `${evaluation.formAssignmentId}:${evaluation.evaluatorId}`;
     const current = latest.get(key);

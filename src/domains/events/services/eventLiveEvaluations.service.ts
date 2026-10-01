@@ -46,7 +46,7 @@ export const resolveLiveEvaluationScope = (
   return { scoped: true, evaluatorId: self?.id ?? new Types.ObjectId().toString() };
 };
 
-const toRawFormAssignment = (doc: any): LiveRawFormAssignment => ({
+export const toRawFormAssignment = (doc: any): LiveRawFormAssignment => ({
   id: str(doc._id),
   formId: str(doc.formId),
   projectId: str(doc.projectId),
@@ -65,7 +65,7 @@ const toRawFormAssignment = (doc: any): LiveRawFormAssignment => ({
   createdAt: iso(doc.createdAt),
 });
 
-const toEvaluationSummary = (doc: any): LiveEvaluationSummary => ({
+export const toEvaluationSummary = (doc: any): LiveEvaluationSummary => ({
   id: str(doc._id),
   contextType: doc.contextType,
   eventId: doc.eventId ? str(doc.eventId) : null,
@@ -89,7 +89,7 @@ const toProjectCard = (doc: any): LiveProjectCard => ({
   disciplineIds: (doc.disciplineIds ?? []).map(str),
 });
 
-const toDiscipline = (doc: any): LiveDisciplineItem => ({
+export const toDiscipline = (doc: any): LiveDisciplineItem => ({
   id: str(doc._id),
   name: doc.name,
   ...(doc.description ? { description: doc.description } : {}),

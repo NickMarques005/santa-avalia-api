@@ -19,6 +19,21 @@ export const findLiveProjectCards = (eventId: string) =>
     .lean()
     .exec();
 
+/**
+ * Projetos do live com o que a aba "Projetos" mostra (descrição e integrantes além do cartão). E-mail e RA dos
+ * integrantes ficam de fora da projeção — o live não os usa nem os expõe. Mesmo recorte de `findLiveProjectCards`.
+ */
+export const findLiveProjects = (eventId: string) =>
+  ProjectModel.find({
+    eventId: new Types.ObjectId(eventId),
+    isPublished: true,
+    isDeleted: { $ne: true },
+    isArchived: { $ne: true },
+  })
+    .select("name description image.url disciplineIds groupMembers.id groupMembers.name groupMembers.avatar groupMembers.isLeader")
+    .lean()
+    .exec();
+
 export const findLiveDisciplineCards = (ids: Array<string | Types.ObjectId>) =>
   ids.length ? DisciplineModel.find({ _id: { $in: ids } }).select("name description image.url").lean().exec() : Promise.resolve([]);
 
@@ -27,6 +42,7 @@ export const findLiveFormTitles = (ids: Array<string | Types.ObjectId>) =>
 
 export const EventLiveRepository = {
   findProjectCards: findLiveProjectCards,
+  findProjects: findLiveProjects,
   findDisciplineCards: findLiveDisciplineCards,
   findFormTitles: findLiveFormTitles,
 };

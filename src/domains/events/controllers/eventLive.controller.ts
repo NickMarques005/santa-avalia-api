@@ -2,9 +2,11 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess, handleError } from "@utils/handlers/response/responseHandler";
 import { BadRequestError } from "@utils/errors";
+import { LiveProjectsQueryDto } from "../dtos/eventLiveProjects.dto";
 import * as eventLiveService from "../services/eventLive.service";
 import * as eventLiveEvaluationsService from "../services/eventLiveEvaluations.service";
 import * as eventLiveAlertsService from "../services/eventLiveAlerts.service";
+import * as eventLiveProjectsService from "../services/eventLiveProjects.service";
 
 const MAX_ACTIVE_LIMIT = 200;
 
@@ -57,6 +59,27 @@ export const eventLiveController = {
       return handleSuccess({ res, message: "Alertas do evento em andamento", data, type: "event" });
     } catch (error: any) {
       return fail(res, error, "Erro ao carregar os alertas do evento");
+    }
+  }),
+
+  // GET /:id/live/projects?scope&sort&search&disciplineId&sessionId&state&page&pageSize — aba "Projetos"
+  retrieveProjects: asyncHandler(async (req: Request, res: Response) => {
+    const query = LiveProjectsQueryDto.parse(req.query);
+    try {
+      const data = await eventLiveProjectsService.getLiveProjects(req.event!, req.user!.uid, query);
+      return handleSuccess({ res, message: "Projetos do evento em andamento", data, type: "project" });
+    } catch (error: any) {
+      return fail(res, error, "Erro ao carregar os projetos do evento");
+    }
+  }),
+
+  // GET /:id/live/projects/:projectId — 1 projeto com o agregado das avaliações (404 se não participa do live)
+  retrieveProject: asyncHandler(async (req: Request, res: Response) => {
+    try {
+      const data = await eventLiveProjectsService.getLiveProject(req.event!, req.user!.uid, req.params.projectId);
+      return handleSuccess({ res, message: "Projeto do evento em andamento", data, type: "project" });
+    } catch (error: any) {
+      return fail(res, error, "Erro ao carregar o projeto do evento");
     }
   }),
 
