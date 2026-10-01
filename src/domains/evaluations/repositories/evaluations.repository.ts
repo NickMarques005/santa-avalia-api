@@ -232,6 +232,50 @@ export const countEvaluationsByEvaluatorAndStatusForEvent = async (
     return rows.map((row) => ({ evaluatorId: String(row._id.evaluatorId), status: row._id.status, count: row.count }));
 };
 
+/**
+ * Base do painel do live: avaliações (não descartadas) do evento agrupadas por projeto × status. Uma linha por
+ * par — no máximo ~8 por projeto —, não uma por avaliação, então é leve o bastante para recalcular a cada
+ * `event:progress`.
+ */
+export const aggregateEvaluationStatusByProjectForEvent = async (
+    eventId: string,
+): Promise<{ projectId: string; status: EvaluationStatus; count: number }[]> => {
+    const rows = await EvaluationModel.aggregate<{ _id: { projectId: Types.ObjectId; status: EvaluationStatus }; count: number }>([
+        { $match: { eventId: new Types.ObjectId(eventId), discarded: { $ne: true } } },
+        { $group: { _id: { projectId: "$projectId", status: "$status" }, count: { $sum: 1 } } },
+    ]);
+    return rows.map((row) => ({ projectId: String(row._id.projectId), status: row._id.status, count: row.count }));
+};
+
+/** Avaliadores distintos com ao menos uma avaliação (não descartada) no evento. */
+export const countDistinctEvaluatorsForEvent = async (eventId: string): Promise<number> => {
+    const rows = await EvaluationModel.aggregate<{ n: number }>([
+        { $match: { eventId: new Types.ObjectId(eventId), discarded: { $ne: true } } },
+        { $group: { _id: "$evaluatorId" } },
+        { $count: "n" },
+    ]);
+    return rows[0]?.n ?? 0;
+};
+
+/** Avaliações CONCLUÍDAS de 1 avaliador no evento, por projeto — estatísticas pessoais do live. */
+export const aggregateCompletedByProjectForEvaluator = async (
+    eventId: string,
+    evaluatorId: string,
+): Promise<{ projectId: string; count: number }[]> => {
+    const rows = await EvaluationModel.aggregate<{ _id: Types.ObjectId; count: number }>([
+        {
+            $match: {
+                eventId: new Types.ObjectId(eventId),
+                evaluatorId: new Types.ObjectId(evaluatorId),
+                status: "completed",
+                discarded: { $ne: true },
+            },
+        },
+        { $group: { _id: "$projectId", count: { $sum: 1 } } },
+    ]);
+    return rows.map((row) => ({ projectId: String(row._id), count: row.count }));
+};
+
 /** Avaliações (não descartadas) do formulário nos status dados — guarda de exclusão do formulário. */
 export const countEvaluationsByFormAndStatuses = (formId: string, statuses: EvaluationStatus[]) =>
     EvaluationModel.countDocuments({
@@ -283,6 +327,9 @@ export const EvaluationsRepository = {
     countByFormAndStatuses: countEvaluationsByFormAndStatuses,
     findEvaluatorIdsByEvent,
     countByEvaluatorAndStatusForEvent: countEvaluationsByEvaluatorAndStatusForEvent,
+    aggregateStatusByProjectForEvent: aggregateEvaluationStatusByProjectForEvent,
+    countDistinctEvaluatorsForEvent,
+    aggregateCompletedByProjectForEvaluator,
     findFormAssignmentIdsWithStatuses: findFormAssignmentIdsWithEvaluationStatuses,
     deleteByProjectAndStatuses: deleteEvaluationsByProjectAndStatuses,
     deleteByEventAndStatuses: deleteEvaluationsByEventAndStatuses,

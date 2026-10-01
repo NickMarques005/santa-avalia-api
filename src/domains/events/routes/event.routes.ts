@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { eventCoreController } from "../controllers/eventCore.controller";
 import { eventLifecycleController } from "../controllers/eventLifecycle.controller";
+import { eventLiveController } from "../controllers/eventLive.controller";
 import { eventSettingsController } from "../controllers/eventSettings.controller";
 import { eventMembersController } from "../controllers/eventMembers.controller";
 import { eventListingController } from "../controllers/eventListing.controller";
@@ -112,6 +113,9 @@ eventRouter.post("/:id/start", loadEvent, requireEventPermission("canPublish"), 
 eventRouter.post("/:id/complete", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.completeEvent);
 eventRouter.post("/:id/extend", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.extendEvent);
 eventRouter.post("/:id/cancel", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.cancelEvent);
+
+// Evento em andamento (Fase 3): casca do live num fetch só — evento, permissões do usuário, painel, presença, sessões.
+eventRouter.get("/:id/live", loadEvent, requireEventMember, eventLiveController.retrieveLive);
 
 // Duplicar evento — clona info básica + settings + disciplinas, sem dados de execução
 eventRouter.post("/:id/duplicate", loadEvent, requireEventPermission("canEditEvent"), eventLifecycleController.duplicateEvent);

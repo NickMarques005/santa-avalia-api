@@ -1,0 +1,221 @@
+import { describe, expect, it } from "vitest";
+import { AcademicEvent, EventMember } from "@app-types/features/event/event.types";
+import { EventSession } from "@app-types/features/eventSession/eventSession.types";
+import { EventPeriod } from "@app-types/features/period/period.types";
+import {
+  EvaluationStatusByProjectRow,
+  LIVE_MEMBERS_PREVIEW_LIMIT,
+  buildLivePermissions,
+  computeLiveDashboard,
+  computeLiveUserStats,
+  pickLiveSettings,
+  previewLiveMembers,
+  toLiveOccurrence,
+  toLiveOccurrences,
+} from "./eventLive.helper";
+
+const member = (id: string, overrides: Partial<EventMember> = {}): EventMember =>
+  ({ id, uid: `uid-${id}`, name: `Membro ${id}`, avatar: null, role: "evaluator", ...overrides }) as EventMember;
+
+const eventWith = (members: EventMember[], roles: Record<string, Record<string, boolean>> = {}): AcademicEvent =>
+  ({ id: "ev1", members, settings: { roles } }) as unknown as AcademicEvent;
+
+describe("buildLivePermissions", () => {
+  it("organizador tem tudo, inclusive gerenciar o ciclo de vida", () => {
+    const event = eventWith([member("1", { isOrganizer: true, role: "professor" })]);
+    expect(buildLivePermissions(event, "uid-1")).toEqual({
+      isOrganizer: true,
+      isUserMember: true,
+      canManageSettings: true,
+      canManageResources: true,
+      canGrade: true,
+      canExportData: true,
+      canGenerateReports: true,
+      canManageLifecycle: true,
+    });
+  });
+
+  it("membro comum só tem o que o papel dele permite — e canManageLifecycle é canPublish", () => {
+    const event = eventWith([member("2", { role: "evaluator" })], {
+      evaluator: { canGrade: true, canPublish: false, canManageResources: false },
+    });
+    expect(buildLivePermissions(event, "uid-2")).toMatchObject({
+      isOrganizer: false,
+      isUserMember: true,
+      canGrade: true,
+      canManageResources: false,
+      canManageLifecycle: false,
+    });
+
+    const publisher = eventWith([member("3", { role: "professor" })], { professor: { canPublish: true } });
+    expect(buildLivePermissions(publisher, "uid-3").canManageLifecycle).toBe(true);
+  });
+
+  it("quem não é membro não tem nada", () => {
+    const event = eventWith([member("1", { isOrganizer: true })]);
+    const permissions = buildLivePermissions(event, "uid-estranho");
+    expect(permissions.isUserMember).toBe(false);
+    expect(Object.values(permissions).every((value) => value === false)).toBe(true);
+  });
+});
+
+describe("computeLiveDashboard", () => {
+  const rows: EvaluationStatusByProjectRow[] = [
+    { projectId: "p1", status: "completed", count: 3 },
+    { projectId: "p2", status: "completed", count: 2 },
+    { projectId: "p2", status: "in_progress", count: 1 },
+    { projectId: "p3", status: "scheduled", count: 2 },
+    { projectId: "p3", status: "available", count: 1 },
+    { projectId: "p4", status: "paused", count: 1 },
+    { projectId: "p5", status: "no_show", count: 1 },
+    { projectId: "p5", status: "not_evaluated", count: 2 },
+  ];
+
+  it("agrupa os status como o painel do front (pendente = scheduled+available, andamento = in_progress+paused)", () => {
+    expect(computeLiveDashboard(rows, 4)).toEqual({
+      totalScheduledEvaluations: 13,
+      completedCount: 5,
+      pendingCount: 3,
+      inProgressCount: 2,
+      notEvaluatedCount: 2,
+      noShowCount: 1,
+      evaluatedProjectCount: 1, // só p1: todas as avaliações dele concluídas
+      evaluatorCount: 4,
+    });
+  });
+
+  it("projeto 100% concluído conta mesmo com várias linhas completed; um status diferente tira o projeto", () => {
+    const only = computeLiveDashboard(
+      [
+        { projectId: "a", status: "completed", count: 1 },
+        { projectId: "b", status: "completed", count: 4 },
+        { projectId: "b", status: "no_show", count: 1 },
+      ],
+      2,
+    );
+    expect(only.evaluatedProjectCount).toBe(1);
+  });
+
+  it("sem avaliações devolve zeros (não NaN nem undefined)", () => {
+    expect(computeLiveDashboard([], 0)).toEqual({
+      totalScheduledEvaluations: 0,
+      completedCount: 0,
+      pendingCount: 0,
+      inProgressCount: 0,
+      notEvaluatedCount: 0,
+      noShowCount: 0,
+      evaluatedProjectCount: 0,
+      evaluatorCount: 0,
+    });
+  });
+
+  it("linha com contagem 0 não conta como projeto", () => {
+    expect(computeLiveDashboard([{ projectId: "z", status: "completed", count: 0 }], 0).evaluatedProjectCount).toBe(0);
+  });
+});
+
+describe("computeLiveUserStats", () => {
+  it("soma as concluídas e conta projetos distintos", () => {
+    expect(
+      computeLiveUserStats([
+        { projectId: "p1", count: 2 },
+        { projectId: "p2", count: 1 },
+      ]),
+    ).toEqual({ evaluationsCompletedByUser: 3, projectsEvaluatedByUser: 2 });
+    expect(computeLiveUserStats([])).toEqual({ evaluationsCompletedByUser: 0, projectsEvaluatedByUser: 0 });
+  });
+});
+
+describe("previewLiveMembers", () => {
+  it("organizadores primeiro, só id/nome/avatar, com limite", () => {
+    const members = [
+      member("1"),
+      member("2", { isOrganizer: true, avatar: "https://img/2.png" }),
+      member("3"),
+      ...Array.from({ length: 10 }, (_, i) => member(`x${i}`)),
+    ];
+    const preview = previewLiveMembers(members);
+
+    expect(preview).toHaveLength(LIVE_MEMBERS_PREVIEW_LIMIT);
+    expect(preview[0]).toEqual({ id: "2", name: "Membro 2", avatar: "https://img/2.png" });
+    expect(Object.keys(preview[1]).sort()).toEqual(["avatar", "id", "name"]);
+    expect(preview[1].avatar).toBeNull();
+    expect(previewLiveMembers(undefined)).toEqual([]);
+  });
+});
+
+describe("sessões → ocorrências do live", () => {
+  const period = {
+    timezone: "America/Sao_Paulo",
+    slots: [{ id: "slot-1", meta: { title: "Sessão do slot", location: "Sala 1", isVirtual: false } }],
+  } as unknown as EventPeriod;
+
+  const session = (overrides: Partial<EventSession> = {}): EventSession => ({
+    id: "s1",
+    eventId: "ev1",
+    slotId: "slot-1",
+    date: "2026-10-10",
+    startsAt: "2026-10-10T13:00:00.000Z",
+    endsAt: "2026-10-10T15:00:00.000Z",
+    orphaned: false,
+    status: "upcoming",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    ...overrides,
+  });
+
+  it("herda o meta do slot e cai no fuso do período", () => {
+    expect(toLiveOccurrence(session(), period)).toEqual({
+      id: "s1",
+      eventId: "ev1",
+      slotId: "slot-1",
+      startsAt: "2026-10-10T13:00:00.000Z",
+      endsAt: "2026-10-10T15:00:00.000Z",
+      timezone: "America/Sao_Paulo",
+      status: "scheduled",
+      meta: { title: "Sessão do slot", location: "Sala 1", isVirtual: false },
+    });
+  });
+
+  it("o override da sessão vale sobre o slot (inclusive isVirtual=false explícito)", () => {
+    const occurrence = toLiveOccurrence(session({ title: "Título próprio", isVirtual: true, timezone: "UTC" }), period);
+    expect(occurrence.meta).toEqual({ title: "Título próprio", location: "Sala 1", isVirtual: true });
+    expect(occurrence.timezone).toBe("UTC");
+
+    expect(toLiveOccurrence(session({ isVirtual: false }), {
+      slots: [{ id: "slot-1", meta: { isVirtual: true } }],
+    } as unknown as EventPeriod).meta?.isVirtual).toBe(false);
+  });
+
+  it("sem override nem meta no slot, meta é null; sem fuso algum, a chave some", () => {
+    const occurrence = toLiveOccurrence(session({ slotId: "slot-que-sumiu" }), { slots: [] } as unknown as EventPeriod);
+    expect(occurrence.meta).toBeNull();
+    expect(occurrence).not.toHaveProperty("timezone");
+    expect(toLiveOccurrence(session(), null).meta).toBeNull();
+  });
+
+  it("descarta órfãs e ordena por início", () => {
+    const occurrences = toLiveOccurrences(
+      [
+        session({ id: "tarde", startsAt: "2026-10-10T18:00:00.000Z", endsAt: "2026-10-10T19:00:00.000Z" }),
+        session({ id: "orfa", orphaned: true }),
+        session({ id: "cedo", startsAt: "2026-10-10T08:00:00.000Z", endsAt: "2026-10-10T09:00:00.000Z" }),
+      ],
+      period,
+    );
+    expect(occurrences.map((o) => o.id)).toEqual(["cedo", "tarde"]);
+  });
+});
+
+describe("pickLiveSettings", () => {
+  it("leva só os grupos relevantes ao live e omite os ausentes", () => {
+    const picked = pickLiveSettings({
+      visibility: "private",
+      registration: { enabled: true },
+      evaluation: { anonymous: true },
+      reports: { allowEvaluatorSelfReports: true },
+    } as never);
+
+    expect(picked).toEqual({ evaluation: { anonymous: true }, reports: { allowEvaluatorSelfReports: true } });
+    expect(pickLiveSettings(undefined)).toEqual({});
+  });
+});
