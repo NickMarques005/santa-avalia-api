@@ -1,0 +1,254 @@
+import { EventPeriod } from "@app-types/features/period/period.types";
+import { EventSession } from "@app-types/features/eventSession/eventSession.types";
+import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { getEventSessionStatus } from "@domains/eventSessions/helpers/sessionStatus.helper";
+import {
+  LiveActiveEvaluation,
+  LiveAssignedEvaluator,
+  LiveDisciplineItem,
+  LiveEvaluationGroup,
+  LiveEvaluationGroupsResponse,
+  LiveEvaluationSummary,
+  LiveEvaluatorRow,
+  LiveFormAssignmentGroup,
+  LiveFormAssignmentInfo,
+  LiveProjectGroup,
+  LiveTemporalState,
+} from "../dtos/eventLiveEvaluations.dto";
+import { toLiveOccurrence } from "./eventLive.helper";
+
+export const UNASSIGNED_GROUP_ID = "unassigned";
+
+export interface LiveRawFormAssignment {
+  id: string;
+  formId: string;
+  projectId: string;
+  eventId: string;
+  gradedEvaluators: {
+    userId: string;
+    name: string;
+    avatarUrl?: string | null;
+    role: string;
+    scheduledAt?: string | null;
+    consolidationWeight?: number | null;
+  }[];
+  accessMode: "restricted" | "open";
+  restrictedToSessionPeriod: boolean;
+  relativeWeight?: number | null;
+  createdAt?: string | null;
+}
+
+export interface LiveProjectCard {
+  id: string;
+  name: string;
+  imageUrl: string | null;
+  disciplineIds: string[];
+}
+
+/** "Mais precisa de atenção" → "menos" — resolve o status agregado de um vínculo com vários avaliadores. */
+const STATUS_PRIORITY: EvaluationStatus[] = ["in_progress", "paused", "available", "scheduled", "not_evaluated", "no_show", "completed"];
+
+export const pickAggregateStatus = (statuses: EvaluationStatus[]): EvaluationStatus => {
+  if (statuses.length === 0) return "scheduled";
+  return statuses.reduce((best, status) => (STATUS_PRIORITY.indexOf(status) < STATUS_PRIORITY.indexOf(best) ? status : best));
+};
+
+export const toTemporalState = (startsAt: string, endsAt: string, now: Date): LiveTemporalState => {
+  const status = getEventSessionStatus(startsAt, endsAt, now);
+  return status === "ongoing" ? "active" : status === "ended" ? "ended" : "future";
+};
+
+/** Rodada mais recente por vínculo × avaliador (um avaliador pode ter várias rodadas abertas ao longo do evento). */
+export const latestEvaluationByKey = (evaluations: LiveEvaluationSummary[]): Map<string, LiveEvaluationSummary> => {
+  const latest = new Map<string, LiveEvaluationSummary>();
+  for (const evaluation of evaluations) {
+    const key = `${evaluation.formAssignmentId}:${evaluation.evaluatorId}`;
+    const current = latest.get(key);
+    if (!current || evaluation.round > current.round) latest.set(key, evaluation);
+  }
+  return latest;
+};
+
+export interface LiveGroupsInput {
+  now: Date;
+  sessions: EventSession[];
+  sessionAssignments: { formAssignmentId: string; eventSessionId: string }[];
+  formAssignments: LiveRawFormAssignment[];
+  /** Só projetos que participam do live (publicados, não apagados/arquivados). */
+  projects: Map<string, LiveProjectCard>;
+  disciplines: Map<string, LiveDisciplineItem>;
+  formTitles: Map<string, string>;
+  evaluations: LiveEvaluationSummary[];
+  /** Período do evento, para herdar o meta/fuso do slot nas ocorrências. */
+  period?: EventPeriod | null;
+  /** Janela do bucket "sem sessão" — o período inteiro do evento. */
+  unassignedWindow: { startsAt: string; endsAt: string };
+  /** Mostra só as linhas deste avaliador (“minhas avaliações” e visão de quem não gerencia). */
+  evaluatorId?: string | null;
+  /** Restringe a um projeto (detalhe do projeto). */
+  projectId?: string | null;
+  /** Visão restrita: sem pesos de consolidação/relativo (configuração) e sem a lista dos demais avaliadores. */
+  scoped: boolean;
+}
+
+const toAssignedEvaluator = (
+  evaluator: LiveRawFormAssignment["gradedEvaluators"][number],
+  scoped: boolean,
+): LiveAssignedEvaluator => ({
+  userId: evaluator.userId,
+  name: evaluator.name,
+  ...(evaluator.avatarUrl ? { avatarUrl: evaluator.avatarUrl } : {}),
+  role: evaluator.role,
+  scheduledAt: evaluator.scheduledAt ?? null,
+  ...(scoped ? {} : { consolidationWeight: evaluator.consolidationWeight ?? null }),
+});
+
+/**
+ * Hierarquia do live: sessão → projeto → vínculo form×projeto → avaliador (+ avaliação). A sessão não possui
+ * projetos: eles são derivados dos vínculos designados a ela. Vínculos sem designação vão para o bucket
+ * "sem sessão". Função pura — toda leitura de Mongo acontece antes, no serviço.
+ */
+export const buildLiveEvaluationGroups = (input: LiveGroupsInput): LiveEvaluationGroupsResponse => {
+  const { now, evaluatorId, projectId, scoped } = input;
+  const filtering = Boolean(evaluatorId || projectId);
+  const latest = latestEvaluationByKey(input.evaluations);
+
+  const buildAssignmentGroup = (assignment: LiveRawFormAssignment): LiveFormAssignmentGroup | null => {
+    const visible = assignment.gradedEvaluators.filter((evaluator) => !evaluatorId || evaluator.userId === evaluatorId);
+    if (evaluatorId && visible.length === 0) return null;
+
+    const evaluators: LiveEvaluatorRow[] = visible.map((evaluator) => ({
+      evaluator: toAssignedEvaluator(evaluator, scoped),
+      evaluation: latest.get(`${assignment.id}:${evaluator.userId}`) ?? null,
+    }));
+
+    const formAssignment: LiveFormAssignmentInfo = {
+      id: assignment.id,
+      formId: assignment.formId,
+      projectId: assignment.projectId,
+      eventId: assignment.eventId,
+      gradedEvaluators: evaluators.map((row) => row.evaluator),
+      accessMode: assignment.accessMode,
+      restrictedToSessionPeriod: assignment.restrictedToSessionPeriod,
+      relativeWeight: scoped ? null : (assignment.relativeWeight ?? null),
+      createdAt: assignment.createdAt ?? null,
+    };
+
+    return {
+      formAssignment,
+      formName: input.formTitles.get(assignment.formId) ?? "",
+      evaluators,
+      aggregateStatus: pickAggregateStatus(
+        evaluators.map((row) => row.evaluation?.status).filter((status): status is EvaluationStatus => Boolean(status)),
+      ),
+    };
+  };
+
+  const buildProjectGroups = (assignments: LiveRawFormAssignment[]): LiveProjectGroup[] => {
+    const ordered = [...assignments].sort(
+      (a, b) => Date.parse(a.createdAt ?? "") - Date.parse(b.createdAt ?? "") || a.id.localeCompare(b.id),
+    );
+    const byProject = new Map<string, LiveFormAssignmentGroup[]>();
+    for (const assignment of ordered) {
+      if (!input.projects.has(assignment.projectId)) continue;
+      if (projectId && assignment.projectId !== projectId) continue;
+      const group = buildAssignmentGroup(assignment);
+      if (!group) continue;
+      byProject.set(assignment.projectId, [...(byProject.get(assignment.projectId) ?? []), group]);
+    }
+
+    return Array.from(byProject, ([id, formAssignments]) => {
+      const card = input.projects.get(id)!;
+      return {
+        projectId: id,
+        projectName: card.name,
+        projectImageUrl: card.imageUrl,
+        disciplines: card.disciplineIds.map((disciplineId) => input.disciplines.get(disciplineId)).filter((item): item is LiveDisciplineItem => Boolean(item)),
+        formAssignments,
+      };
+    });
+  };
+
+  const assignmentsById = new Map(input.formAssignments.map((assignment) => [assignment.id, assignment]));
+  const sessionIdsByAssignment = new Map(input.sessionAssignments.map((link) => [link.formAssignmentId, link.eventSessionId]));
+  const assignedSessionIds = new Set(input.sessionAssignments.map((link) => link.eventSessionId));
+
+  const groups: LiveEvaluationGroup[] = [];
+  for (const session of input.sessions) {
+    // Sessão órfã (a data deixou de existir no período) só aparece se ainda carrega vínculos — senão perderia avaliações.
+    if (session.orphaned && !assignedSessionIds.has(session.id)) continue;
+
+    const assignments = input.sessionAssignments
+      .filter((link) => link.eventSessionId === session.id)
+      .map((link) => assignmentsById.get(link.formAssignmentId))
+      .filter((assignment): assignment is LiveRawFormAssignment => Boolean(assignment));
+    const projects = buildProjectGroups(assignments);
+    if (filtering && projects.length === 0) continue;
+
+    const occurrence = toLiveOccurrence(session, input.period);
+    groups.push({
+      occurrence,
+      temporalState: toTemporalState(occurrence.startsAt, occurrence.endsAt, now),
+      projects,
+      isUnassigned: false,
+    });
+  }
+  groups.sort((a, b) => Date.parse(a.occurrence.startsAt) - Date.parse(b.occurrence.startsAt));
+
+  const unassignedProjects = buildProjectGroups(input.formAssignments.filter((assignment) => !sessionIdsByAssignment.has(assignment.id)));
+  const unassigned: LiveEvaluationGroup | null =
+    unassignedProjects.length === 0
+      ? null
+      : {
+          occurrence: {
+            id: UNASSIGNED_GROUP_ID,
+            eventId: input.formAssignments[0]?.eventId ?? "",
+            slotId: null,
+            startsAt: input.unassignedWindow.startsAt,
+            endsAt: input.unassignedWindow.endsAt,
+            status: "scheduled",
+            meta: { title: "Sem sessão" },
+          },
+          temporalState: toTemporalState(input.unassignedWindow.startsAt, input.unassignedWindow.endsAt, now),
+          projects: unassignedProjects,
+          isUnassigned: true,
+        };
+
+  return { groups, unassigned };
+};
+
+export interface LiveActiveInput {
+  /** Avaliações `in_progress` do evento (resumos). */
+  evaluations: LiveEvaluationSummary[];
+  formAssignments: LiveRawFormAssignment[];
+  projects: Map<string, LiveProjectCard>;
+  formTitles: Map<string, string>;
+  limit?: number;
+}
+
+/** Quem está avaliando o quê agora, mais recente primeiro. Avaliação cujo avaliador saiu do vínculo é ignorada. */
+export const buildLiveActiveEvaluations = (input: LiveActiveInput): LiveActiveEvaluation[] => {
+  const assignments = new Map(input.formAssignments.map((assignment) => [assignment.id, assignment]));
+  const rows: LiveActiveEvaluation[] = [];
+
+  for (const evaluation of input.evaluations) {
+    if (evaluation.status !== "in_progress") continue;
+    const assignment = assignments.get(evaluation.formAssignmentId);
+    const project = input.projects.get(evaluation.projectId);
+    const evaluator = assignment?.gradedEvaluators.find((candidate) => candidate.userId === evaluation.evaluatorId);
+    if (!assignment || !project || !evaluator) continue;
+
+    rows.push({
+      evaluationId: evaluation.id,
+      evaluator: { id: evaluator.userId, name: evaluator.name, ...(evaluator.avatarUrl ? { avatarUrl: evaluator.avatarUrl } : {}) },
+      projectId: project.id,
+      projectName: project.name,
+      formAssignmentId: assignment.id,
+      formName: input.formTitles.get(assignment.formId) ?? "",
+      lastActivityAt: evaluation.updatedAt ?? evaluation.createdAt ?? new Date(0).toISOString(),
+    });
+  }
+
+  rows.sort((a, b) => Date.parse(b.lastActivityAt) - Date.parse(a.lastActivityAt));
+  return input.limit ? rows.slice(0, input.limit) : rows;
+};

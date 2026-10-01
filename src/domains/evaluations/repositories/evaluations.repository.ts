@@ -276,6 +276,20 @@ export const aggregateCompletedByProjectForEvaluator = async (
     return rows.map((row) => ({ projectId: String(row._id), count: row.count }));
 };
 
+/**
+ * Avaliações (não descartadas) do evento SEM o conteúdo — nada de `answers`, `generalFeedback` ou `finalGrade`.
+ * É a única leitura de avaliação alheia que o live faz: andamento sim, respostas e nota não.
+ */
+export const findEvaluationSummariesByEvent = (eventId: string, opts: { evaluatorId?: string; statuses?: EvaluationStatus[] } = {}) => {
+    const query: Record<string, unknown> = { eventId: new Types.ObjectId(eventId), discarded: { $ne: true } };
+    if (opts.evaluatorId) query.evaluatorId = new Types.ObjectId(opts.evaluatorId);
+    if (opts.statuses?.length) query.status = { $in: opts.statuses };
+    return EvaluationModel.find(query)
+        .select("contextType eventId formId projectId formAssignmentId evaluatorId round status scheduledAt lockedAt lockedById createdAt updatedAt")
+        .lean()
+        .exec();
+};
+
 /** Avaliações (não descartadas) do formulário nos status dados — guarda de exclusão do formulário. */
 export const countEvaluationsByFormAndStatuses = (formId: string, statuses: EvaluationStatus[]) =>
     EvaluationModel.countDocuments({
@@ -330,6 +344,7 @@ export const EvaluationsRepository = {
     aggregateStatusByProjectForEvent: aggregateEvaluationStatusByProjectForEvent,
     countDistinctEvaluatorsForEvent,
     aggregateCompletedByProjectForEvaluator,
+    findSummariesByEvent: findEvaluationSummariesByEvent,
     findFormAssignmentIdsWithStatuses: findFormAssignmentIdsWithEvaluationStatuses,
     deleteByProjectAndStatuses: deleteEvaluationsByProjectAndStatuses,
     deleteByEventAndStatuses: deleteEvaluationsByEventAndStatuses,

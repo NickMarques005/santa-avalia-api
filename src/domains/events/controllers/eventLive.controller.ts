@@ -1,7 +1,21 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess, handleError } from "@utils/handlers/response/responseHandler";
+import { BadRequestError } from "@utils/errors";
 import * as eventLiveService from "../services/eventLive.service";
+import * as eventLiveEvaluationsService from "../services/eventLiveEvaluations.service";
+
+const MAX_ACTIVE_LIMIT = 200;
+
+const fail = (res: Response, error: any, fallback: string) =>
+  handleError({ res, status: error.statusCode || 500, error: error.message || fallback });
+
+const parseLimit = (raw: unknown): number | undefined => {
+  if (raw === undefined || raw === "") return undefined;
+  const limit = Number(raw);
+  if (!Number.isInteger(limit) || limit < 1) throw new BadRequestError("limit inválido.");
+  return Math.min(limit, MAX_ACTIVE_LIMIT);
+};
 
 export const eventLiveController = {
   // GET /:id/live — casca do evento em andamento (membros; `loadEvent` + `requireEventMember` já rodaram)
@@ -10,11 +24,40 @@ export const eventLiveController = {
       const data = await eventLiveService.getEventLive(req.event!, req.user!.uid);
       return handleSuccess({ res, message: "Evento em andamento", data, type: "event" });
     } catch (error: any) {
-      return handleError({
-        res,
-        status: error.statusCode || 500,
-        error: error.message || "Erro ao carregar o evento em andamento",
+      return fail(res, error, "Erro ao carregar o evento em andamento");
+    }
+  }),
+
+  // GET /:id/live/evaluation-groups?evaluatorId= — sessão → projeto → vínculo → avaliador (+ bucket "sem sessão")
+  retrieveEvaluationGroups: asyncHandler(async (req: Request, res: Response) => {
+    try {
+      const evaluatorId = typeof req.query.evaluatorId === "string" ? req.query.evaluatorId : null;
+      const data = await eventLiveEvaluationsService.getLiveEvaluationGroups(req.event!, req.user!.uid, evaluatorId);
+      return handleSuccess({ res, message: "Avaliações do evento em andamento", data, type: "evaluation" });
+    } catch (error: any) {
+      return fail(res, error, "Erro ao carregar as avaliações do evento");
+    }
+  }),
+
+  // GET /:id/live/projects/:projectId/sessions — sessões (e bucket "sem sessão") de 1 projeto
+  retrieveProjectSessions: asyncHandler(async (req: Request, res: Response) => {
+    try {
+      const data = await eventLiveEvaluationsService.getLiveProjectSessions(req.event!, req.user!.uid, req.params.projectId);
+      return handleSuccess({ res, message: "Sessões do projeto no evento em andamento", data, type: "evaluation" });
+    } catch (error: any) {
+      return fail(res, error, "Erro ao carregar as sessões do projeto");
+    }
+  }),
+
+  // GET /:id/live/active-evaluations?limit= — avaliações em andamento agora
+  retrieveActiveEvaluations: asyncHandler(async (req: Request, res: Response) => {
+    try {
+      const data = await eventLiveEvaluationsService.getLiveActiveEvaluations(req.event!, req.user!.uid, {
+        limit: parseLimit(req.query.limit),
       });
+      return handleSuccess({ res, message: "Avaliações em andamento", data, type: "evaluation" });
+    } catch (error: any) {
+      return fail(res, error, "Erro ao carregar as avaliações em andamento");
     }
   }),
 };

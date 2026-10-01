@@ -116,6 +116,9 @@ eventRouter.post("/:id/cancel", loadEvent, requireEventPermission("canPublish"),
 
 // Evento em andamento (Fase 3): casca do live num fetch só — evento, permissões do usuário, painel, presença, sessões.
 eventRouter.get("/:id/live", loadEvent, requireEventMember, eventLiveController.retrieveLive);
+eventRouter.get("/:id/live/evaluation-groups", loadEvent, requireEventMember, eventLiveController.retrieveEvaluationGroups);
+eventRouter.get("/:id/live/projects/:projectId/sessions", loadEvent, requireEventMember, eventLiveController.retrieveProjectSessions);
+eventRouter.get("/:id/live/active-evaluations", loadEvent, requireEventMember, eventLiveController.retrieveActiveEvaluations);
 
 // Duplicar evento — clona info básica + settings + disciplinas, sem dados de execução
 eventRouter.post("/:id/duplicate", loadEvent, requireEventPermission("canEditEvent"), eventLifecycleController.duplicateEvent);

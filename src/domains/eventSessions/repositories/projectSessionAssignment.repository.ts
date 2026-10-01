@@ -30,6 +30,13 @@ export const findAssignmentsByFormAssignmentIds = (formAssignmentIds: string[]) 
         .exec()
     : Promise.resolve([]);
 
+/** Todas as designações vínculo→sessão do evento (só os ids) — agrupamento do live. */
+export const findAssignmentsByEventId = (eventId: string) =>
+  ProjectSessionAssignmentModel.find({ eventId: new Types.ObjectId(eventId) })
+    .select("formAssignmentId eventSessionId")
+    .lean()
+    .exec();
+
 export const findAssignmentsByEventSessionId = (eventSessionId: string) =>
   ProjectSessionAssignmentModel.find({ eventSessionId: new Types.ObjectId(eventSessionId) })
     .lean()
@@ -73,6 +80,7 @@ export const ProjectSessionAssignmentRepository = {
   findByFormAssignmentId: findAssignmentByFormAssignmentId,
   findByFormAssignmentIds: findAssignmentsByFormAssignmentIds,
   findByEventSessionId: findAssignmentsByEventSessionId,
+  findByEvent: findAssignmentsByEventId,
   deleteByFormAssignmentAndSession: deleteAssignmentByFormAssignmentAndSession,
   deleteByFormAssignmentId: deleteAssignmentByFormAssignmentId,
   deleteByFormAssignmentIds: deleteAssignmentsByFormAssignmentIds,

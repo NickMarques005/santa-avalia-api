@@ -1,0 +1,103 @@
+import { EvaluationContextType, EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EventLiveOccurrence } from "./eventLive.dto";
+
+/**
+ * Contrato das listagens de avaliação do live. Espelha `OccurrenceEvaluationGroup` e filhos do front
+ * (`features/events/types/event.live.evaluation.types.ts`), com UMA diferença deliberada: a avaliação aqui é um
+ * RESUMO (`LiveEvaluationSummary`) — andamento, nunca respostas, comentário ou nota.
+ */
+
+export type LiveTemporalState = "ended" | "active" | "future";
+
+export interface LiveEvaluationSummary {
+  id: string;
+  contextType: EvaluationContextType;
+  eventId: string | null;
+  formId: string;
+  projectId: string;
+  formAssignmentId: string;
+  evaluatorId: string;
+  round: number;
+  status: EvaluationStatus;
+  scheduledAt: string | null;
+  lockedAt: string | null;
+  lockedById: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface LiveAssignedEvaluator {
+  userId: string;
+  name: string;
+  avatarUrl?: string;
+  role: string;
+  scheduledAt: string | null;
+  /** Só para quem enxerga todos os avaliadores (configuração, não andamento). */
+  consolidationWeight?: number | null;
+}
+
+export interface LiveFormAssignmentInfo {
+  id: string;
+  formId: string;
+  projectId: string;
+  eventId: string;
+  gradedEvaluators: LiveAssignedEvaluator[];
+  accessMode: "restricted" | "open";
+  restrictedToSessionPeriod: boolean;
+  relativeWeight: number | null;
+  createdAt: string | null;
+}
+
+export interface LiveEvaluatorRow {
+  evaluator: LiveAssignedEvaluator;
+  /** Avaliação da rodada mais recente; `null` = ainda não criada (evento não começou). */
+  evaluation: LiveEvaluationSummary | null;
+}
+
+export interface LiveFormAssignmentGroup {
+  formAssignment: LiveFormAssignmentInfo;
+  formName: string;
+  evaluators: LiveEvaluatorRow[];
+  /** Status que mais pede atenção entre os avaliadores VISÍVEIS; sem nenhuma avaliação, `scheduled`. */
+  aggregateStatus: EvaluationStatus;
+}
+
+export interface LiveDisciplineItem {
+  id: string;
+  name: string;
+  description?: string;
+  imageUrl?: string;
+}
+
+export interface LiveProjectGroup {
+  projectId: string;
+  projectName: string;
+  projectImageUrl: string | null;
+  disciplines: LiveDisciplineItem[];
+  formAssignments: LiveFormAssignmentGroup[];
+}
+
+export interface LiveEvaluationGroup {
+  occurrence: EventLiveOccurrence;
+  temporalState: LiveTemporalState;
+  projects: LiveProjectGroup[];
+  /** true = bucket sintético "sem sessão" (vínculos sem EventSession, sessionMode "free"). */
+  isUnassigned: boolean;
+}
+
+export interface LiveEvaluationGroupsResponse {
+  groups: LiveEvaluationGroup[];
+  /** Bucket dos vínculos sem sessão; `null` quando não há nenhum. */
+  unassigned: LiveEvaluationGroup | null;
+}
+
+/** Avaliação em andamento agora, já com nomes (sem N+1 no cliente). Online/ausente vem da presença, não daqui. */
+export interface LiveActiveEvaluation {
+  evaluationId: string;
+  evaluator: { id: string; name: string; avatarUrl?: string };
+  projectId: string;
+  projectName: string;
+  formAssignmentId: string;
+  formName: string;
+  lastActivityAt: string;
+}
