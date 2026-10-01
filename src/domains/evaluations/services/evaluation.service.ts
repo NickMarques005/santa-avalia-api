@@ -44,6 +44,7 @@ import {
 } from "../utils/evaluationAvailability.helper";
 import { formatEventDateTime } from "@domains/events/helpers/eventDateFormat.helper";
 import { evaluatorSocketRoom, toEvaluationProgressSummary } from "../utils/evaluationSocketPayload.helper";
+import { getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
 
 const fmt = (doc: unknown): Evaluation => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Evaluation;
 
@@ -475,7 +476,16 @@ export const getEvaluationByIdService = async (id: string, requesterUid: string)
     return { ...fmt(found), status };
 };
 
-/** Garante que quem está editando (autosave/submit) é o próprio avaliador designado, e que não está bloqueada. */
+/** Evento encerrado/cancelado/arquivado não aceita mais autosave nem envio (guarda mínima da Fase 3a; o resto é 4a). */
+const assertEventAcceptsEvaluations = async (eventId: unknown) => {
+    const event = await AcademicEventModel.findById(eventId).select("status isArchived isDeleted").lean().exec();
+    if (!event || event.isDeleted) throw new NotFoundError("Evento não encontrado.");
+
+    const block = getEvaluationEventBlock(event);
+    if (block) throw new ConflictError(block.message, block.code, { eventStatus: event.status ?? null });
+};
+
+/** Garante que quem está editando (autosave/submit) é o próprio avaliador designado, que não está bloqueada e que o evento ainda aceita edição. */
 const assertEditable = async (id: string, requesterUid: string) => {
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
@@ -484,6 +494,9 @@ const assertEditable = async (id: string, requesterUid: string) => {
     if (!selfId || String(found.evaluatorId) !== String(selfId)) {
         throw new ForbiddenError("Você não é o avaliador designado desta avaliação.");
     }
+    // Avaliação de apresentação (Fase C) não tem evento. Vem antes do lock: "evento encerrado" é a causa real.
+    if (found.contextType === "event" && found.eventId) await assertEventAcceptsEvaluations(found.eventId);
+
     // Trava independente do status — bloqueia mesmo que o status normalmente permita edição.
     if (found.lockedAt) {
         throw new ConflictError("Avaliação bloqueada — peça a um organizador/gerente para desbloquear.");
