@@ -15,7 +15,7 @@ import {
   LiveEvaluationGroupsResponse,
   LiveEvaluationSummary,
 } from "../dtos/eventLiveEvaluations.dto";
-import { checkEventPermission } from "../helpers/checkEventPermission.helper";
+import { canViewAllLiveEvaluations } from "../helpers/eventLive.helper";
 import { getScheduledEndAt, getScheduledStartAt, toDate } from "../helpers/eventLifecyclePlan.helper";
 import {
   LiveProjectCard,
@@ -28,18 +28,15 @@ const iso = (value: unknown): string | null => toDate(value as Date | string | n
 const str = (value: unknown): string => String(value);
 
 /**
- * Quem vê o andamento de TODOS os avaliadores: organizador e quem gerencia avaliações/recursos. Os demais membros só
- * enxergam as próprias avaliações — a lista de avaliadores e o status de cada um é informação de gestão (e, com
- * `evaluation.anonymous`, nem o autor do projeto deve saber quem avalia).
+ * Escopo de visibilidade das avaliações no live: quem vê todos os avaliadores (`canViewAllLiveEvaluations`) pode ainda
+ * filtrar por um; os demais ficam restritos às próprias avaliações.
  */
 export const resolveLiveEvaluationScope = (
   event: AcademicEvent,
   uid: string,
   requestedEvaluatorId?: string | null,
 ): { scoped: boolean; evaluatorId: string | null } => {
-  const seesEveryone =
-    checkEventPermission(event, uid, "canManageEvaluations") || checkEventPermission(event, uid, "canManageResources");
-  if (seesEveryone) return { scoped: false, evaluatorId: requestedEvaluatorId ?? null };
+  if (canViewAllLiveEvaluations(event, uid)) return { scoped: false, evaluatorId: requestedEvaluatorId ?? null };
 
   // Sem vínculo com o evento não casa com nenhum avaliador (a rota já exige membro; isto é só a rede de segurança).
   const self = (event.members ?? []).find((member) => member.uid === uid);

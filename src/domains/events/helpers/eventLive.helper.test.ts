@@ -6,6 +6,7 @@ import {
   EvaluationStatusByProjectRow,
   LIVE_MEMBERS_PREVIEW_LIMIT,
   buildLivePermissions,
+  canViewAllLiveEvaluations,
   computeLiveDashboard,
   computeLiveUserStats,
   pickLiveSettings,
@@ -32,6 +33,7 @@ describe("buildLivePermissions", () => {
       canExportData: true,
       canGenerateReports: true,
       canManageLifecycle: true,
+      canViewAlerts: true,
     });
   });
 
@@ -56,6 +58,37 @@ describe("buildLivePermissions", () => {
     const permissions = buildLivePermissions(event, "uid-estranho");
     expect(permissions.isUserMember).toBe(false);
     expect(Object.values(permissions).every((value) => value === false)).toBe(true);
+  });
+});
+
+describe("canViewAllLiveEvaluations / canViewAlerts", () => {
+  const roles = {
+    evaluator: { canGrade: true },
+    monitor: { canManageEvaluations: true },
+    coordinator: { canManageResources: true },
+  };
+  const event = eventWith(
+    [
+      member("1", { isOrganizer: true, role: "professor" }),
+      member("2", { role: "evaluator" }),
+      member("3", { role: "monitor" }),
+      member("4", { role: "coordinator" }),
+    ],
+    roles,
+  );
+
+  it("organizador, quem gerencia avaliações e quem gerencia recursos veem todos os avaliadores", () => {
+    for (const uid of ["uid-1", "uid-3", "uid-4"]) {
+      expect(canViewAllLiveEvaluations(event, uid)).toBe(true);
+      expect(buildLivePermissions(event, uid).canViewAlerts).toBe(true);
+    }
+  });
+
+  it("avaliador comum e quem nem é membro não veem", () => {
+    for (const uid of ["uid-2", "uid-estranho"]) {
+      expect(canViewAllLiveEvaluations(event, uid)).toBe(false);
+      expect(buildLivePermissions(event, uid).canViewAlerts).toBe(false);
+    }
   });
 });
 

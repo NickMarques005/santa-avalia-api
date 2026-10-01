@@ -15,6 +15,15 @@ import {
 
 export const LIVE_MEMBERS_PREVIEW_LIMIT = 8;
 
+/**
+ * Quem vê o andamento de TODOS os avaliadores: organizador e quem gerencia avaliações/recursos. Os demais membros só
+ * enxergam as próprias avaliações — a lista de avaliadores e o status de cada um é informação de gestão (e, com
+ * `evaluation.anonymous`, nem o autor do projeto deve saber quem avalia). Regra única das listagens do live
+ * (`resolveLiveEvaluationScope`), dos alertas e do `canViewAlerts`.
+ */
+export const canViewAllLiveEvaluations = (event: AcademicEvent, uid: string): boolean =>
+  checkEventPermission(event, uid, "canManageEvaluations") || checkEventPermission(event, uid, "canManageResources");
+
 /** Permissões do usuário no live — a regra única continua em `checkEventPermission` (organizador passa em tudo). */
 export const buildLivePermissions = (event: AcademicEvent, uid: string): EventLivePermissions => {
   const member = event.members?.find((m) => m.uid === uid);
@@ -28,6 +37,7 @@ export const buildLivePermissions = (event: AcademicEvent, uid: string): EventLi
     canExportData: can("canExportData"),
     canGenerateReports: can("canGenerateReports"),
     canManageLifecycle: can("canPublish"),
+    canViewAlerts: canViewAllLiveEvaluations(event, uid),
   };
 };
 
