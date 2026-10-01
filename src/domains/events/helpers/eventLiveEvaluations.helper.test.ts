@@ -212,6 +212,54 @@ describe("buildLiveEvaluationGroups — avaliações e status", () => {
   });
 });
 
+describe("buildLiveEvaluationGroups — disponibilidade derivada (plano 2.D)", () => {
+  // s1 está ativa agora (-30..+30), s2 é futura (+60..+120); fa1/fa2 em s1, fa3 em s2, fa4 sem sessão.
+  const persistedScheduled = [
+    evaluation("fa1", "u1", "scheduled"),
+    evaluation("fa3", "u2", "available"),
+    evaluation("fa4", "u1", "scheduled"),
+  ];
+
+  it("scheduled com a sessão já aberta é exibido como available; available com a sessão ainda futura volta a scheduled", () => {
+    const { groups, unassigned } = buildLiveEvaluationGroups(baseInput({ evaluations: persistedScheduled }));
+
+    expect(groups[0].projects[0].formAssignments[0].evaluators[0].evaluation?.status).toBe("available"); // s1 ativa
+    expect(groups[1].projects[0].formAssignments[0].evaluators[0].evaluation?.status).toBe("scheduled"); // s2 futura
+    expect(unassigned!.projects[0].formAssignments[0].evaluators[0].evaluation?.status).toBe("available"); // sem sessão = aberto
+    expect(groups[0].projects[0].formAssignments[0].aggregateStatus).toBe("available"); // o agregado usa o derivado
+  });
+
+  it("vínculo que NÃO restringe ao período da sessão está sempre disponível", () => {
+    const input = baseInput({
+      evaluations: [evaluation("fa3", "u2", "scheduled")],
+      formAssignments: [
+        assignment("fa1", "p1", ["u1"], 1),
+        assignment("fa2", "p1", ["u1"], 2),
+        { ...assignment("fa3", "p2", ["u2"], 3), restrictedToSessionPeriod: false },
+        assignment("fa4", "p1", ["u1"], 4),
+      ],
+    });
+    expect(buildLiveEvaluationGroups(input).groups[1].projects[0].formAssignments[0].evaluators[0].evaluation?.status).toBe("available");
+  });
+
+  it("status que são fatos gravados (in_progress, completed, no_show…) nunca são reinterpretados", () => {
+    const { groups } = buildLiveEvaluationGroups(
+      baseInput({
+        evaluations: [evaluation("fa3", "u2", "in_progress"), evaluation("fa1", "u1", "completed"), evaluation("fa1", "u2", "no_show")],
+      }),
+    );
+    expect(groups[1].projects[0].formAssignments[0].evaluators[0].evaluation?.status).toBe("in_progress"); // sessão futura
+    const fa1 = groups[0].projects[0].formAssignments[0].evaluators;
+    expect(fa1.map((r) => r.evaluation?.status)).toEqual(["completed", "no_show"]);
+  });
+
+  it("não altera o objeto de entrada", () => {
+    const original = evaluation("fa1", "u1", "scheduled");
+    buildLiveEvaluationGroups(baseInput({ evaluations: [original] }));
+    expect(original.status).toBe("scheduled");
+  });
+});
+
 describe("buildLiveEvaluationGroups — filtros e visão restrita", () => {
   const evaluations = [
     evaluation("fa1", "u1", "completed"),

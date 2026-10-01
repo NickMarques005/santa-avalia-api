@@ -2,6 +2,7 @@ import { EventPeriod } from "@app-types/features/period/period.types";
 import { EventSession } from "@app-types/features/eventSession/eventSession.types";
 import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
 import { getEventSessionStatus } from "@domains/eventSessions/helpers/sessionStatus.helper";
+import { SessionWindow, deriveEvaluationStatus, evaluateAvailability } from "@domains/evaluations/utils/evaluationAvailability.helper";
 import {
   LiveActiveEvaluation,
   LiveAssignedEvaluator,
@@ -56,6 +57,20 @@ export const pickAggregateStatus = (statuses: EvaluationStatus[]): EvaluationSta
 export const toTemporalState = (startsAt: string, endsAt: string, now: Date): LiveTemporalState => {
   const status = getEventSessionStatus(startsAt, endsAt, now);
   return status === "ongoing" ? "active" : status === "ended" ? "ended" : "future";
+};
+
+/**
+ * Status para exibição: `scheduled`/`available` são recalculados pelo relógio × janela da sessão do vínculo (plano 2.D —
+ * nenhum job muda status por sessão); os demais são fatos já gravados. Vínculo sem sessão não tem janela → aberto.
+ */
+export const withDerivedStatus = (
+  evaluation: LiveEvaluationSummary,
+  restrictedToSessionPeriod: boolean,
+  window: SessionWindow | null,
+  now: Date,
+): LiveEvaluationSummary => {
+  const status = deriveEvaluationStatus(evaluation.status, evaluateAvailability(restrictedToSessionPeriod, window, now));
+  return status === evaluation.status ? evaluation : { ...evaluation, status };
 };
 
 /** Rodada mais recente por vínculo × avaliador (um avaliador pode ter várias rodadas abertas ao longo do evento). */
@@ -113,14 +128,25 @@ export const buildLiveEvaluationGroups = (input: LiveGroupsInput): LiveEvaluatio
   const filtering = Boolean(evaluatorId || projectId);
   const latest = latestEvaluationByKey(input.evaluations);
 
+  const sessionsById = new Map(input.sessions.map((session) => [session.id, session]));
+  const windowOf = (assignmentId: string): SessionWindow | null => {
+    const sessionId = input.sessionAssignments.find((link) => link.formAssignmentId === assignmentId)?.eventSessionId;
+    const session = sessionId ? sessionsById.get(sessionId) : undefined;
+    return session ? { startsAt: new Date(session.startsAt), endsAt: new Date(session.endsAt) } : null;
+  };
+
   const buildAssignmentGroup = (assignment: LiveRawFormAssignment): LiveFormAssignmentGroup | null => {
     const visible = assignment.gradedEvaluators.filter((evaluator) => !evaluatorId || evaluator.userId === evaluatorId);
     if (evaluatorId && visible.length === 0) return null;
 
-    const evaluators: LiveEvaluatorRow[] = visible.map((evaluator) => ({
-      evaluator: toAssignedEvaluator(evaluator, scoped),
-      evaluation: latest.get(`${assignment.id}:${evaluator.userId}`) ?? null,
-    }));
+    const window = windowOf(assignment.id);
+    const evaluators: LiveEvaluatorRow[] = visible.map((evaluator) => {
+      const persisted = latest.get(`${assignment.id}:${evaluator.userId}`);
+      return {
+        evaluator: toAssignedEvaluator(evaluator, scoped),
+        evaluation: persisted ? withDerivedStatus(persisted, assignment.restrictedToSessionPeriod, window, now) : null,
+      };
+    });
 
     const formAssignment: LiveFormAssignmentInfo = {
       id: assignment.id,

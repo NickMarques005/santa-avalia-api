@@ -119,6 +119,7 @@ eventRouter.get("/:id/live", loadEvent, requireEventMember, eventLiveController.
 eventRouter.get("/:id/live/evaluation-groups", loadEvent, requireEventMember, eventLiveController.retrieveEvaluationGroups);
 eventRouter.get("/:id/live/projects/:projectId/sessions", loadEvent, requireEventMember, eventLiveController.retrieveProjectSessions);
 eventRouter.get("/:id/live/active-evaluations", loadEvent, requireEventMember, eventLiveController.retrieveActiveEvaluations);
+eventRouter.get("/:id/live/alerts", loadEvent, requireEventMember, eventLiveController.retrieveAlerts);
 
 // Duplicar evento — clona info básica + settings + disciplinas, sem dados de execução
 eventRouter.post("/:id/duplicate", loadEvent, requireEventPermission("canEditEvent"), eventLifecycleController.duplicateEvent);

@@ -4,6 +4,7 @@ import { handleSuccess, handleError } from "@utils/handlers/response/responseHan
 import { BadRequestError } from "@utils/errors";
 import * as eventLiveService from "../services/eventLive.service";
 import * as eventLiveEvaluationsService from "../services/eventLiveEvaluations.service";
+import * as eventLiveAlertsService from "../services/eventLiveAlerts.service";
 
 const MAX_ACTIVE_LIMIT = 200;
 
@@ -46,6 +47,16 @@ export const eventLiveController = {
       return handleSuccess({ res, message: "Sessões do projeto no evento em andamento", data, type: "evaluation" });
     } catch (error: any) {
       return fail(res, error, "Erro ao carregar as sessões do projeto");
+    }
+  }),
+
+  // GET /:id/live/alerts — o que pede atenção de quem gerencia (calculado na leitura; 403 para os demais membros)
+  retrieveAlerts: asyncHandler(async (req: Request, res: Response) => {
+    try {
+      const data = await eventLiveAlertsService.getLiveAlerts(req.event!, req.user!.uid);
+      return handleSuccess({ res, message: "Alertas do evento em andamento", data, type: "event" });
+    } catch (error: any) {
+      return fail(res, error, "Erro ao carregar os alertas do evento");
     }
   }),
 

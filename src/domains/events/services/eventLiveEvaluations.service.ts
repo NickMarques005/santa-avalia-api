@@ -111,7 +111,8 @@ const unassignedWindowOf = (event: AcademicEvent): { startsAt: string; endsAt: s
   };
 };
 
-const loadGroups = async (
+/** Hierarquia sessão → projeto → vínculo → avaliador já com o escopo de visibilidade resolvido (usada também pelos alertas). */
+export const loadLiveEvaluationGroups = async (
   event: AcademicEvent,
   scope: { scoped: boolean; evaluatorId: string | null },
   projectId: string | null,
@@ -167,7 +168,7 @@ export const getLiveEvaluationGroups = async (
   requestedEvaluatorId?: string | null,
 ): Promise<LiveEvaluationGroupsResponse> => {
   assertObjectId(requestedEvaluatorId, "evaluatorId");
-  return loadGroups(event, resolveLiveEvaluationScope(event, uid, requestedEvaluatorId), null);
+  return loadLiveEvaluationGroups(event, resolveLiveEvaluationScope(event, uid, requestedEvaluatorId), null);
 };
 
 /**
@@ -180,7 +181,7 @@ export const getLiveProjectSessions = async (
   projectId: string,
 ): Promise<LiveEvaluationGroupsResponse> => {
   assertObjectId(projectId, "projectId");
-  return loadGroups(event, resolveLiveEvaluationScope(event, uid), projectId);
+  return loadLiveEvaluationGroups(event, resolveLiveEvaluationScope(event, uid), projectId);
 };
 
 /** `GET /events/:id/live/active-evaluations` — quem está avaliando o quê agora (só `in_progress`), mais recente primeiro. */
