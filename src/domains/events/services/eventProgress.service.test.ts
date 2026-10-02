@@ -31,7 +31,7 @@ vi.mock("./eventLiveDashboard.service", () => ({
 vi.mock("./eventLifecycleNotifications.service", () => ({
   summarizePendingEvaluations: vi.fn(async () => ({
     total: 3,
-    byStatus: { scheduled: 0, available: 1, in_progress: 2, paused: 0 },
+    byStatus: { scheduled: 0, available: 1, in_progress: 2 },
     evaluators: 2,
     perEvaluator: [
       { evaluatorId: "u-secreto-1", pending: 2 },
@@ -62,7 +62,7 @@ describe("buildEventProgressPayload", () => {
     expect(payload).toEqual({
       eventId: "ev1",
       dashboard: expect.objectContaining({ totalScheduledEvaluations: 4, inProgressCount: 2 }),
-      pendingEvaluations: { total: 3, byStatus: { scheduled: 0, available: 1, in_progress: 2, paused: 0 }, evaluators: 2 },
+      pendingEvaluations: { total: 3, byStatus: { scheduled: 0, available: 1, in_progress: 2 }, evaluators: 2 },
       at: "2026-10-10T12:00:00.000Z",
     });
     expect(JSON.stringify(payload)).not.toContain("u-secreto");

@@ -128,18 +128,18 @@ export const notifyEventReminder = async (event: AcademicEvent, kind: "24h" | "1
 
 export interface PendingEvaluationsSummary {
   total: number;
-  byStatus: Record<"scheduled" | "available" | "in_progress" | "paused", number>;
+  byStatus: Record<"scheduled" | "available" | "in_progress", number>;
   /** Quantos avaliadores distintos ainda têm algo pendente. */
   evaluators: number;
   perEvaluator: { evaluatorId: string; pending: number }[];
 }
 
-const OPEN_STATUSES = [...EVALUATION_PENDING_STATUSES, "in_progress", "paused"] as const;
+const OPEN_STATUSES = [...EVALUATION_PENDING_STATUSES, "in_progress"] as const;
 
 /** Avaliações ainda abertas do evento (sem nota enviada) — base do "falta pouco" e do aviso de encerrar/cancelar. */
 export const summarizePendingEvaluations = async (eventId: string): Promise<PendingEvaluationsSummary> => {
   const rows = await EvaluationsRepository.countByEvaluatorAndStatusForEvent(eventId, [...OPEN_STATUSES]);
-  const byStatus = { scheduled: 0, available: 0, in_progress: 0, paused: 0 };
+  const byStatus = { scheduled: 0, available: 0, in_progress: 0 };
   const perEvaluator = new Map<string, number>();
   for (const row of rows) {
     if (row.status in byStatus) byStatus[row.status as keyof typeof byStatus] += row.count;

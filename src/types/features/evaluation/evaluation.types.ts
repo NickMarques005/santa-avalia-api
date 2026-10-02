@@ -46,7 +46,7 @@ export interface EvaluationRoundSummary {
     completed: number;
     notEvaluated: number;
     noShow: number;
-    pending: number; // scheduled + available + in_progress + paused
+    pending: number; // scheduled + available + in_progress
     isCurrent: boolean;
 }
 
@@ -57,7 +57,7 @@ export interface EvaluationRoundSummary {
  */
 export interface EvaluationsOverviewSummary {
     totalCount: number;
-    pendingCount: number; // scheduled + available + in_progress + paused
+    pendingCount: number; // scheduled + available + in_progress
     completedCount: number;
     noShowCount: number;
     /** scheduledAt no passado e ainda não em status terminal. */

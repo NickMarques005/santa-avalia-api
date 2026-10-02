@@ -31,7 +31,7 @@ export interface EventLiveDashboardStats {
   completedCount: number;
   /** scheduled + available */
   pendingCount: number;
-  /** in_progress + paused */
+  /** in_progress */
   inProgressCount: number;
   notEvaluatedCount: number;
   noShowCount: number;
@@ -125,7 +125,7 @@ export interface EventProgressPayload {
   dashboard: EventLiveDashboardStats;
   pendingEvaluations: {
     total: number;
-    byStatus: Record<"scheduled" | "available" | "in_progress" | "paused", number>;
+    byStatus: Record<"scheduled" | "available" | "in_progress", number>;
     /** Quantos avaliadores distintos ainda têm algo pendente. */
     evaluators: number;
   };

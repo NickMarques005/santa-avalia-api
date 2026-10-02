@@ -61,7 +61,7 @@ describe("deriveEvaluationStatus", () => {
     expect(deriveEvaluationStatus("available", open)).toBe("available");
   });
   it("status que já carregam fato (começou, terminou, ausente…) nunca são reescritos", () => {
-    for (const status of ["in_progress", "paused", "completed", "not_evaluated", "no_show"] as const) {
+    for (const status of ["in_progress", "completed", "not_evaluated", "no_show"] as const) {
       expect(deriveEvaluationStatus(status, closed)).toBe(status);
       expect(deriveEvaluationStatus(status, open)).toBe(status);
     }

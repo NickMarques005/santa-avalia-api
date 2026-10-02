@@ -17,9 +17,9 @@ const MAX_LISTED_ASSIGNMENTS = 10;
 
 const MINUTE_MS = 60_000;
 /** Pode ser iniciada/continuada pelo avaliador agora — é quem "deveria estar ali" numa sessão ativa. */
-const ACTIVE_OPEN_STATUSES: EvaluationStatus[] = ["available", "in_progress", "paused"];
+const ACTIVE_OPEN_STATUSES: EvaluationStatus[] = ["available", "in_progress"];
 /** Ainda sem nota enviada — numa sessão que já acabou isto é atraso. */
-const NOT_DONE_STATUSES: EvaluationStatus[] = ["scheduled", "available", "in_progress", "paused"];
+const NOT_DONE_STATUSES: EvaluationStatus[] = ["scheduled", "available", "in_progress"];
 
 const KIND_ORDER: LiveAlertKind[] = ["lifecycle_error", "session_without_evaluator", "evaluator_absent", "evaluations_overdue"];
 

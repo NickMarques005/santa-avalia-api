@@ -99,12 +99,12 @@ describe("computeLiveDashboard", () => {
     { projectId: "p2", status: "in_progress", count: 1 },
     { projectId: "p3", status: "scheduled", count: 2 },
     { projectId: "p3", status: "available", count: 1 },
-    { projectId: "p4", status: "paused", count: 1 },
+    { projectId: "p4", status: "in_progress", count: 1 },
     { projectId: "p5", status: "no_show", count: 1 },
     { projectId: "p5", status: "not_evaluated", count: 2 },
   ];
 
-  it("agrupa os status como o painel do front (pendente = scheduled+available, andamento = in_progress+paused)", () => {
+  it("agrupa os status como o painel do front (pendente = scheduled+available, andamento = in_progress)", () => {
     expect(computeLiveDashboard(rows, 4)).toEqual({
       totalScheduledEvaluations: 13,
       completedCount: 5,

@@ -6,7 +6,7 @@ import type { EvaluationStatus } from "@app-types/models/evaluation.model.types"
  * de começar a avaliação, porque o relógio anda e nenhum job muda status por sessão (D2).
  *
  * Políticas:
- * - A restrição vale para COMEÇAR. Quem iniciou dentro da janela (`in_progress`/`paused`) pode terminar depois
+ * - A restrição vale para COMEÇAR. Quem iniciou dentro da janela (`in_progress`) pode terminar depois
  *   que ela fecha — o prazo final é o fim do evento, que as guardas de evento (Fase 4) e o encerramento cobrem.
  * - Sem sessão vinculada NÃO há o que restringir: o `sessionMode` padrão do evento é "free" (nenhuma sessão
  *   atribuída) e `restrictedToSessionPeriod` é `true` por padrão — tratar "sem sessão" como fechado bloquearia

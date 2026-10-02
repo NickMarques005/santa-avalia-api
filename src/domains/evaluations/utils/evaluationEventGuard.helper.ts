@@ -4,13 +4,14 @@ export interface EvaluationEventState {
 }
 
 export interface EvaluationEventBlock {
-    code: "EVENT_ALREADY_FINISHED" | "EVENT_ARCHIVED";
+    code: "EVENT_ALREADY_FINISHED" | "EVENT_ARCHIVED" | "EVENT_NOT_IN_PROGRESS";
     message: string;
 }
 
 /**
- * Guarda MÍNIMA do evento sobre autosave/submit (Fase 3a): evento encerrado, cancelado ou arquivado não aceita
- * mais edição. Evento `upcoming` segue permitido de propósito — pausar/janela por status é a Fase 4a.
+ * Guarda do evento sobre autosave/submit e sobre as ações de gestão de avaliação (lock/unlock/no-show): só um
+ * evento `in_progress` aceita. Avaliações só nascem no início do evento, então `draft`/`upcoming` com avaliação
+ * editável é estado anômalo — barrar é o seguro (Fase 4a-1; a 3a só barrava encerrado/cancelado/arquivado).
  * Encerrado/cancelado vem antes de arquivado: um evento arquivado costuma já ter terminado e a mensagem útil
  * é "encerrado". `null` = pode editar.
  */
@@ -23,6 +24,9 @@ export const getEvaluationEventBlock = (event: EvaluationEventState): Evaluation
     }
     if (event.isArchived) {
         return { code: "EVENT_ARCHIVED", message: "Evento arquivado — desarquive para editar ou enviar avaliações." };
+    }
+    if (event.status !== "in_progress") {
+        return { code: "EVENT_NOT_IN_PROGRESS", message: "O evento não está em andamento — as avaliações só ficam disponíveis enquanto ele acontece." };
     }
     return null;
 };

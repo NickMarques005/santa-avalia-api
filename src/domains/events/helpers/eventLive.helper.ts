@@ -49,7 +49,7 @@ export interface EvaluationStatusByProjectRow {
 
 /**
  * Contadores do painel. Mesma semântica do `computeLiveDashboardStats` do front: pending = scheduled+available,
- * inProgress = in_progress+paused, e projeto "avaliado" = TODAS as avaliações dele concluídas (qualquer sessão).
+ * inProgress = in_progress, e projeto "avaliado" = TODAS as avaliações dele concluídas (qualquer sessão).
  */
 export const computeLiveDashboard = (rows: EvaluationStatusByProjectRow[], evaluatorCount: number): EventLiveDashboardStats => {
   const byStatus = (...statuses: EvaluationStatus[]) =>
@@ -65,7 +65,7 @@ export const computeLiveDashboard = (rows: EvaluationStatusByProjectRow[], evalu
     totalScheduledEvaluations: rows.reduce((sum, row) => sum + row.count, 0),
     completedCount: byStatus("completed"),
     pendingCount: byStatus("scheduled", "available"),
-    inProgressCount: byStatus("in_progress", "paused"),
+    inProgressCount: byStatus("in_progress"),
     notEvaluatedCount: byStatus("not_evaluated"),
     noShowCount: byStatus("no_show"),
     evaluatedProjectCount: Array.from(projects.values()).filter(Boolean).length,

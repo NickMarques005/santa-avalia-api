@@ -100,7 +100,7 @@ vi.mock("./eventLifecycleNotifications.service", () => ({
     notifyLifecycleFailure: vi.fn(async () => undefined),
     summarizePendingEvaluations: vi.fn(async () => ({
       total: 0,
-      byStatus: { scheduled: 0, available: 0, in_progress: 0, paused: 0 },
+      byStatus: { scheduled: 0, available: 0, in_progress: 0 },
       evaluators: 0,
       perEvaluator: [],
     })),
@@ -416,7 +416,7 @@ describe("completeEvent (manual)", () => {
   });
   const pending = {
     total: 3,
-    byStatus: { scheduled: 1, available: 1, in_progress: 1, paused: 0 },
+    byStatus: { scheduled: 1, available: 1, in_progress: 1 },
     evaluators: 2,
     perEvaluator: [],
   };

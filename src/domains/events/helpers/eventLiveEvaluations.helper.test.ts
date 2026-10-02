@@ -105,7 +105,7 @@ describe("pickAggregateStatus", () => {
     expect(pickAggregateStatus(["completed", "scheduled"])).toBe("scheduled");
     expect(pickAggregateStatus(["completed", "no_show"])).toBe("no_show");
     expect(pickAggregateStatus(["completed", "completed"])).toBe("completed");
-    expect(pickAggregateStatus(["paused", "available"])).toBe("paused");
+    expect(pickAggregateStatus(["scheduled", "available"])).toBe("available");
   });
   it("sem nenhuma avaliação é scheduled", () => {
     expect(pickAggregateStatus([])).toBe("scheduled");

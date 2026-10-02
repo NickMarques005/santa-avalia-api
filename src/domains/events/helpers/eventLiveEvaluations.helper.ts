@@ -47,7 +47,7 @@ export interface LiveProjectCard {
 }
 
 /** "Mais precisa de atenção" → "menos" — resolve o status agregado de um vínculo com vários avaliadores. */
-const STATUS_PRIORITY: EvaluationStatus[] = ["in_progress", "paused", "available", "scheduled", "not_evaluated", "no_show", "completed"];
+const STATUS_PRIORITY: EvaluationStatus[] = ["in_progress", "available", "scheduled", "not_evaluated", "no_show", "completed"];
 
 export const pickAggregateStatus = (statuses: EvaluationStatus[]): EvaluationStatus => {
   if (statuses.length === 0) return "scheduled";

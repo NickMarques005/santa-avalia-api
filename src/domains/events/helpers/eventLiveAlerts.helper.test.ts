@@ -195,18 +195,17 @@ describe("evaluator_absent", () => {
     expect(yesterday).toMatchObject({ data: { absentMinutes: 12 } });
   });
 
-  it("só quem tem avaliação ABERTA (available/in_progress/paused) conta; concluída, agendada ou ainda não criada não", () => {
-    const quiet = presence([], { u1: 60, u2: 60, u3: 60, u4: 60, u5: 60, u6: 60 });
+  it("só quem tem avaliação ABERTA (available/in_progress) conta; concluída, agendada ou ainda não criada não", () => {
+    const quiet = presence([], { u1: 60, u2: 60, u3: 60, u4: 60, u5: 60 });
     const groups = active([
       { evaluatorId: "u1", status: "available" },
       { evaluatorId: "u2", status: "in_progress" },
-      { evaluatorId: "u3", status: "paused" },
-      { evaluatorId: "u4", status: "completed" },
-      { evaluatorId: "u5", status: "scheduled" },
-      { evaluatorId: "u6", status: null },
+      { evaluatorId: "u3", status: "completed" },
+      { evaluatorId: "u4", status: "scheduled" },
+      { evaluatorId: "u5", status: null },
     ]);
     const alerts = deriveLiveAlerts(input({ groups, presence: quiet }));
-    expect(alerts.map((a) => (a.kind === "evaluator_absent" ? a.data.evaluatorId : "?")).sort()).toEqual(["u1", "u2", "u3"]);
+    expect(alerts.map((a) => (a.kind === "evaluator_absent" ? a.data.evaluatorId : "?")).sort()).toEqual(["u1", "u2"]);
   });
 
   it("um alerta por avaliador e sessão, somando as avaliações abertas dele", () => {
@@ -266,7 +265,7 @@ describe("evaluations_overdue", () => {
 describe("ordem dos alertas", () => {
   it("críticos primeiro; depois por tipo; empate pela ordem das sessões", () => {
     const groups = [
-      group("ended", "ended", -180, -60, [assignmentGroup("fa1", [{ evaluatorId: "u9", status: "paused" }])]),
+      group("ended", "ended", -180, -60, [assignmentGroup("fa1", [{ evaluatorId: "u9", status: "in_progress" }])]),
       group("live", "active", -60, 60, [assignmentGroup("fa2", [{ evaluatorId: "u1", status: "in_progress" }]), assignmentGroup("fa3", [])]),
       group("soon", "future", 20, 80, [assignmentGroup("fa4", [])]),
     ];

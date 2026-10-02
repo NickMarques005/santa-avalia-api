@@ -45,7 +45,8 @@ import {
 } from "../utils/evaluationAvailability.helper";
 import { formatEventDateTime } from "@domains/events/helpers/eventDateFormat.helper";
 import { evaluatorSocketRoom, toEvaluationProgressSummary } from "../utils/evaluationSocketPayload.helper";
-import { getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
+import { EvaluationEventState, getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
+import { getEvaluationEditBlock } from "../utils/evaluationStateGuard.helper";
 
 const fmt = (doc: unknown): Evaluation => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Evaluation;
 
@@ -313,7 +314,7 @@ export const bulkCreateEvaluationsForEvent = async (eventId: string): Promise<{ 
  * Corolário do bulk-create no sentido oposto: quando o evento encerra
  * (`event-end`, ANTES da transição pra `completed`), toda Evaluation do
  * evento ainda em status não-terminal (nunca foi avaliada, ficou parada em
- * `scheduled`/`available`/`in_progress`/`paused`) é travada em
+ * `scheduled`/`available`/`in_progress`) é travada em
  * `not_evaluated` — é o que alimenta o campo "status" dos relatórios do
  * tipo `evaluation` e o bloco `unevaluated_projects` do tipo `event` (RDN
  * Relatórios §16) com dado num estado terminal, nunca "solto". `updateMany`
@@ -453,8 +454,7 @@ export const getEvaluationsOverviewSummaryService = async (requesterUid: string)
     const pendingCount =
         (countByStatus.get("scheduled") ?? 0) +
         (countByStatus.get("available") ?? 0) +
-        (countByStatus.get("in_progress") ?? 0) +
-        (countByStatus.get("paused") ?? 0);
+        (countByStatus.get("in_progress") ?? 0);
     const totalCount = Array.from(countByStatus.values()).reduce((sum, count) => sum + count, 0);
 
     return {
@@ -479,13 +479,16 @@ export const getEvaluationByIdService = async (id: string, requesterUid: string)
     return { ...fmt(found), status };
 };
 
-/** Evento encerrado/cancelado/arquivado não aceita mais autosave nem envio (guarda mínima da Fase 3a; o resto é 4a). */
+/** Só um evento em andamento aceita autosave/envio e ações de gestão (lock/unlock/no-show) — ver `getEvaluationEventBlock`. */
+const throwIfEventBlocksEvaluations = (event: EvaluationEventState) => {
+    const block = getEvaluationEventBlock(event);
+    if (block) throw new ConflictError(block.message, block.code, { eventStatus: event.status ?? null });
+};
+
 const assertEventAcceptsEvaluations = async (eventId: unknown) => {
     const event = await AcademicEventModel.findById(eventId).select("status isArchived isDeleted").lean().exec();
     if (!event || event.isDeleted) throw new NotFoundError("Evento não encontrado.");
-
-    const block = getEvaluationEventBlock(event);
-    if (block) throw new ConflictError(block.message, block.code, { eventStatus: event.status ?? null });
+    throwIfEventBlocksEvaluations(event);
 };
 
 /** Garante que quem está editando (autosave/submit) é o próprio avaliador designado, que não está bloqueada e que o evento ainda aceita edição. */
@@ -500,12 +503,16 @@ const assertEditable = async (id: string, requesterUid: string) => {
     // Avaliação de apresentação (Fase C) não tem evento. Vem antes do lock: "evento encerrado" é a causa real.
     if (found.contextType === "event" && found.eventId) await assertEventAcceptsEvaluations(found.eventId);
 
+    // Status terminal (já enviada / ausente / prazo vencido) ou descartada: imutável para o avaliador — reabrir é ação do organizador.
+    const stateBlock = getEvaluationEditBlock(found);
+    if (stateBlock) throw new ConflictError(stateBlock.message, stateBlock.code, { status: found.status });
+
     // Trava independente do status — bloqueia mesmo que o status normalmente permita edição.
     if (found.lockedAt) {
         throw new ConflictError("Avaliação bloqueada — peça a um organizador/gerente para desbloquear.");
     }
 
-    // A janela da sessão só impede COMEÇAR (scheduled/available): quem já iniciou (in_progress/paused) termina
+    // A janela da sessão só impede COMEÇAR (scheduled/available): quem já iniciou (in_progress) termina
     // depois que ela fecha. Avaliações sem sessão vinculada não têm janela (window null → aberta).
     if (found.contextType === "event" && found.formAssignmentId && isNotStartedStatus(found.status)) {
         const entry = (await loadAvailabilityContext([String(found.formAssignmentId)])).get(String(found.formAssignmentId));
@@ -600,7 +607,7 @@ export const submitEvaluationService = async (
 export const markNoShowService = async (id: string, actingUid: string): Promise<Evaluation> => {
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
-    await assertCanManageEvaluation(found, actingUid);
+    throwIfEventBlocksEvaluations(await assertCanManageEvaluation(found, actingUid));
     if (EVALUATION_TERMINAL_STATUSES.includes(found.status)) {
         throw new ConflictError("Esta avaliação já está em status terminal.");
     }
@@ -625,7 +632,7 @@ export const markNoShowService = async (id: string, actingUid: string): Promise<
 export const lockEvaluationService = async (id: string, actingUid: string): Promise<Evaluation> => {
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
-    await assertCanManageEvaluation(found, actingUid);
+    throwIfEventBlocksEvaluations(await assertCanManageEvaluation(found, actingUid));
 
     const lockedByOid = await resolveUserObjectId(actingUid);
     const updated = await EvaluationsRepository.lockEvaluation(id, lockedByOid);
@@ -648,7 +655,7 @@ export const lockEvaluationService = async (id: string, actingUid: string): Prom
 export const unlockEvaluationService = async (id: string, actingUid: string): Promise<Evaluation> => {
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
-    await assertCanManageEvaluation(found, actingUid);
+    throwIfEventBlocksEvaluations(await assertCanManageEvaluation(found, actingUid));
 
     const updated = await EvaluationsRepository.unlockEvaluation(id);
     if (!updated) throw new NotFoundError("Avaliação não encontrada.");
