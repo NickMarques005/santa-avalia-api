@@ -106,6 +106,9 @@ export interface IEvaluation {
     discardedById?: Types.ObjectId | null;
     /** Motivo interno do organizador — nunca exposto ao avaliador. */
     discardReason?: string | null;
+    /** Marcadores internos dos avisos ao avaliador (#15 sessão abriu / #16 lembrete de pendências) — ver `evaluationReminders.service`. */
+    availableNotifiedAt?: Date | null;
+    pendingReminderSentAt?: Date | null;
     /** Nota final na escala do formulário. `null` = sem nota (formulário sem pontuação nem nota manual) — NUNCA 0 por ausência. */
     finalGrade?: number | null;
     /** Snapshot (0–100) de `finalGrade` na escala vigente no envio — é o que a consolidação lê (a escala do form pode mudar depois). */

@@ -68,6 +68,12 @@ const evaluationSchema = new Schema<EvaluationDocument>(
         discardedAt: { type: Date, default: null },
         discardedById: { type: Schema.Types.ObjectId, ref: "User", default: null },
         discardReason: { type: String, default: null },
+        // Marcadores de "já avisei" dos avisos ao avaliador (Fase 4a-7): o Mongo é a fonte da verdade e o varredor
+        // reivindica atomicamente (só quem grava o marcador envia) — sobrevive a Redis zerado e a várias instâncias.
+        /** #15 — a janela da sessão abriu e o avaliador já foi avisado. */
+        availableNotifiedAt: { type: Date, default: null },
+        /** #16 — último lembrete de pendências que incluiu esta avaliação. */
+        pendingReminderSentAt: { type: Date, default: null },
         finalGrade: { type: Number, default: null },
         // `null` precisa constar no enum: o validador do Mongoose rejeita null em enum de String que não o liste.
         finalPercentage: { type: Number, default: null },

@@ -7,6 +7,7 @@ import { ensureRepeatableSchedulers, removeLegacyEventLifecycleReconciler } from
 import { runEventLifecycleReconciler } from "@domains/events/services/eventLifecycleReconciler.service";
 import { runTaskReminderSweep } from "@domains/tasks/services/taskReminder.service";
 import { runStuckReportSweep } from "@domains/reports/services/reportRecovery.service";
+import { runEvaluationNotificationSweeps } from "@domains/evaluations/services/evaluationReminders.service";
 import { registerMaintenanceTask, startMaintenanceLoop } from "./maintenanceLoop";
 import { createRedisHealthMonitor } from "./redisHealth";
 
@@ -21,6 +22,7 @@ const MINUTE_MS = 60_000;
  *  - `event-presence`    30 s: batimento da presença dos eventos (reafirma os sockets desta instância no Redis);
  *  - `event-lifecycle`   1 min (+boot): executa início/fim vencidos, retoma efeitos pela metade e recria jobs ausentes;
  *  - `task-reminders`    1 min: lembretes de prazo vencidos que ficaram sem aviso;
+ *  - `evaluation-notices` 1 min: avisos ao avaliador — "a sessão abriu" (#15) e lembrete diário de pendências (#16);
  *  - `stuck-reports`     2 min: relatórios presos em `requested`/`generating` (job perdido / worker morto);
  *  - `ensure-schedulers` 10 min: reafirma os schedulers repetíveis (limpezas, `check-report-schedules`) que vivem no Redis;
  *  - `queue-clean`       6 h (+boot): apaga jobs concluídos/falhos antigos de TODAS as filas (memória do Redis);
@@ -30,6 +32,7 @@ export const MAINTENANCE_SCHEDULE = {
   eventPresence: { name: "event-presence", everyMs: 30 * SECOND_MS, runOnBoot: false },
   eventLifecycle: { name: "event-lifecycle", everyMs: MINUTE_MS, runOnBoot: true },
   taskReminders: { name: "task-reminders", everyMs: MINUTE_MS, runOnBoot: false },
+  evaluationNotices: { name: "evaluation-notices", everyMs: MINUTE_MS, runOnBoot: false },
   stuckReports: { name: "stuck-reports", everyMs: 2 * MINUTE_MS, runOnBoot: false },
   ensureSchedulers: { name: "ensure-schedulers", everyMs: 10 * MINUTE_MS, runOnBoot: false },
   queueClean: { name: "queue-clean", everyMs: 6 * 60 * MINUTE_MS, runOnBoot: true },
@@ -47,6 +50,7 @@ export const startBackgroundMaintenance = async (): Promise<void> => {
   registerMaintenanceTask({ ...S.eventPresence, run: () => runEventPresenceHeartbeat(getSocketIO()) });
   registerMaintenanceTask({ ...S.eventLifecycle, run: runEventLifecycleReconciler });
   registerMaintenanceTask({ ...S.taskReminders, run: runTaskReminderSweep });
+  registerMaintenanceTask({ ...S.evaluationNotices, run: runEvaluationNotificationSweeps });
   registerMaintenanceTask({ ...S.stuckReports, run: runStuckReportSweep });
   registerMaintenanceTask({ ...S.ensureSchedulers, run: () => ensureRepeatableSchedulers({ quiet: true }) });
   registerMaintenanceTask({ ...S.queueClean, run: cleanAllQueues });

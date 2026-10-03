@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const fakes = vi.hoisted(() => ({
   lifecycle: vi.fn(async () => undefined),
   tasks: vi.fn(async () => undefined),
+  evaluationNotices: vi.fn(async () => undefined),
   reports: vi.fn(async () => undefined),
   presence: vi.fn(async (_io?: unknown) => undefined),
   ensure: vi.fn(async (_opts?: unknown) => 9),
@@ -30,6 +31,7 @@ vi.mock("@resources/queues/repeatableSchedulers", () => ({
 }));
 vi.mock("@domains/events/services/eventLifecycleReconciler.service", () => ({ runEventLifecycleReconciler: fakes.lifecycle }));
 vi.mock("@domains/tasks/services/taskReminder.service", () => ({ runTaskReminderSweep: fakes.tasks }));
+vi.mock("@domains/evaluations/services/evaluationReminders.service", () => ({ runEvaluationNotificationSweeps: fakes.evaluationNotices }));
 vi.mock("@domains/reports/services/reportRecovery.service", () => ({ runStuckReportSweep: fakes.reports }));
 vi.mock("@resources/socket", () => ({ getSocketIO: () => ({ io: true }) }));
 vi.mock("@resources/socket/handlers/event.handler", () => ({ runEventPresenceHeartbeat: fakes.presence }));
@@ -44,6 +46,7 @@ const HOUR = 60 * MIN;
 const counts = () => ({
   lifecycle: fakes.lifecycle.mock.calls.length,
   tasks: fakes.tasks.mock.calls.length,
+  evaluationNotices: fakes.evaluationNotices.mock.calls.length,
   reports: fakes.reports.mock.calls.length,
   presence: fakes.presence.mock.calls.length,
   ensure: fakes.ensure.mock.calls.length,
@@ -72,7 +75,7 @@ describe("agenda das tarefas", () => {
     await startBackgroundMaintenance();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(counts()).toEqual({ lifecycle: 1, tasks: 0, reports: 0, presence: 0, ensure: 0, clean: 1, health: 1 });
+    expect(counts()).toEqual({ lifecycle: 1, tasks: 0, evaluationNotices: 0, reports: 0, presence: 0, ensure: 0, clean: 1, health: 1 });
   });
 
   it("cadência: ciclo de vida e tarefas a cada 1 min, relatórios a cada 2, saúde a cada 5, schedulers a cada 10", async () => {
@@ -80,13 +83,13 @@ describe("agenda das tarefas", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     await vi.advanceTimersByTimeAsync(1 * MIN);
-    expect(counts()).toMatchObject({ lifecycle: 2, tasks: 1, reports: 0 });
+    expect(counts()).toMatchObject({ lifecycle: 2, tasks: 1, evaluationNotices: 1, reports: 0 });
 
     await vi.advanceTimersByTimeAsync(1 * MIN); // 2 min
-    expect(counts()).toMatchObject({ lifecycle: 3, tasks: 2, reports: 1 });
+    expect(counts()).toMatchObject({ lifecycle: 3, tasks: 2, evaluationNotices: 2, reports: 1 });
 
     await vi.advanceTimersByTimeAsync(3 * MIN); // 5 min
-    expect(counts()).toMatchObject({ lifecycle: 6, tasks: 5, reports: 2, health: 2, ensure: 0 });
+    expect(counts()).toMatchObject({ lifecycle: 6, tasks: 5, evaluationNotices: 5, reports: 2, health: 2, ensure: 0 });
 
     await vi.advanceTimersByTimeAsync(5 * MIN); // 10 min
     expect(counts()).toMatchObject({ lifecycle: 11, health: 3, ensure: 1 });
@@ -120,6 +123,7 @@ describe("agenda das tarefas", () => {
       "event-presence": 30 * SEC,
       "event-lifecycle": 1 * MIN,
       "task-reminders": 1 * MIN,
+      "evaluation-notices": 1 * MIN,
       "stuck-reports": 2 * MIN,
       "ensure-schedulers": 10 * MIN,
       "queue-clean": 6 * HOUR,
@@ -155,6 +159,17 @@ describe("robustez", () => {
     expect(fakes.tasks).toHaveBeenCalledTimes(5); // continua tentando todo minuto
     expect(fakes.lifecycle).toHaveBeenCalledTimes(6); // e as outras seguem normais
     expect(fakes.reports).toHaveBeenCalledTimes(2);
+    expect(fakes.evaluationNotices).toHaveBeenCalledTimes(5);
+  });
+
+  it("os avisos de avaliação quebrarem (ex.: Mongo oscilou) não derruba o resto e a varredura é tentada de novo", async () => {
+    fakes.evaluationNotices.mockRejectedValue(new Error("mongo oscilou"));
+    await startBackgroundMaintenance();
+    await vi.advanceTimersByTimeAsync(3 * MIN);
+
+    expect(fakes.evaluationNotices).toHaveBeenCalledTimes(3);
+    expect(fakes.lifecycle).toHaveBeenCalledTimes(4);
+    expect(fakes.tasks).toHaveBeenCalledTimes(3);
   });
 
   it("falha ao remover a fila legada NÃO impede o loop de subir", async () => {

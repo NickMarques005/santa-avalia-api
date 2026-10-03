@@ -50,7 +50,7 @@ import { toEvaluatorView } from "../utils/evaluationVisibility.helper";
 import { conflictKey } from "../utils/evaluatorConflict.helper";
 import { assertEvaluatorNotInProjectGroup, loadConflictedPairs } from "./evaluatorConflict.service";
 import { TransitionBlock, decideDiscard, decideLock, decideNoShow, decideRestore, decideUnlock } from "../utils/evaluationTransition.helper";
-import { notifyEvaluationReopened } from "./evaluationNotifications.service";
+import { notifyEvaluationReopened, notifyEvaluationsAssigned } from "./evaluationNotifications.service";
 
 const fmt = (doc: unknown): Evaluation => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Evaluation;
 
@@ -304,6 +304,8 @@ const buildEvaluationPayloadsForAssignment = (
 const materializeEvaluationsForAssignments = async (
     eventId: string,
     assignments: Awaited<ReturnType<typeof FormAssignmentRepository.findRawByEvent>>,
+    /** Só no caminho "projeto publicado com o evento JÁ em andamento": quem ganha avaliação nova é avisado (#14). No início do evento o aviso é o #9. */
+    notifyAssigned?: { eventName: string; projectId: string },
 ): Promise<{ createdCount: number }> => {
     if (assignments.length === 0) return { createdCount: 0 };
 
@@ -331,6 +333,15 @@ const materializeEvaluationsForAssignments = async (
     });
 
     const created = await EvaluationsRepository.createManyEvaluations(payloads);
+    if (notifyAssigned) {
+        // Best-effort e fora do caminho crítico: a avaliação já existe; o aviso nunca falha (nem atrasa) a publicação do projeto.
+        // Sem avaliação criada (já existiam todas) a lista vai vazia e `notifyEvaluationsAssigned` não avisa ninguém.
+        void notifyEvaluationsAssigned({
+            event: { id: eventId, name: notifyAssigned.eventName },
+            projectId: notifyAssigned.projectId,
+            evaluations: created.map((doc: any) => ({ id: String(doc._id), evaluatorId: String(doc.evaluatorId) })),
+        });
+    }
     return { createdCount: created.length };
 };
 
@@ -379,13 +390,13 @@ export const createEvaluationsForProject = async (
     projectId: string,
 ): Promise<{ createdCount: number }> => {
     const [event, isPublished] = await Promise.all([
-        AcademicEventModel.findById(eventId).select("status").lean(),
+        AcademicEventModel.findById(eventId).select("status name").lean(),
         ProjectModel.exists({ _id: projectId, isPublished: true, isDeleted: false }),
     ]);
     if (!event || (event as any).status !== "in_progress" || !isPublished) return { createdCount: 0 };
 
     const assignments = await FormAssignmentRepository.findByProject(projectId);
-    return materializeEvaluationsForAssignments(eventId, assignments);
+    return materializeEvaluationsForAssignments(eventId, assignments, { eventName: (event as any).name ?? "", projectId });
 };
 
 /**

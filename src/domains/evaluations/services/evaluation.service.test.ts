@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   restrictions: [] as any[],
   sessionAssignments: [] as any[],
   sessions: [] as any[],
+  projectPublished: true,
   eventLookups: 0,
   managementCalls: [] as string[],
   unlockArgs: [] as (string | undefined)[],
@@ -46,7 +47,8 @@ vi.mock("@domains/events/models/event.model", () => ({
     findById: vi.fn(() => {
       state.eventLookups += 1;
       const event = state.event && { memberIds: ["507f1f77bcf86cd799439011"], organizerIds: [], ...state.event };
-      return { select: () => ({ lean: () => ({ exec: async () => event }) }) };
+      // `.lean()` é aguardado direto em `createEvaluationsForProject` e via `.exec()` nas guardas — o mock serve aos dois.
+      return { select: () => ({ lean: () => Object.assign(Promise.resolve(event), { exec: async () => event }) }) };
     }),
   },
 }));
@@ -79,6 +81,7 @@ vi.mock("@domains/projects/models/project.model", () => ({
   ProjectModel: {
     findById: vi.fn(() => ({ select: () => ({ lean: async () => ({ name: "Projeto" }) }) })),
     find: vi.fn(chainFind([{ _id: "project-1", name: "Projeto" }])),
+    exists: vi.fn(async () => (state.projectPublished ? { _id: "project-1" } : null)),
   },
 }));
 vi.mock("@domains/users/models/user.model", () => ({
@@ -100,6 +103,7 @@ vi.mock("@domains/activities/services/eventActivity.service", () => ({ recordEve
 vi.mock("@domains/formAssignments/repositories/formAssignment.repository", () => ({
   FormAssignmentRepository: {
     findRawByEvent: vi.fn(async () => state.assignments),
+    findByProject: vi.fn(async () => state.assignments),
     findPublishedProjectIds: vi.fn(async () => new Set(["project-1"])),
     findRestrictionByIds: vi.fn(async () => state.restrictions),
   },
@@ -122,7 +126,7 @@ vi.mock("../repositories/evaluations.repository", () => ({
   EvaluationsRepository: {
     createManyEvaluations: vi.fn(async (payloads: any[]) => {
       state.created.push(...payloads);
-      return payloads;
+      return payloads.map((payload, index) => ({ ...payload, _id: `eval-new-${index}` }));
     }),
     findEvaluationById: vi.fn(async () => state.evaluation),
     findEvaluationsPaged: vi.fn(async () => ({
@@ -203,6 +207,7 @@ vi.mock("@resources/socket/utils/emit", () => ({
 import { conflictKey } from "../utils/evaluatorConflict.helper";
 import {
   bulkCreateEvaluationsForEvent,
+  createEvaluationsForProject,
   discardEvaluationService,
   getEvaluationByIdService,
   listMyEvaluationsService,
@@ -242,6 +247,7 @@ beforeEach(() => {
   state.restrictions = [];
   state.sessionAssignments = [];
   state.sessions = [];
+  state.projectPublished = true;
   state.requesterOid = EVALUATOR_ID;
   state.dispatched = [];
   state.form = null;
@@ -728,6 +734,88 @@ describe("materialização das avaliações (início do evento / projeto publica
 
     await expect(bulkCreateEvaluationsForEvent(EVENT_ID)).resolves.toEqual({ createdCount: 0 });
     expect(state.created).toHaveLength(0);
+  });
+});
+
+describe("#14 — avaliador designado a projeto publicado com o evento em andamento", () => {
+  const EVENT_ID = "507f1f77bcf86cd799439022";
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const assignment = (evaluatorIds: string[]) => ({
+    _id: "fa-1",
+    formId: "form-1",
+    projectId: "project-1",
+    restrictedToSessionPeriod: false,
+    gradedEvaluators: evaluatorIds.map((userId) => ({ userId })),
+  });
+  const arrange = (evaluatorIds: string[]) => {
+    state.assignments = [assignment(evaluatorIds)];
+    state.event = { name: "Feira de Ciências", status: "in_progress", isArchived: false, isDeleted: false, memberIds: evaluatorIds, organizerIds: [] };
+  };
+
+  it("cria as avaliações e avisa CADA avaliador designado (trigger evaluation_assigned, com o projeto e o evento)", async () => {
+    arrange(["u-1", "u-2"]);
+
+    const result = await createEvaluationsForProject(EVENT_ID, "project-1");
+    await flush();
+
+    expect(result.createdCount).toBe(2);
+    expect(state.dispatched.map((d) => d.userId).sort()).toEqual(["u-1", "u-2"]);
+    expect(state.dispatched[0]).toMatchObject({
+      type: "event",
+      trigger: "evaluation_assigned",
+      message: 'Você foi designado para avaliar "Projeto" em "Feira de Ciências".',
+      content: { eventId: EVENT_ID, eventName: "Feira de Ciências", metadata: { projectId: "project-1" } },
+    });
+    expect(state.dispatched[0].dedupeKey).toMatch(/^evaluation-assigned:507f1f77bcf86cd799439022:project-1:u-[12]$/);
+  });
+
+  it("avisa só quem de fato ganhou avaliação (quem saiu do evento ou tem conflito não é criado nem avisado)", async () => {
+    arrange(["u-ok", "u-saiu"]);
+    state.event = { ...state.event, memberIds: ["u-ok"] };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await createEvaluationsForProject(EVENT_ID, "project-1");
+    await flush();
+
+    expect(state.dispatched.map((d) => d.userId)).toEqual(["u-ok"]);
+    warn.mockRestore();
+  });
+
+  it.each([
+    ["evento que não está em andamento", () => (state.event = { ...state.event, status: "upcoming" })],
+    ["projeto não publicado", () => (state.projectPublished = false)],
+  ])("%s ⇒ não cria nem avisa", async (_name, tweak) => {
+    arrange(["u-1"]);
+    tweak();
+
+    await expect(createEvaluationsForProject(EVENT_ID, "project-1")).resolves.toEqual({ createdCount: 0 });
+    await flush();
+
+    expect(state.created).toHaveLength(0);
+    expect(state.dispatched).toHaveLength(0);
+  });
+
+  it("o início do evento (bulk) NÃO usa o #14 — quem tem avaliação já é avisado pelo #9", async () => {
+    arrange(["u-1"]);
+
+    await bulkCreateEvaluationsForEvent(EVENT_ID);
+    await flush();
+
+    expect(state.created).toHaveLength(1);
+    expect(state.dispatched).toHaveLength(0);
+  });
+
+  it("falha ao enfileirar o aviso não falha a publicação (as avaliações já foram criadas)", async () => {
+    arrange(["u-1"]);
+    const { NotificationService } = await import("@domains/notifications/services/notification.service");
+    vi.mocked(NotificationService.dispatchNotification).mockRejectedValueOnce(new Error("redis fora"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(createEvaluationsForProject(EVENT_ID, "project-1")).resolves.toEqual({ createdCount: 1 });
+    await flush();
+
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
   });
 });
 
