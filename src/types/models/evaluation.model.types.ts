@@ -77,6 +77,9 @@ export interface IEvaluationAnswer {
     notes?: string;
 }
 
+export const EVALUATION_GRADE_SOURCES = ["calculated", "manual"] as const;
+export type EvaluationGradeSource = (typeof EVALUATION_GRADE_SOURCES)[number];
+
 export interface IEvaluation {
     contextType: EvaluationContextType;
     /** Obrigatório se contextType === "event" — validado no DTO (XOR com presentationId). */
@@ -99,7 +102,12 @@ export interface IEvaluation {
     lockedById?: Types.ObjectId | null;
     /** Descarte manual na consolidação (Fase B) — nunca automático. */
     discarded?: boolean;
+    /** Nota final na escala do formulário. `null` = sem nota (formulário sem pontuação nem nota manual) — NUNCA 0 por ausência. */
     finalGrade?: number | null;
+    /** Snapshot (0–100) de `finalGrade` na escala vigente no envio — é o que a consolidação lê (a escala do form pode mudar depois). */
+    finalPercentage?: number | null;
+    /** Quem produziu a nota; `null` quando não há nota. Limpos juntos com `finalGrade` ao reabrir. */
+    gradeSource?: EvaluationGradeSource | null;
     createdAt?: Date;
     updatedAt?: Date;
 }

@@ -26,6 +26,7 @@ export const FormEvaluationSettingsSchema = z
     averageScore: z.number().optional(),
     requireJustificationBelowAverage: z.boolean().optional(),
     showWeightsToEvaluator: z.boolean().optional(),
+    requireManualFinalGrade: z.boolean().optional(),
   })
   .optional();
 

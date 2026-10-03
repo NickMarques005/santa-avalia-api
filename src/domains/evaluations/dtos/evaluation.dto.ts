@@ -66,6 +66,9 @@ export const UpdateEvaluationAnswersDto = z
 export const SubmitEvaluationDto = z.object({
     answers: z.array(EvaluationAnswerDto).optional().default([]),
     generalFeedback: z.string().optional(),
+    // Só vale no modo de nota manual (`requireManualFinalGrade`); nos demais é ignorada pelo servidor.
+    // O teto (`maxScore`) é validado no service, que conhece o formulário.
+    finalGrade: z.number().finite().min(0).optional(),
 });
 
 export const OpenRoundDto = z.object({}).optional().default({});

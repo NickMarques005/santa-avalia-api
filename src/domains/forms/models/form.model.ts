@@ -247,6 +247,7 @@ export const formSettingsSchema = new Schema(
             averageScore: Number,
             requireJustificationBelowAverage: Boolean,
             showWeightsToEvaluator: Boolean,
+            requireManualFinalGrade: Boolean,
         },
         submission: {
             mode: { type: String, enum: ["single", "singleWithRevision", "multiple"] },

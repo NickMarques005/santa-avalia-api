@@ -85,6 +85,11 @@ export interface IFormSettings {
         averageScore?: number;
         requireJustificationBelowAverage: boolean;
         showWeightsToEvaluator: boolean;
+        /**
+         * Opt-in do organizador: com `scoringMode: "none"`, o avaliador informa uma nota (0..maxScore) ao finalizar.
+         * Ignorado com `scoringMode: "enabled"` (a nota é calculada). Ausente = false. Ver `resolveGradeMode`.
+         */
+        requireManualFinalGrade?: boolean;
     };
     submission: {
         mode: SubmissionMode;

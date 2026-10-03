@@ -77,7 +77,7 @@ const aggregateProjectReport = async (report: ReportDocument): Promise<ReportAgg
     }
 
     const evaluations = await EvaluationModel.find({ projectId, status: "completed" })
-        .select("evaluatorId finalGrade generalFeedback")
+        .select("evaluatorId finalGrade gradeSource generalFeedback")
         .lean()
         .exec();
 
@@ -92,6 +92,7 @@ const aggregateProjectReport = async (report: ReportDocument): Promise<ReportAgg
                 evaluatorId: String(e.evaluatorId),
                 evaluatorName: evaluatorNameById.get(String(e.evaluatorId)) ?? null,
                 grade: e.finalGrade ?? null,
+                gradeSource: e.gradeSource ?? null,
             })),
         },
         section_breakdown: pending(),

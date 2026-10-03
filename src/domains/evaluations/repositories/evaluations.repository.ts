@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { EvaluationModel } from "../models/evaluation.model";
 import {
     EvaluationContextType,
+    EvaluationGradeSource,
     EvaluationStatus,
     IEvaluation,
     IEvaluationAnswer,
@@ -103,7 +104,13 @@ export const updateEvaluationAnswers = (
 
 export const submitEvaluation = (
     id: string,
-    updates: { answers: IEvaluationAnswer[]; generalFeedback?: string; finalGrade: number },
+    updates: {
+        answers: IEvaluationAnswer[];
+        generalFeedback?: string;
+        finalGrade: number | null;
+        finalPercentage: number | null;
+        gradeSource: EvaluationGradeSource | null;
+    },
 ) =>
     EvaluationModel.findByIdAndUpdate(
         id,
@@ -122,6 +129,7 @@ export const unlockEvaluation = (id: string) =>
 
 export const findEvaluationsByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
     EvaluationModel.find({ formAssignmentId, round }).lean();
+/** `finalGrade/finalPercentage/gradeSource` saem juntos e `null` = sem nota (nunca 0 por ausência). */
 
 export const countNonTerminalByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
     EvaluationModel.countDocuments({

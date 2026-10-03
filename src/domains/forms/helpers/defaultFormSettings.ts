@@ -17,6 +17,7 @@ export const DEFAULT_FORM_SETTINGS: IFormSettings = {
     setAverageScore: false,
     requireJustificationBelowAverage: false,
     showWeightsToEvaluator: true,
+    requireManualFinalGrade: false,
   },
   submission: {
     mode: "singleWithRevision",

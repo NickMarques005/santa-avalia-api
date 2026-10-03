@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   evaluation: null as Record<string, any> | null,
   event: null as Record<string, any> | null,
   managedEvent: null as Record<string, any> | null,
+  form: null as Record<string, any> | null,
+  submitCalls: [] as any[],
   eventLookups: 0,
   managementCalls: [] as string[],
   updateCalls: [] as unknown[],
@@ -47,14 +49,24 @@ vi.mock("@domains/events/helpers/checkEventPermission.helper", () => ({ checkEve
 vi.mock("@domains/projects/models/project.model", () => ({
   ProjectModel: { findById: vi.fn(() => ({ select: () => ({ lean: async () => ({ name: "Projeto" }) }) })) },
 }));
+// `.lean()` direto = o formulário completo do submit; `.select().lean()` = só o título (activity pós-ação).
 vi.mock("@domains/forms/models/form.model", () => ({
-  FormModel: { findById: vi.fn(() => ({ select: () => ({ lean: async () => ({ title: "Formulário" }) }) })) },
+  FormModel: {
+    findById: vi.fn(() => ({
+      lean: async () => state.form,
+      select: () => ({ lean: async () => ({ title: "Formulário" }) }),
+    })),
+  },
 }));
 vi.mock("@domains/users/repositories/user.repository", () => ({ findUserByUid: vi.fn(async () => null) }));
 vi.mock("@domains/activities/services/eventActivity.service", () => ({ recordEventActivity: vi.fn(async () => undefined) }));
 
 vi.mock("../repositories/evaluations.repository", () => ({
   EvaluationsRepository: {
+    submitEvaluation: vi.fn(async (_id: string, updates: any) => {
+      state.submitCalls.push(updates);
+      return { ...state.evaluation, id: "eval-1", status: "completed", ...updates };
+    }),
     lockEvaluation: vi.fn(async () => {
       state.managementCalls.push("lock");
       return { ...state.evaluation, id: "eval-1", lockedAt: new Date() };
@@ -129,6 +141,8 @@ beforeEach(() => {
   state.event = { status: "in_progress", isArchived: false, isDeleted: false };
   state.managedEvent = { id: "event-1", status: "in_progress", isArchived: false };
   state.managementCalls = [];
+  state.form = null;
+  state.submitCalls = [];
   state.eventLookups = 0;
   state.updateCalls = [];
   state.roomEmits = [];
@@ -236,6 +250,90 @@ describe("guarda de estado da avaliação no autosave/submit", () => {
 
     await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).resolves.toBeDefined();
     expect(state.updateCalls).toHaveLength(1);
+  });
+});
+
+describe("nota final no envio (por modo)", () => {
+  const ratingQuestion = {
+    type: "question",
+    id: "q1",
+    order: 0,
+    questionType: "rating",
+    question: "Nota geral",
+    scale: { max: 5 },
+    weight: { enabled: true, percentage: 100, maxPoints: 10, scoringType: "auto" },
+  };
+  const manualQuestion = { ...ratingQuestion, id: "m1", questionType: "long_text", question: "Originalidade", weight: { ...ratingQuestion.weight, scoringType: "manual" } };
+  const formWith = (evaluation: Record<string, unknown>, content: unknown[] = [ratingQuestion]) => ({
+    sections: [{ id: "s1", order: 0, content, weight: { enabled: true, percentage: 100, maxPoints: 10 * content.length } }],
+    settings: { evaluation },
+  });
+  const rating = (value: number) => ({ questionId: "q1", sectionId: "s1", questionType: "rating", answer: value });
+
+  it("none: grava finalGrade/finalPercentage/gradeSource null mesmo com nota no input", async () => {
+    state.form = formWith({ scoringMode: "none" });
+
+    await submitEvaluationService("eval-1", "uid-1", { answers: [rating(5)], finalGrade: 9 });
+
+    expect(state.submitCalls).toHaveLength(1);
+    expect(state.submitCalls[0]).toMatchObject({ finalGrade: null, finalPercentage: null, gradeSource: null });
+  });
+
+  it("manual sem nota ⇒ 400 e nada é gravado", async () => {
+    state.form = formWith({ scoringMode: "none", requireManualFinalGrade: true, maxScore: 100 });
+
+    await expect(submitEvaluationService("eval-1", "uid-1", { answers: [] })).rejects.toMatchObject({ statusCode: 400, code: "FINAL_GRADE_REQUIRED" });
+    expect(state.submitCalls).toHaveLength(0);
+    expect(state.roomEmits).toHaveLength(0);
+  });
+
+  it("manual acima do máximo ⇒ 400; dentro, grava a nota e o percentual na escala das settings", async () => {
+    state.form = formWith({ scoringMode: "none", requireManualFinalGrade: true, maxScore: 100 });
+
+    await expect(submitEvaluationService("eval-1", "uid-1", { answers: [], finalGrade: 100.5 })).rejects.toMatchObject({
+      code: "FINAL_GRADE_OUT_OF_RANGE",
+    });
+    await submitEvaluationService("eval-1", "uid-1", { answers: [], finalGrade: 87.5 });
+
+    expect(state.submitCalls).toEqual([expect.objectContaining({ finalGrade: 87.5, finalPercentage: 87.5, gradeSource: "manual" })]);
+  });
+
+  it("calculado: a nota sai do scoring na escala das settings e o input do cliente é ignorado", async () => {
+    state.form = formWith({ scoringMode: "enabled", maxScore: 100 });
+
+    await submitEvaluationService("eval-1", "uid-1", { answers: [rating(4)], finalGrade: 1 });
+
+    expect(state.submitCalls[0]).toMatchObject({ finalGrade: 80, finalPercentage: 80, gradeSource: "calculated" });
+  });
+
+  it("calculado com rubrica manual respondida e pendente ⇒ 400 antes de gravar", async () => {
+    state.form = formWith({ scoringMode: "enabled" }, [ratingQuestion, manualQuestion]);
+    const manualAnswer = { questionId: "m1", sectionId: "s1", questionType: "long_text", answer: "texto" };
+
+    await expect(submitEvaluationService("eval-1", "uid-1", { answers: [rating(5), manualAnswer] })).rejects.toMatchObject({
+      statusCode: 400,
+      code: "MANUAL_SCORE_PENDING",
+    });
+    expect(state.submitCalls).toHaveLength(0);
+  });
+
+  it("calculado sem nenhuma questão pontuada grava null (não 0)", async () => {
+    state.form = {
+      sections: [{ id: "s1", order: 0, content: [{ ...ratingQuestion, weight: undefined }] }],
+      settings: { evaluation: { scoringMode: "enabled" } },
+    };
+
+    await submitEvaluationService("eval-1", "uid-1", { answers: [rating(5)] });
+
+    expect(state.submitCalls[0]).toMatchObject({ finalGrade: null, finalPercentage: null, gradeSource: null });
+  });
+
+  it("o resultado devolvido ao avaliador carrega os campos novos", async () => {
+    state.form = formWith({ scoringMode: "enabled" });
+
+    const out = await submitEvaluationService("eval-1", "uid-1", { answers: [rating(5)] });
+
+    expect(out).toMatchObject({ status: "completed", finalGrade: 10, finalPercentage: 100, gradeSource: "calculated" });
   });
 });
 

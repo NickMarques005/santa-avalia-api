@@ -9,7 +9,6 @@
 import {
     IFormContent,
     IFormQuestion,
-    IFormScoringConfig,
     IFormSection,
 } from "@app-types/models/form.model.types";
 import { IEvaluationAnswer, IQuestionScoringData, IRubricResponseData, QuestionResponseValue } from "@app-types/models/evaluation.model.types";
@@ -22,6 +21,7 @@ import {
     calculateMultipleChoicePoints,
     calculateRatingPoints,
 } from "./autoScoring.calculations";
+import { DEFAULT_MAX_SCORE, roundGrade } from "./gradeMode.helper";
 
 export const isFormQuestion = (content: IFormContent): content is IFormQuestion => content.type === "question";
 
@@ -55,6 +55,13 @@ export interface FormScoreResult {
     answeredQuestions: number;
     totalQuestions: number;
     questionsNeedingReview: number;
+    /**
+     * O formulário tem pontuação possível (`totalMaxPoints > 0`). `false` ⇒ não há nota a calcular: o chamador grava
+     * `null`, nunca o 0 que `finalScore` carrega (um 0 de ausência contaminaria média, ranking e outlier).
+     */
+    gradable: boolean;
+    /** Questões de peso MANUAL já RESPONDIDAS mas sem rubrica/nota manual — a nota sairia subestimada; bloqueiam o envio. */
+    questionsPendingManualScore: string[];
 }
 
 export const isAnsweredValue = (value: QuestionResponseValue): boolean =>
@@ -232,13 +239,13 @@ export function calculateSectionScore(
 }
 
 /**
- * Nota final do formulário (`finalGrade`), normalizada pra escala de
- * `Form.scoring.maxScore` (default 10, mesmo default do frontend).
+ * Nota final do formulário (`finalScore`), normalizada pra `maxScore` (a escala é resolvida pelo chamador —
+ * `resolveMaxScore`; default 10). Quem decide se a nota existe é o modo (`resolveGradeMode`) + `gradable`.
  */
 export function calculateFormScore(
     sections: IFormSection[],
     answers: IEvaluationAnswer[],
-    scoringConfig?: IFormScoringConfig,
+    maxScore: number = DEFAULT_MAX_SCORE,
 ): FormScoreResult {
     const answersByQuestionId = new Map(answers.map((a) => [a.questionId, a]));
 
@@ -248,6 +255,7 @@ export function calculateFormScore(
     let answeredCount = 0;
     let totalQuestionsWithWeight = 0;
     let needsReviewCount = 0;
+    const pendingManualScore: string[] = [];
 
     for (const section of sections) {
         if (!section.weight?.enabled) continue;
@@ -261,21 +269,27 @@ export function calculateFormScore(
             totalQuestionsWithWeight++;
             if (qScore.isAnswered) answeredCount++;
             if (qScore.requiresManualReview) needsReviewCount++;
+            if (qScore.scoringType === "manual" && qScore.isAnswered && qScore.requiresManualReview) {
+                pendingManualScore.push(qScore.questionId);
+            }
         }
     }
 
-    const finalPercentage = totalMax > 0 ? (totalEarned / totalMax) * 100 : 0;
-    const finalScore = (finalPercentage / 100) * (scoringConfig?.maxScore ?? 10);
+    const gradable = totalMax > 0;
+    const finalPercentage = gradable ? (totalEarned / totalMax) * 100 : 0;
+    const finalScore = (finalPercentage / 100) * maxScore;
 
     return {
         totalEarnedPoints: totalEarned,
         totalMaxPoints: totalMax,
-        finalScore: Math.round(finalScore * 100) / 100,
-        finalPercentage: Math.round(finalPercentage * 100) / 100,
+        finalScore: roundGrade(finalScore),
+        finalPercentage: roundGrade(finalPercentage),
         sectionsScore,
         answeredQuestions: answeredCount,
         totalQuestions: totalQuestionsWithWeight,
         questionsNeedingReview: needsReviewCount,
+        gradable,
+        questionsPendingManualScore: pendingManualScore,
     };
 }
 

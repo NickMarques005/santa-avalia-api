@@ -1,6 +1,7 @@
 import { WithAudit } from "@app-types/audit/audit.types";
 import {
     EvaluationContextType,
+    EvaluationGradeSource,
     EvaluationStatus,
     IEvaluationAnswer,
 } from "@app-types/models/evaluation.model.types";
@@ -23,6 +24,8 @@ export interface EvaluationBase {
     lockedById?: string | null;
     discarded?: boolean;
     finalGrade?: number | null;
+    finalPercentage?: number | null;
+    gradeSource?: EvaluationGradeSource | null;
 }
 
 export type Evaluation = WithAudit<EvaluationBase>;

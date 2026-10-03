@@ -47,6 +47,8 @@ export interface FormSettings {
     averageScore?: number;
     requireJustificationBelowAverage: boolean;
     showWeightsToEvaluator: boolean;
+    /** Opt-in: com `scoringMode: "none"`, o avaliador informa uma nota ao finalizar. Ausente = false. */
+    requireManualFinalGrade?: boolean;
   };
   submission: {
     mode: SubmissionMode;

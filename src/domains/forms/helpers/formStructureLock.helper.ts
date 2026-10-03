@@ -43,5 +43,7 @@ export const pickScoringSettings = (settings: SettingsLike): string =>
     averageScore: settings?.evaluation?.averageScore ?? null,
     requireJustificationBelowAverage: settings?.evaluation?.requireJustificationBelowAverage ?? null,
     showWeightsToEvaluator: settings?.evaluation?.showWeightsToEvaluator ?? null,
+    // Ausente ≡ false (default): um form antigo sem o campo não "muda" quando o front passa a enviar `false`.
+    requireManualFinalGrade: settings?.evaluation?.requireManualFinalGrade ?? false,
     aggregationMethod: settings?.reports?.aggregationMethod ?? null,
   });

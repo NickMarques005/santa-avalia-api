@@ -1,6 +1,7 @@
 import { Model, Schema, model } from "mongoose";
 import {
     EvaluationDocument,
+    EVALUATION_GRADE_SOURCES,
     EVALUATION_STATUSES,
     IEvaluationAnswer,
 } from "@app-types/models/evaluation.model.types";
@@ -65,6 +66,9 @@ const evaluationSchema = new Schema<EvaluationDocument>(
         lockedById: { type: Schema.Types.ObjectId, ref: "User", default: null },
         discarded: { type: Boolean, default: false },
         finalGrade: { type: Number, default: null },
+        // `null` precisa constar no enum: o validador do Mongoose rejeita null em enum de String que não o liste.
+        finalPercentage: { type: Number, default: null },
+        gradeSource: { type: String, enum: [...EVALUATION_GRADE_SOURCES, null], default: null },
     },
     { timestamps: true },
 );

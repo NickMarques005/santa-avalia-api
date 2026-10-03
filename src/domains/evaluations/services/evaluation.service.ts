@@ -35,7 +35,8 @@ import {
     IEvaluationAnswer,
 } from "@app-types/models/evaluation.model.types";
 import { EventEvaluationSettings } from "@app-types/features/event/event.settings.types";
-import { calculateFormScore, findMissingRequiredQuestions } from "../utils/scoring/scoreCalculator";
+import { findMissingRequiredQuestions } from "../utils/scoring/scoreCalculator";
+import { resolveSubmissionGrade } from "../utils/scoring/submissionGrade.helper";
 import {
     AvailabilityReason,
     SessionWindow,
@@ -564,7 +565,7 @@ export const updateEvaluationAnswersService = async (
 export const submitEvaluationService = async (
     id: string,
     requesterUid: string,
-    input: { answers: IEvaluationAnswer[]; generalFeedback?: string },
+    input: { answers: IEvaluationAnswer[]; generalFeedback?: string; finalGrade?: number },
 ): Promise<Evaluation> => {
     const found = await assertEditable(id, requesterUid);
 
@@ -580,13 +581,13 @@ export const submitEvaluationService = async (
         );
     }
 
-    // Nota sempre calculada no servidor — nunca confia em nota mandada pelo cliente.
-    const score = calculateFormScore(form.sections, mergedAnswers, form.scoring);
+    // A nota nasce no servidor, por modo (calculada / manual / sem nota) — o cliente só opina no modo manual.
+    const grade = resolveSubmissionGrade({ form, answers: mergedAnswers, inputFinalGrade: input.finalGrade });
 
     const updated = await EvaluationsRepository.submitEvaluation(id, {
         answers: mergedAnswers,
         generalFeedback: input.generalFeedback ?? found.generalFeedback,
-        finalGrade: score.finalScore,
+        ...grade,
     });
     if (!updated) throw new NotFoundError("Avaliação não encontrada.");
 
