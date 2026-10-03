@@ -407,3 +407,27 @@ export const EvaluationsRepository = {
 };
     discardEvaluation,
     restoreDiscardedEvaluation,
+/** O avaliador saiu do evento: apaga as avaliações dele que ainda não começaram (`scheduled`/`available`) — sem trabalho a perder. */
+export const deletePendingEvaluationsByEvaluatorForEvent = async (eventId: string, evaluatorId: string, pendingStatuses: EvaluationStatus[]) => {
+    const result = await EvaluationModel.deleteMany({
+        eventId: new Types.ObjectId(eventId),
+        evaluatorId: new Types.ObjectId(evaluatorId),
+        status: { $in: pendingStatuses },
+    }).exec();
+    return result.deletedCount ?? 0;
+};
+
+/**
+ * O avaliador saiu com avaliação em andamento: ela nunca será enviada, então vira `not_evaluated` (terminal) — as
+ * respostas ficam guardadas para auditoria e a avaliação sai de "pendentes".
+ */
+export const closeInProgressEvaluationsByEvaluatorForEvent = async (eventId: string, evaluatorId: string) => {
+    const result = await EvaluationModel.updateMany(
+        { eventId: new Types.ObjectId(eventId), evaluatorId: new Types.ObjectId(evaluatorId), status: "in_progress" },
+        { $set: { status: "not_evaluated" as EvaluationStatus } },
+    ).exec();
+    return result.modifiedCount;
+};
+
+    deletePendingByEvaluatorForEvent: deletePendingEvaluationsByEvaluatorForEvent,
+    closeInProgressByEvaluatorForEvent: closeInProgressEvaluationsByEvaluatorForEvent,

@@ -49,6 +49,8 @@ import { evaluatorSocketRoom, toEvaluationProgressSummary } from "../utils/evalu
 import { EvaluationEventState, getEvaluationDiscardEventBlock, getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
 import { getEvaluationEditBlock } from "../utils/evaluationStateGuard.helper";
 import { toEvaluatorView } from "../utils/evaluationVisibility.helper";
+import { conflictKey } from "../utils/evaluatorConflict.helper";
+import { assertEvaluatorNotInProjectGroup, loadConflictedPairs } from "./evaluatorConflict.service";
 import { TransitionBlock, decideDiscard, decideLock, decideNoShow, decideRestore, decideUnlock } from "../utils/evaluationTransition.helper";
 import { notifyEvaluationReopened } from "./evaluationNotifications.service";
 
@@ -252,15 +254,42 @@ const notifyEvaluationChange = async (opts: {
     }
 };
 
+/** `true` = esse avaliador NÃO deve ganhar avaliação neste projeto (não é mais membro do evento ou tem conflito de interesse). */
+type IsEvaluatorIneligible = (projectId: unknown, evaluatorId: unknown) => boolean;
+
+/**
+ * Quem não pode receber avaliação, em lote (2 consultas): (a) não é mais membro do evento — a limpeza ao remover
+ * membro é best-effort e a materialização não pode recriar o que ela apagou; (b) é integrante do grupo do projeto
+ * (conflito de interesse). Barrar aqui vale mesmo para vínculos anteriores à regra de criação.
+ */
+const loadEvaluatorEligibility = async (
+    eventId: string,
+    assignments: { projectId: unknown; gradedEvaluators?: { userId: unknown }[] }[],
+): Promise<IsEvaluatorIneligible> => {
+    const [event, conflicts] = await Promise.all([
+        AcademicEventModel.findById(eventId).select("memberIds organizerIds").lean().exec(),
+        loadConflictedPairs(assignments),
+    ]);
+    const memberIds = event ? new Set([...(event.memberIds ?? []), ...(event.organizerIds ?? [])].map(String)) : null;
+    return (projectId, evaluatorId) =>
+        (memberIds !== null && !memberIds.has(String(evaluatorId))) || conflicts.has(conflictKey(String(projectId), String(evaluatorId)));
+};
+
 /** Monta os payloads de Evaluation de 1 FormAssignment pra 1 round — compartilhado entre bulk-create (4.1) e abertura de round (4.2). */
 const buildEvaluationPayloadsForAssignment = (
     eventId: string,
     assignment: { _id: Types.ObjectId; formId: Types.ObjectId; projectId: Types.ObjectId; restrictedToSessionPeriod: boolean; gradedEvaluators: any[] },
     round: number,
     sessionWindow: { startsAt: Date; endsAt: Date } | null,
+    isIneligible: IsEvaluatorIneligible = () => false,
 ) => {
     const status = computeInitialStatus(assignment.restrictedToSessionPeriod, sessionWindow);
-    return (assignment.gradedEvaluators ?? []).map((evaluator: any) => ({
+    const eligible = (assignment.gradedEvaluators ?? []).filter((evaluator: any) => {
+        const skip = isIneligible(assignment.projectId, evaluator.userId);
+        if (skip) console.warn(`(evaluations) avaliador ${evaluator.userId} fora do projeto ${assignment.projectId}: não é membro do evento ou tem conflito de interesse — avaliação não criada.`);
+        return !skip;
+    });
+    return eligible.map((evaluator: any) => ({
         contextType: "event" as const,
         eventId: new Types.ObjectId(eventId),
         formId: assignment.formId,
@@ -294,6 +323,7 @@ const materializeEvaluationsForAssignments = async (
     const eventSessionIds = sessionAssignments.map((sa) => sa.eventSessionId);
     const eventSessions = eventSessionIds.length ? await EventSessionRepository.findByIds(eventSessionIds) : [];
     const eventSessionById = new Map(eventSessions.map((s: any) => [String(s._id), s]));
+    const isIneligible = await loadEvaluatorEligibility(eventId, assignments);
 
     const payloads = assignments.flatMap((assignment) => {
         const sessionAssignment = sessionAssignmentByFormAssignmentId.get(String(assignment._id));
@@ -303,6 +333,7 @@ const materializeEvaluationsForAssignments = async (
             assignment as any,
             1,
             eventSession ? { startsAt: eventSession.startsAt, endsAt: eventSession.endsAt } : null,
+            isIneligible,
         );
     });
 
@@ -511,10 +542,16 @@ const throwIfEventBlocksDiscard = (event: EvaluationEventState) => {
     if (block) throw new ConflictError(block.message, block.code, { eventStatus: event.status ?? null });
 };
 
-const assertEventAcceptsEvaluations = async (eventId: unknown) => {
-    const event = await AcademicEventModel.findById(eventId).select("status isArchived isDeleted").lean().exec();
+const assertEventAcceptsEvaluations = async (eventId: unknown, evaluatorId: unknown) => {
+    const event = await AcademicEventModel.findById(eventId).select("status isArchived isDeleted memberIds organizerIds").lean().exec();
     if (!event || event.isDeleted) throw new NotFoundError("Evento não encontrado.");
     throwIfEventBlocksEvaluations(event);
+
+    // Quem saiu (ou foi removido) do evento não edita nem envia mais — vale mesmo que a limpeza das avaliações dele tenha falhado.
+    const memberIds = [...(event.memberIds ?? []), ...(event.organizerIds ?? [])].map(String);
+    if (!memberIds.includes(String(evaluatorId))) {
+        throw new ForbiddenError("Você não é mais membro deste evento — não é possível editar ou enviar avaliações.", "EVALUATOR_NOT_EVENT_MEMBER");
+    }
 };
 
 /** Garante que quem está editando (autosave/submit) é o próprio avaliador designado, que não está bloqueada e que o evento ainda aceita edição. */
@@ -527,7 +564,7 @@ const assertEditable = async (id: string, requesterUid: string) => {
         throw new ForbiddenError("Você não é o avaliador designado desta avaliação.");
     }
     // Avaliação de apresentação (Fase C) não tem evento. Vem antes do lock: "evento encerrado" é a causa real.
-    if (found.contextType === "event" && found.eventId) await assertEventAcceptsEvaluations(found.eventId);
+    if (found.contextType === "event" && found.eventId) await assertEventAcceptsEvaluations(found.eventId, found.evaluatorId);
 
     // Status terminal (já enviada / ausente / prazo vencido) ou descartada: imutável para o avaliador — reabrir é ação do organizador.
     const stateBlock = getEvaluationEditBlock(found);
@@ -593,6 +630,7 @@ export const submitEvaluationService = async (
     input: { answers: IEvaluationAnswer[]; generalFeedback?: string; finalGrade?: number },
 ): Promise<Evaluation> => {
     const found = await assertEditable(id, requesterUid);
+    if (found.contextType === "event") await assertEvaluatorNotInProjectGroup(String(found.projectId), String(found.evaluatorId));
 
     const form = await FormModel.findById(found.formId).lean();
     if (!form) throw new NotFoundError("Formulário desta avaliação não foi encontrado.");
@@ -822,6 +860,7 @@ export const openRoundService = async (
         assignment as any,
         newRound,
         eventSession ? { startsAt: eventSession.startsAt, endsAt: eventSession.endsAt } : null,
+        await loadEvaluatorEligibility(eventId, [assignment as any]),
     );
 
     const created = await EvaluationsRepository.createManyEvaluations(payloads);

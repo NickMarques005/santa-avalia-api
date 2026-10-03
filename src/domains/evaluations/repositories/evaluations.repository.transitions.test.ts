@@ -5,11 +5,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * É aqui que se prova que reabrir LIMPA a nota (o service só decide o `reopenTo`).
  */
 
-const mocks = vi.hoisted(() => ({ findByIdAndUpdate: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  findByIdAndUpdate: vi.fn(),
+  deleteMany: vi.fn(() => ({ exec: async () => ({ deletedCount: 3 }) })),
+  updateMany: vi.fn(() => ({ exec: async () => ({ modifiedCount: 2 }) })),
+}));
 
-vi.mock("../models/evaluation.model", () => ({ EvaluationModel: { findByIdAndUpdate: mocks.findByIdAndUpdate } }));
+vi.mock("../models/evaluation.model", () => ({
+  EvaluationModel: { findByIdAndUpdate: mocks.findByIdAndUpdate, deleteMany: mocks.deleteMany, updateMany: mocks.updateMany },
+}));
 
-import { discardEvaluation, restoreDiscardedEvaluation, submitEvaluation, unlockEvaluation } from "./evaluations.repository";
+import {
+  closeInProgressEvaluationsByEvaluatorForEvent,
+  deletePendingEvaluationsByEvaluatorForEvent,
+  discardEvaluation,
+  restoreDiscardedEvaluation,
+  submitEvaluation,
+  unlockEvaluation,
+} from "./evaluations.repository";
+
+const OID = (n: number) => n.toString(16).padStart(24, "0");
 
 const lastUpdate = () => mocks.findByIdAndUpdate.mock.calls.at(-1)![1].$set;
 
@@ -58,6 +73,31 @@ describe("discardEvaluation / restoreDiscardedEvaluation", () => {
     await restoreDiscardedEvaluation("eval-1");
 
     expect(lastUpdate()).toEqual({ discarded: false, discardedAt: null, discardedById: null, discardReason: null });
+  });
+});
+
+describe("limpeza de quem saiu do evento", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("apagar pendentes filtra POR evento + avaliador + só os status pendentes (nunca concluídas nem terminais)", async () => {
+    const deleted = await deletePendingEvaluationsByEvaluatorForEvent(OID(1), OID(2), ["scheduled", "available"]);
+
+    expect(deleted).toBe(3);
+    const [filter] = mocks.deleteMany.mock.calls[0] as unknown as [Record<string, any>];
+    expect(String(filter.eventId)).toBe(OID(1));
+    expect(String(filter.evaluatorId)).toBe(OID(2));
+    expect(filter.status).toEqual({ $in: ["scheduled", "available"] });
+  });
+
+  it("fechar em andamento só toca `in_progress` do avaliador no evento e grava not_evaluated (respostas intactas)", async () => {
+    const closed = await closeInProgressEvaluationsByEvaluatorForEvent(OID(1), OID(2));
+
+    expect(closed).toBe(2);
+    const [filter, update] = mocks.updateMany.mock.calls[0] as unknown as [Record<string, any>, Record<string, any>];
+    expect(String(filter.eventId)).toBe(OID(1));
+    expect(String(filter.evaluatorId)).toBe(OID(2));
+    expect(filter.status).toBe("in_progress");
+    expect(update).toEqual({ $set: { status: "not_evaluated" } });
   });
 });
 

@@ -17,6 +17,10 @@ const state = vi.hoisted(() => ({
   managedEvent: null as Record<string, any> | null,
   form: null as Record<string, any> | null,
   submitCalls: [] as any[],
+  conflicts: new Set<string>(),
+  submitConflict: false,
+  assignments: [] as any[],
+  created: [] as any[],
   eventLookups: 0,
   managementCalls: [] as string[],
   unlockArgs: [] as (string | undefined)[],
@@ -33,14 +37,27 @@ vi.mock("../models/evaluation.model", () => ({
   EvaluationModel: { findById: vi.fn(async () => state.evaluation) },
 }));
 
+// Por padrão o avaliador é membro do evento (`memberIds`); os testes de "saiu do evento" sobrescrevem.
 vi.mock("@domains/events/models/event.model", () => ({
   AcademicEventModel: {
     findById: vi.fn(() => {
       state.eventLookups += 1;
-      return { select: () => ({ lean: () => ({ exec: async () => state.event }) }) };
+      const event = state.event && { memberIds: ["507f1f77bcf86cd799439011"], organizerIds: [], ...state.event };
+      return { select: () => ({ lean: () => ({ exec: async () => event }) }) };
     }),
   },
 }));
+
+// Conflito de interesse: as consultas ao Mongo são testadas à parte (evaluatorConflict.service.test.ts) — aqui só a ligação.
+vi.mock("./evaluatorConflict.service", async () => {
+  const { ConflictError } = await import("@utils/errors");
+  return {
+    loadConflictedPairs: vi.fn(async () => state.conflicts),
+    assertEvaluatorNotInProjectGroup: vi.fn(async () => {
+      if (state.submitConflict) throw new ConflictError("conflito de interesse", "EVALUATOR_IS_PROJECT_MEMBER");
+    }),
+  };
+});
 
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({
   resolveUserObjectId: vi.fn(async () => state.requesterOid),
@@ -76,6 +93,20 @@ vi.mock("@domains/forms/models/form.model", () => ({
 }));
 vi.mock("@domains/users/repositories/user.repository", () => ({ findUserByUid: vi.fn(async () => null) }));
 vi.mock("@domains/activities/services/eventActivity.service", () => ({ recordEventActivity: vi.fn(async () => undefined) }));
+// Materialização (bulk do event-start): vínculos vêm do estado do teste; sem sessões designadas.
+vi.mock("@domains/formAssignments/repositories/formAssignment.repository", () => ({
+  FormAssignmentRepository: {
+    findRawByEvent: vi.fn(async () => state.assignments),
+    findPublishedProjectIds: vi.fn(async () => new Set(["project-1"])),
+    findRestrictionByIds: vi.fn(async () => []),
+  },
+}));
+vi.mock("@domains/eventSessions/repositories/projectSessionAssignment.repository", () => ({
+  ProjectSessionAssignmentRepository: { findByFormAssignmentIds: vi.fn(async () => []) },
+}));
+vi.mock("@domains/eventSessions/repositories/eventSession.repository", () => ({
+  EventSessionRepository: { findByIds: vi.fn(async () => []) },
+}));
 vi.mock("@domains/notifications/services/notification.service", () => ({
   NotificationService: {
     dispatchNotification: vi.fn(async (data: any) => {
@@ -86,6 +117,10 @@ vi.mock("@domains/notifications/services/notification.service", () => ({
 
 vi.mock("../repositories/evaluations.repository", () => ({
   EvaluationsRepository: {
+    createManyEvaluations: vi.fn(async (payloads: any[]) => {
+      state.created.push(...payloads);
+      return payloads;
+    }),
     findEvaluationById: vi.fn(async () => state.evaluation),
     findEvaluationsPaged: vi.fn(async () => ({
       items: [{ ...state.evaluation, _id: "eval-1" }],
@@ -162,7 +197,9 @@ vi.mock("@resources/socket/utils/emit", () => ({
   }),
 }));
 
+import { conflictKey } from "../utils/evaluatorConflict.helper";
 import {
+  bulkCreateEvaluationsForEvent,
   discardEvaluationService,
   getEvaluationByIdService,
   listMyEvaluationsService,
@@ -195,6 +232,10 @@ beforeEach(() => {
   state.managementCalls = [];
   state.unlockArgs = [];
   state.discardCalls = [];
+  state.conflicts = new Set();
+  state.submitConflict = false;
+  state.assignments = [];
+  state.created = [];
   state.requesterOid = EVALUATOR_ID;
   state.dispatched = [];
   state.form = null;
@@ -530,6 +571,103 @@ describe("transições de gestão (lock / unlock-reabrir / no-show)", () => {
       await expect(markNoShowService("eval-1", "uid-org")).resolves.toMatchObject({ status: "no_show" });
       expect(state.managementCalls).toEqual(["no-show"]);
     });
+  });
+});
+
+describe("avaliador que saiu do evento", () => {
+  it.each([
+    ["autosave", () => updateEvaluationAnswersService("eval-1", "uid-1", { answers })],
+    ["submit", () => submitEvaluationService("eval-1", "uid-1", { answers })],
+  ])("%s ⇒ 403 EVALUATOR_NOT_EVENT_MEMBER e nada é gravado", async (_name, run) => {
+    state.event = { status: "in_progress", isArchived: false, isDeleted: false, memberIds: ["outro"], organizerIds: [] };
+
+    await expect(run()).rejects.toMatchObject({ statusCode: 403, code: "EVALUATOR_NOT_EVENT_MEMBER" });
+    expect(state.updateCalls).toHaveLength(0);
+    expect(state.submitCalls).toHaveLength(0);
+  });
+
+  it("quem está só em organizerIds ainda é membro", async () => {
+    state.event = { status: "in_progress", isArchived: false, isDeleted: false, memberIds: [], organizerIds: [EVALUATOR_ID] };
+
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).resolves.toBeDefined();
+  });
+
+  it("a causa 'evento encerrado' vence a de membro (mensagem mais útil)", async () => {
+    state.event = { status: "completed", isArchived: false, isDeleted: false, memberIds: [], organizerIds: [] };
+
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).rejects.toMatchObject({ code: "EVENT_ALREADY_FINISHED" });
+  });
+});
+
+describe("conflito de interesse no envio", () => {
+  it("avaliador integrante do grupo do projeto ⇒ 409 EVALUATOR_IS_PROJECT_MEMBER e nada é gravado", async () => {
+    state.form = { sections: [], settings: { evaluation: { scoringMode: "none" } } };
+    state.submitConflict = true;
+
+    await expect(submitEvaluationService("eval-1", "uid-1", { answers })).rejects.toMatchObject({
+      statusCode: 409,
+      code: "EVALUATOR_IS_PROJECT_MEMBER",
+    });
+    expect(state.submitCalls).toHaveLength(0);
+  });
+
+  it("o autosave NÃO paga a consulta de conflito (roda a cada ~1,5 s)", async () => {
+    state.submitConflict = true; // se o autosave consultasse, falharia
+
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).resolves.toBeDefined();
+  });
+});
+
+describe("materialização das avaliações (início do evento / projeto publicado)", () => {
+  const EVENT_ID = "507f1f77bcf86cd799439022";
+  const assignment = (evaluatorIds: string[]) => ({
+    _id: "fa-1",
+    formId: "form-1",
+    projectId: "project-1",
+    restrictedToSessionPeriod: false,
+    gradedEvaluators: evaluatorIds.map((userId) => ({ userId, scheduledAt: null })),
+  });
+
+  it("cria só para quem ainda é membro e não tem conflito de interesse", async () => {
+    state.assignments = [assignment(["u-ok", "u-saiu", "u-conflito"])];
+    state.event = { status: "in_progress", isArchived: false, isDeleted: false, memberIds: ["u-ok", "u-conflito"], organizerIds: [] };
+    state.conflicts = new Set([conflictKey("project-1", "u-conflito")]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const result = await bulkCreateEvaluationsForEvent(EVENT_ID);
+
+    expect(state.created.map((p) => String(p.evaluatorId))).toEqual(["u-ok"]);
+    expect(result.createdCount).toBe(1);
+    expect(warn).toHaveBeenCalledTimes(2); // um aviso por avaliador pulado
+    warn.mockRestore();
+  });
+
+  it("organizador (só em organizerIds) recebe avaliação normalmente", async () => {
+    state.assignments = [assignment(["u-org"])];
+    state.event = { status: "in_progress", isArchived: false, isDeleted: false, memberIds: [], organizerIds: ["u-org"] };
+
+    await bulkCreateEvaluationsForEvent(EVENT_ID);
+
+    expect(state.created.map((p) => String(p.evaluatorId))).toEqual(["u-org"]);
+  });
+
+  it("evento não encontrado: a checagem de membro é pulada (só o conflito barra) — não apaga a avaliação de todo mundo", async () => {
+    state.assignments = [assignment(["u-ok", "u-conflito"])];
+    state.event = null;
+    state.conflicts = new Set([conflictKey("project-1", "u-conflito")]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await bulkCreateEvaluationsForEvent(EVENT_ID);
+
+    expect(state.created.map((p) => String(p.evaluatorId))).toEqual(["u-ok"]);
+    warn.mockRestore();
+  });
+
+  it("sem nenhum vínculo não consulta nada nem cria nada", async () => {
+    state.assignments = [];
+
+    await expect(bulkCreateEvaluationsForEvent(EVENT_ID)).resolves.toEqual({ createdCount: 0 });
+    expect(state.created).toHaveLength(0);
   });
 });
 

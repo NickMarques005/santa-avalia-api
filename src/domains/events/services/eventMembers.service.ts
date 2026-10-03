@@ -12,6 +12,7 @@ import { emitEventMemberSocket } from "../helpers/emitEventMemberSocket.helper";
 import { userCanBeEventOrganizer } from "../helpers/userCanBeEventOrganizer.helper";
 import { FindEventMembersOpts } from "../repositories/eventMembers.repository";
 import { checkAndNotifyMainTaskProgress } from "./eventMainTasks.service";
+import { releaseEvaluationsOfRemovedEvaluator } from "@domains/evaluations/services/evaluatorRemoval.service";
 
 /**
  * Lista paginada de membros — diferente do array eager populado pelo
@@ -99,6 +100,7 @@ export const removeMember = async (
   );
   if (!updated) throw new NotFoundError("Evento não encontrado.");
   await eventMembersRepo.deleteEventMembership(event.id, targetObjectId);
+  await releaseEvaluationsOfRemovedEvaluator(event.id, targetMemberId);
 
   const mapped = formatEntityId(updated, {
     removeV: true,
@@ -304,6 +306,7 @@ export const leaveEvent = async (event: AcademicEvent, userId: string) => {
   const updated = await eventMembersRepo.removeMemberFromEvent(event.id, userObjectId);
   if (!updated) throw new NotFoundError("Evento não encontrado.");
   await eventMembersRepo.deleteEventMembership(event.id, userObjectId);
+  await releaseEvaluationsOfRemovedEvaluator(event.id, String(userObjectId));
 
   // Notifica os organizers que um membro saiu
   const organizers = event.organizers ?? [];

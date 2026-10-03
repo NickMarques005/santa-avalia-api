@@ -16,6 +16,7 @@ import { emitResourceSocket } from "@domains/events/helpers/emitResourceSocket.h
 import { checkAndNotifyMainTaskProgress } from "@domains/events/services/eventMainTasks.service";
 import { EventResourceSubType } from "@app-types/features/event/event.socket.types";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
+import { assertEvaluatorsNotInProjectGroup } from "@domains/evaluations/services/evaluatorConflict.service";
 import { EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
 
 /**
@@ -116,6 +117,12 @@ const resolveEvaluatorSnapshots = (
   });
 };
 
+/** Conflito de interesse: avaliador integrante do grupo do projeto não pode ser atribuído a ele (400 com o nome). */
+const assertNoConflictOfInterest = (
+  project: { name?: string | null; groupMembers?: { email?: string | null }[] | null },
+  snapshots: IFormAssignedEvaluator[],
+) => assertEvaluatorsNotInProjectGroup(project, snapshots.map((s) => ({ userId: String(s.userId), name: s.name })));
+
 /**
  * Bloqueia edição/remoção de FormAssignment de projeto publicado. O RDN
  * pede exceção quando não há Evaluation "completed" vinculada a este
@@ -162,6 +169,7 @@ export const createFormAssignmentService = async (opts: CreateOpts): Promise<For
   }
 
   const gradedEvaluators = resolveEvaluatorSnapshots(eventMembers, opts.gradedEvaluators);
+  await assertNoConflictOfInterest(project, gradedEvaluators);
   const createdByOid = await resolveUserObjectId(createdBy);
 
   let created;
@@ -268,6 +276,7 @@ export const bulkCreateFormAssignmentsService = async (
 
     try {
       const gradedEvaluators = resolveEvaluatorSnapshots(eventMembers, item.gradedEvaluators);
+      await assertNoConflictOfInterest(project, gradedEvaluators);
       const doc = await FormAssignmentRepository.create({
         formId: new Types.ObjectId(item.formId),
         projectId: new Types.ObjectId(item.projectId),
@@ -419,7 +428,10 @@ export const updateFormAssignmentService = async (
 
   const payload: Record<string, unknown> = {};
   if (updates.gradedEvaluators) {
-    payload.gradedEvaluators = resolveEvaluatorSnapshots(eventMembers, updates.gradedEvaluators);
+    const snapshots = resolveEvaluatorSnapshots(eventMembers, updates.gradedEvaluators);
+    const project = await ProjectModel.findOne({ _id: existing.projectId, isDeleted: false }).select("name groupMembers").lean();
+    if (project) await assertNoConflictOfInterest(project, snapshots);
+    payload.gradedEvaluators = snapshots;
   }
   if (updates.accessMode) payload.accessMode = updates.accessMode;
   if (updates.restrictedToSessionPeriod !== undefined) {

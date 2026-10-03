@@ -149,6 +149,25 @@ export const findFormAssignmentsByIdsForEvent = (ids: string[], eventId: string)
 export const deleteFormAssignmentsByIds = (ids: string[]) =>
   FormAssignmentModel.deleteMany({ _id: { $in: ids } });
 
+/** ids (string) dos vínculos do evento em que o usuário consta como avaliador — base da limpeza ao sair do evento. */
+export const findFormAssignmentIdsByEvaluator = async (eventId: string, userId: string): Promise<string[]> => {
+  const ids = await FormAssignmentModel.distinct("_id", {
+    eventId: new Types.ObjectId(eventId),
+    "gradedEvaluators.userId": new Types.ObjectId(userId),
+  }).exec();
+  return ids.map((id) => String(id));
+};
+
+/** Tira o usuário de `gradedEvaluators` dos vínculos dados (idempotente). Sem isso a materialização recriaria a avaliação dele. */
+export const pullEvaluatorFromFormAssignments = async (assignmentIds: string[], userId: string): Promise<number> => {
+  if (assignmentIds.length === 0) return 0;
+  const result = await FormAssignmentModel.updateMany(
+    { _id: { $in: assignmentIds.map((id) => new Types.ObjectId(id)) } },
+    { $pull: { gradedEvaluators: { userId: new Types.ObjectId(userId) } } },
+  ).exec();
+  return result.modifiedCount;
+};
+
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export interface FindFormAssignmentsForEventOpts {
@@ -312,4 +331,6 @@ export const FormAssignmentRepository = {
   deleteById: deleteFormAssignmentById,
   findByIdsForEvent: findFormAssignmentsByIdsForEvent,
   deleteManyByIds: deleteFormAssignmentsByIds,
+  findIdsByEvaluator: findFormAssignmentIdsByEvaluator,
+  pullEvaluator: pullEvaluatorFromFormAssignments,
 };
