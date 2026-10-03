@@ -1,5 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { getEvaluationEventBlock } from "./evaluationEventGuard.helper";
+import { getEvaluationDiscardEventBlock, getEvaluationEventBlock } from "./evaluationEventGuard.helper";
+
+describe("getEvaluationDiscardEventBlock", () => {
+  it.each(["in_progress", "completed"])("evento %s (não arquivado) aceita descartar/restaurar", (status) => {
+    expect(getEvaluationDiscardEventBlock({ status, isArchived: false })).toBeNull();
+    expect(getEvaluationDiscardEventBlock({ status })).toBeNull();
+  });
+
+  it("cancelado ⇒ EVENT_ALREADY_FINISHED; não iniciado ⇒ EVENT_NOT_IN_PROGRESS", () => {
+    expect(getEvaluationDiscardEventBlock({ status: "cancelled" })?.code).toBe("EVENT_ALREADY_FINISHED");
+    expect(getEvaluationDiscardEventBlock({ status: "upcoming" })?.code).toBe("EVENT_NOT_IN_PROGRESS");
+    expect(getEvaluationDiscardEventBlock({ status: "draft" })?.code).toBe("EVENT_NOT_IN_PROGRESS");
+  });
+
+  it("arquivado bloqueia mesmo encerrado ou em andamento", () => {
+    expect(getEvaluationDiscardEventBlock({ status: "completed", isArchived: true })?.code).toBe("EVENT_ARCHIVED");
+    expect(getEvaluationDiscardEventBlock({ status: "in_progress", isArchived: true })?.code).toBe("EVENT_ARCHIVED");
+  });
+
+  it("encerrado NÃO vira editável para o autosave (só o descarte o aceita)", () => {
+    expect(getEvaluationEventBlock({ status: "completed" })?.code).toBe("EVENT_ALREADY_FINISHED");
+  });
+});
 
 describe("getEvaluationEventBlock", () => {
   it("evento em andamento e não arquivado → pode editar", () => {

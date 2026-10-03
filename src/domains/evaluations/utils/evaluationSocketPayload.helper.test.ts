@@ -38,9 +38,18 @@ describe("toEvaluationProgressSummary", () => {
     expect(summary).not.toHaveProperty("answers");
     expect(summary).not.toHaveProperty("generalFeedback");
     expect(summary).not.toHaveProperty("finalGrade");
+    expect(summary).not.toHaveProperty("discardReason");
+    expect(summary).not.toHaveProperty("discardedById");
     expect(Object.keys(summary).sort()).toEqual(
-      ["answeredCount", "evaluationId", "evaluatorId", "formAssignmentId", "locked", "projectId", "round", "status", "updatedAt"].sort(),
+      ["answeredCount", "discarded", "evaluationId", "evaluatorId", "formAssignmentId", "locked", "projectId", "round", "status", "updatedAt"].sort(),
     );
+  });
+
+  it("expõe se foi descartada da consolidação (sem o motivo)", () => {
+    expect(toEvaluationProgressSummary(evaluation()).discarded).toBe(false);
+    const summary = toEvaluationProgressSummary(evaluation({ discarded: true, discardReason: SECRET, discardedById: "org-1" }));
+    expect(summary.discarded).toBe(true);
+    expect(JSON.stringify(summary)).not.toContain(SECRET);
   });
 
   it("conta como respondida só a pergunta com valor (0 e false contam; vazio/null/undefined não)", () => {

@@ -17,6 +17,8 @@ export interface EvaluationProgressSummary {
     /** Quantas perguntas já têm resposta (o total vem do formulário, não daqui). */
     answeredCount: number;
     locked: boolean;
+    /** Descartada da consolidação pelo organizador (o motivo nunca sai daqui). */
+    discarded: boolean;
     updatedAt: string | null;
 }
 
@@ -29,6 +31,7 @@ export const toEvaluationProgressSummary = (evaluation: Evaluation): EvaluationP
     status: evaluation.status,
     answeredCount: (evaluation.answers ?? []).filter((item) => isAnsweredValue(item.answer)).length,
     locked: Boolean(evaluation.lockedAt),
+    discarded: Boolean(evaluation.discarded),
     updatedAt: evaluation.updatedAt ?? null,
 });
 

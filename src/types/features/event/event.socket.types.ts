@@ -151,6 +151,8 @@ export type EventResourceSubType =
   | "evaluation_locked"
   | "evaluation_unlocked"
   | "evaluation_reopened"
+  | "evaluation_discarded"
+  | "evaluation_discard_restored"
   | "evaluation_no_show"
   | "evaluation_round_opened";
 

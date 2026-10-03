@@ -100,8 +100,12 @@ export interface IEvaluation {
     scheduledAt?: Date | null;
     lockedAt?: Date | null;
     lockedById?: Types.ObjectId | null;
-    /** Descarte manual na consolidação (Fase B) — nunca automático. */
+    /** Descarte manual na consolidação (Fase B) — nunca automático. Só avaliação `completed`; fica fora de média/ranking/outlier. */
     discarded?: boolean;
+    discardedAt?: Date | null;
+    discardedById?: Types.ObjectId | null;
+    /** Motivo interno do organizador — nunca exposto ao avaliador. */
+    discardReason?: string | null;
     /** Nota final na escala do formulário. `null` = sem nota (formulário sem pontuação nem nota manual) — NUNCA 0 por ausência. */
     finalGrade?: number | null;
     /** Snapshot (0–100) de `finalGrade` na escala vigente no envio — é o que a consolidação lê (a escala do form pode mudar depois). */

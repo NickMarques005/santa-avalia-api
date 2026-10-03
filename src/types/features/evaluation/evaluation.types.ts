@@ -23,6 +23,10 @@ export interface EvaluationBase {
     lockedAt?: string | null;
     lockedById?: string | null;
     discarded?: boolean;
+    discardedAt?: string | null;
+    discardedById?: string | null;
+    /** Só na visão de gestão — removido da visão do próprio avaliador (`toEvaluatorView`). */
+    discardReason?: string | null;
     finalGrade?: number | null;
     finalPercentage?: number | null;
     gradeSource?: EvaluationGradeSource | null;

@@ -3,11 +3,13 @@ import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { EvaluationContextType, EvaluationStatus } from "@app-types/models/evaluation.model.types";
 import {
+    DiscardEvaluationDto,
     OpenRoundDto,
     SubmitEvaluationDto,
     UpdateEvaluationAnswersDto,
 } from "../dtos/evaluation.dto";
 import {
+    discardEvaluationService,
     getEvaluationByIdService,
     getEvaluationsOverviewSummaryService,
     listEventEvaluationsForManagementService,
@@ -16,6 +18,7 @@ import {
     markNoShowService,
     openRoundService,
     listRoundsService,
+    restoreDiscardedEvaluationService,
     submitEvaluationService,
     unlockEvaluationService,
     updateEvaluationAnswersService,
@@ -90,6 +93,17 @@ export const evaluationController = {
     unlockEvaluation: asyncHandler(async (req: Request, res: Response) => {
         const result = await unlockEvaluationService(req.params.id, req.user!.uid);
         return handleSuccess({ res, message: "Avaliação desbloqueada", data: result, type: "evaluation" });
+    }),
+
+    discardEvaluation: asyncHandler(async (req: Request, res: Response) => {
+        const dto = DiscardEvaluationDto.parse(req.body);
+        const result = await discardEvaluationService(req.params.id, req.user!.uid, dto);
+        return handleSuccess({ res, message: "Avaliação descartada da consolidação", data: result, type: "evaluation" });
+    }),
+
+    restoreDiscardedEvaluation: asyncHandler(async (req: Request, res: Response) => {
+        const result = await restoreDiscardedEvaluationService(req.params.id, req.user!.uid);
+        return handleSuccess({ res, message: "Avaliação restaurada na consolidação", data: result, type: "evaluation" });
     }),
 };
 

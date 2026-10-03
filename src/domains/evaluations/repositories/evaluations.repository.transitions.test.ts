@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({ findByIdAndUpdate: vi.fn() }));
 
 vi.mock("../models/evaluation.model", () => ({ EvaluationModel: { findByIdAndUpdate: mocks.findByIdAndUpdate } }));
 
-import { submitEvaluation, unlockEvaluation } from "./evaluations.repository";
+import { discardEvaluation, restoreDiscardedEvaluation, submitEvaluation, unlockEvaluation } from "./evaluations.repository";
 
 const lastUpdate = () => mocks.findByIdAndUpdate.mock.calls.at(-1)![1].$set;
 
@@ -34,6 +34,30 @@ describe("unlockEvaluation", () => {
       gradeSource: null,
     });
     expect(mocks.findByIdAndUpdate.mock.calls[0][2]).toEqual({ new: true });
+  });
+});
+
+describe("discardEvaluation / restoreDiscardedEvaluation", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("descartar marca discarded e registra quando, quem e o motivo (aparado)", async () => {
+    await discardEvaluation("eval-1", "org-oid" as any, "  fora do padrão  ");
+
+    expect(lastUpdate()).toMatchObject({ discarded: true, discardedById: "org-oid", discardReason: "fora do padrão" });
+    expect(lastUpdate().discardedAt).toBeInstanceOf(Date);
+  });
+
+  it("motivo ausente ou em branco vira null (não string vazia)", async () => {
+    await discardEvaluation("eval-1", null);
+    expect(lastUpdate().discardReason).toBeNull();
+    await discardEvaluation("eval-1", null, "   ");
+    expect(lastUpdate().discardReason).toBeNull();
+  });
+
+  it("restaurar volta discarded=false e LIMPA quando/quem/motivo", async () => {
+    await restoreDiscardedEvaluation("eval-1");
+
+    expect(lastUpdate()).toEqual({ discarded: false, discardedAt: null, discardedById: null, discardReason: null });
   });
 });
 

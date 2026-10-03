@@ -20,6 +20,8 @@ const state = vi.hoisted(() => ({
   eventLookups: 0,
   managementCalls: [] as string[],
   unlockArgs: [] as (string | undefined)[],
+  discardCalls: [] as { id: string; byId: unknown; reason?: string }[],
+  requesterOid: "507f1f77bcf86cd799439011" as string, // quem chama (por padrão, o próprio avaliador)
   dispatched: [] as any[],
   updateCalls: [] as unknown[],
   roomEmits: [] as { eventId: string; subType: string; data: any }[],
@@ -41,15 +43,26 @@ vi.mock("@domains/events/models/event.model", () => ({
 }));
 
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({
-  resolveUserObjectId: vi.fn(async () => EVALUATOR_ID),
+  resolveUserObjectId: vi.fn(async () => state.requesterOid),
 }));
 
 // Gestão (lock/unlock/no-show): o evento vem de `getEventWithMembers` e a permissão é liberada — o que se testa é a guarda de estado do evento.
 vi.mock("@domains/events/helpers/loadEventWithMembers.helper", () => ({ getEventWithMembers: vi.fn(async () => state.managedEvent) }));
 vi.mock("@domains/events/helpers/checkEventPermission.helper", () => ({ checkEventPermission: vi.fn(() => true) }));
 // Efeitos colaterais pós-ação (activity/socket) rodam sem Mongo.
+// `vi.mock` é içado acima de qualquer `const` comum — o helper das cadeias `.find().select().lean().exec()` precisa ser içado junto.
+const { chainFind } = vi.hoisted(() => ({
+  chainFind: (rows: unknown[]) => () => ({ select: () => ({ lean: () => ({ exec: async () => rows }) }) }),
+}));
+
 vi.mock("@domains/projects/models/project.model", () => ({
-  ProjectModel: { findById: vi.fn(() => ({ select: () => ({ lean: async () => ({ name: "Projeto" }) }) })) },
+  ProjectModel: {
+    findById: vi.fn(() => ({ select: () => ({ lean: async () => ({ name: "Projeto" }) }) })),
+    find: vi.fn(chainFind([{ _id: "project-1", name: "Projeto" }])),
+  },
+}));
+vi.mock("@domains/users/models/user.model", () => ({
+  UserModel: { find: vi.fn(chainFind([{ _id: "507f1f77bcf86cd799439011", name: "Avaliador" }])) },
 }));
 // `.lean()` direto = o formulário completo do submit; `.select().lean()` = só o título (activity pós-ação).
 vi.mock("@domains/forms/models/form.model", () => ({
@@ -58,6 +71,7 @@ vi.mock("@domains/forms/models/form.model", () => ({
       lean: async () => state.form,
       select: () => ({ lean: async () => ({ title: "Formulário" }) }),
     })),
+    find: vi.fn(chainFind([{ _id: "form-1", title: "Formulário" }])),
   },
 }));
 vi.mock("@domains/users/repositories/user.repository", () => ({ findUserByUid: vi.fn(async () => null) }));
@@ -72,6 +86,30 @@ vi.mock("@domains/notifications/services/notification.service", () => ({
 
 vi.mock("../repositories/evaluations.repository", () => ({
   EvaluationsRepository: {
+    findEvaluationById: vi.fn(async () => state.evaluation),
+    findEvaluationsPaged: vi.fn(async () => ({
+      items: [{ ...state.evaluation, _id: "eval-1" }],
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    })),
+    discardEvaluation: vi.fn(async (id: string, byId: unknown, reason?: string) => {
+      state.managementCalls.push("discard");
+      state.discardCalls.push({ id, byId, reason });
+      return {
+        ...state.evaluation,
+        id: "eval-1",
+        discarded: true,
+        discardedAt: new Date(),
+        discardedById: byId,
+        discardReason: reason?.trim() || null,
+      };
+    }),
+    restoreDiscardedEvaluation: vi.fn(async () => {
+      state.managementCalls.push("restore");
+      return { ...state.evaluation, id: "eval-1", discarded: false, discardedAt: null, discardedById: null, discardReason: null };
+    }),
     submitEvaluation: vi.fn(async (_id: string, updates: any) => {
       state.submitCalls.push(updates);
       return { ...state.evaluation, id: "eval-1", status: "completed", ...updates };
@@ -125,8 +163,12 @@ vi.mock("@resources/socket/utils/emit", () => ({
 }));
 
 import {
+  discardEvaluationService,
+  getEvaluationByIdService,
+  listMyEvaluationsService,
   lockEvaluationService,
   markNoShowService,
+  restoreDiscardedEvaluationService,
   submitEvaluationService,
   unlockEvaluationService,
   updateEvaluationAnswersService,
@@ -152,6 +194,8 @@ beforeEach(() => {
   state.managedEvent = { id: "event-1", name: "Feira de Ciências", status: "in_progress", isArchived: false };
   state.managementCalls = [];
   state.unlockArgs = [];
+  state.discardCalls = [];
+  state.requesterOid = EVALUATOR_ID;
   state.dispatched = [];
   state.form = null;
   state.submitCalls = [];
@@ -485,6 +529,141 @@ describe("transições de gestão (lock / unlock-reabrir / no-show)", () => {
 
       await expect(markNoShowService("eval-1", "uid-org")).resolves.toMatchObject({ status: "no_show" });
       expect(state.managementCalls).toEqual(["no-show"]);
+    });
+  });
+});
+
+describe("descartar / restaurar da consolidação", () => {
+  const ORGANIZER_OID = "507f1f77bcf86cd7994390ff";
+  beforeEach(() => {
+    state.requesterOid = ORGANIZER_OID; // quem descarta é o organizador, não o avaliador
+    state.evaluation = { ...state.evaluation, status: "completed", finalGrade: 7 };
+  });
+
+  describe("descartar", () => {
+    it("avaliação enviada ⇒ grava quem/quando/motivo e devolve ao organizador o motivo", async () => {
+      const out = await discardEvaluationService("eval-1", "uid-org", { reason: "  nota fora do padrão  " });
+
+      expect(state.discardCalls).toEqual([{ id: "eval-1", byId: ORGANIZER_OID, reason: "  nota fora do padrão  " }]);
+      expect(out).toMatchObject({ discarded: true, discardReason: "nota fora do padrão", discardedById: ORGANIZER_OID });
+    });
+
+    it("sem motivo é válido (motivo opcional)", async () => {
+      await expect(discardEvaluationService("eval-1", "uid-org")).resolves.toMatchObject({ discarded: true, discardReason: null });
+    });
+
+    it.each([
+      ["in_progress", false],
+      ["completed", false], // evento já ENCERRADO: o descarte é a correção sobre o resultado
+    ])("evento %s (arquivado=%s) aceita descartar", async (status, isArchived) => {
+      state.managedEvent = { id: "event-1", status, isArchived };
+      await expect(discardEvaluationService("eval-1", "uid-org")).resolves.toBeDefined();
+    });
+
+    it.each([
+      ["cancelled", false, "EVENT_ALREADY_FINISHED"],
+      ["upcoming", false, "EVENT_NOT_IN_PROGRESS"],
+      ["draft", false, "EVENT_NOT_IN_PROGRESS"],
+      ["in_progress", true, "EVENT_ARCHIVED"],
+      ["completed", true, "EVENT_ARCHIVED"],
+    ])("evento %s (arquivado=%s) ⇒ 409 %s", async (status, isArchived, code) => {
+      state.managedEvent = { id: "event-1", status, isArchived };
+
+      await expect(discardEvaluationService("eval-1", "uid-org")).rejects.toMatchObject({ statusCode: 409, code });
+      expect(state.managementCalls).toEqual([]);
+    });
+
+    it.each(["scheduled", "available", "in_progress", "no_show", "not_evaluated"])(
+      "avaliação %s (não enviada) ⇒ 409 EVALUATION_NOT_DISCARDABLE",
+      async (status) => {
+        state.evaluation = { ...state.evaluation, status };
+
+        await expect(discardEvaluationService("eval-1", "uid-org")).rejects.toMatchObject({ statusCode: 409, code: "EVALUATION_NOT_DISCARDABLE" });
+        expect(state.managementCalls).toEqual([]);
+      },
+    );
+
+    it("já descartada ⇒ 409 EVALUATION_ALREADY_DISCARDED", async () => {
+      state.evaluation = { ...state.evaluation, discarded: true };
+
+      await expect(discardEvaluationService("eval-1", "uid-org")).rejects.toMatchObject({ code: "EVALUATION_ALREADY_DISCARDED" });
+    });
+
+    it("o motivo NUNCA vai ao avaliador: a room pessoal recebe `discarded` sem motivo/autor, a room do evento só o resumo", async () => {
+      await discardEvaluationService("eval-1", "uid-org", { reason: "segredo do organizador" });
+      await new Promise((resolve) => setImmediate(resolve)); // notifyEvaluationChange é assíncrono
+
+      expect(state.userEmits).toHaveLength(1);
+      expect(state.userEmits[0].data).toMatchObject({ discarded: true });
+      expect(state.userEmits[0].data).not.toHaveProperty("discardReason");
+      expect(state.userEmits[0].data).not.toHaveProperty("discardedById");
+      expect(JSON.stringify(state.userEmits[0].data)).not.toContain("segredo do organizador");
+
+      expect(state.roomEmits).toHaveLength(1);
+      expect(state.roomEmits[0].subType).toBe("evaluation_discarded");
+      expect(state.roomEmits[0].data).toMatchObject({ discarded: true });
+      expect(JSON.stringify(state.roomEmits[0].data)).not.toContain("segredo do organizador");
+    });
+  });
+
+  describe("restaurar", () => {
+    it("descartada ⇒ volta à consolidação e limpa os campos do descarte", async () => {
+      state.evaluation = { ...state.evaluation, discarded: true };
+
+      const out = await restoreDiscardedEvaluationService("eval-1", "uid-org");
+
+      expect(state.managementCalls).toEqual(["restore"]);
+      expect(out).toMatchObject({ discarded: false, discardReason: null });
+    });
+
+    it("não descartada ⇒ 409 EVALUATION_NOT_DISCARDED", async () => {
+      await expect(restoreDiscardedEvaluationService("eval-1", "uid-org")).rejects.toMatchObject({ statusCode: 409, code: "EVALUATION_NOT_DISCARDED" });
+      expect(state.managementCalls).toEqual([]);
+    });
+
+    it("evento encerrado aceita restaurar; cancelado não", async () => {
+      state.evaluation = { ...state.evaluation, discarded: true };
+      state.managedEvent = { id: "event-1", status: "completed", isArchived: false };
+      await expect(restoreDiscardedEvaluationService("eval-1", "uid-org")).resolves.toBeDefined();
+
+      state.managedEvent = { id: "event-1", status: "cancelled", isArchived: false };
+      await expect(restoreDiscardedEvaluationService("eval-1", "uid-org")).rejects.toMatchObject({ code: "EVENT_ALREADY_FINISHED" });
+    });
+  });
+
+  describe("leitura individual", () => {
+    const discarded = () => ({ ...state.evaluation, id: "eval-1", discarded: true, discardReason: "motivo interno", discardedById: ORGANIZER_OID });
+
+    it("o próprio avaliador vê `discarded`, mas não o motivo nem quem descartou", async () => {
+      state.requesterOid = EVALUATOR_ID;
+      state.evaluation = discarded();
+
+      const out = await getEvaluationByIdService("eval-1", "uid-avaliador");
+
+      expect(out.discarded).toBe(true);
+      expect(out).not.toHaveProperty("discardReason");
+      expect(out).not.toHaveProperty("discardedById");
+    });
+
+    it("a listagem 'minhas' também remove o motivo e o autor do descarte", async () => {
+      state.requesterOid = EVALUATOR_ID;
+      state.evaluation = discarded();
+
+      const { items } = await listMyEvaluationsService({ requesterUid: "uid-avaliador", page: 1, limit: 20 });
+
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ discarded: true, projectName: "Projeto", evaluatorName: "Avaliador" });
+      expect(items[0]).not.toHaveProperty("discardReason");
+      expect(items[0]).not.toHaveProperty("discardedById");
+    });
+
+    it("quem gerencia vê o motivo", async () => {
+      state.requesterOid = ORGANIZER_OID;
+      state.evaluation = discarded();
+
+      const out = await getEvaluationByIdService("eval-1", "uid-org");
+
+      expect(out).toMatchObject({ discarded: true, discardReason: "motivo interno", discardedById: ORGANIZER_OID });
     });
   });
 });

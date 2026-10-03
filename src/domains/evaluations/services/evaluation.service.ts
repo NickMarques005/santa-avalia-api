@@ -46,9 +46,10 @@ import {
 } from "../utils/evaluationAvailability.helper";
 import { formatEventDateTime } from "@domains/events/helpers/eventDateFormat.helper";
 import { evaluatorSocketRoom, toEvaluationProgressSummary } from "../utils/evaluationSocketPayload.helper";
-import { EvaluationEventState, getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
+import { EvaluationEventState, getEvaluationDiscardEventBlock, getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
 import { getEvaluationEditBlock } from "../utils/evaluationStateGuard.helper";
-import { TransitionBlock, decideLock, decideNoShow, decideUnlock } from "../utils/evaluationTransition.helper";
+import { toEvaluatorView } from "../utils/evaluationVisibility.helper";
+import { TransitionBlock, decideDiscard, decideLock, decideNoShow, decideRestore, decideUnlock } from "../utils/evaluationTransition.helper";
 import { notifyEvaluationReopened } from "./evaluationNotifications.service";
 
 const fmt = (doc: unknown): Evaluation => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Evaluation;
@@ -174,6 +175,8 @@ const EVALUATION_ACTIVITY_MESSAGE: Record<
     | "evaluation-locked"
     | "evaluation-unlocked"
     | "evaluation-reopened"
+    | "evaluation-discarded"
+    | "evaluation-discard-restored"
     | "evaluation-no-show"
     | "evaluation-round-opened",
     (projectName: string, formTitle: string, extra?: string) => string
@@ -182,6 +185,8 @@ const EVALUATION_ACTIVITY_MESSAGE: Record<
     "evaluation-locked": (projectName, formTitle) => `Avaliação de "${formTitle}" para "${projectName}" foi bloqueada.`,
     "evaluation-unlocked": (projectName, formTitle) => `Avaliação de "${formTitle}" para "${projectName}" foi desbloqueada.`,
     "evaluation-reopened": (projectName, formTitle) => `Avaliação de "${formTitle}" para "${projectName}" foi reaberta para edição.`,
+    "evaluation-discarded": (projectName, formTitle) => `Avaliação de "${formTitle}" para "${projectName}" foi descartada da consolidação.`,
+    "evaluation-discard-restored": (projectName, formTitle) => `Avaliação de "${formTitle}" para "${projectName}" voltou à consolidação.`,
     "evaluation-no-show": (projectName, formTitle) => `Avaliador marcado como ausente em "${formTitle}" para "${projectName}".`,
     "evaluation-round-opened": (projectName, formTitle, extra) =>
         `Novo round (${extra}) aberto em "${formTitle}" para "${projectName}".`,
@@ -204,7 +209,7 @@ const emitEvaluationUpdate = (
 
     emitResourceSocket(eventId, "evaluation", subType, resourceId, updatedById, summary);
     for (const evaluation of evaluations) {
-        emitToRoom(getSocketIO(), evaluatorSocketRoom(evaluation.evaluatorId), "evaluation:updated", evaluation);
+        emitToRoom(getSocketIO(), evaluatorSocketRoom(evaluation.evaluatorId), "evaluation:updated", toEvaluatorView(evaluation));
     }
     // Painel agregado (coalescido em 2 s): qualquer mudança de avaliação — inclusive o autosave — pode mexer nos contadores.
     scheduleEventProgress(eventId);
@@ -412,7 +417,7 @@ export const listMyEvaluationsService = async (opts: ListMyEvaluationsOpts) => {
         page: opts.page,
         limit: opts.limit,
     });
-    return { ...result, items: await fmtWithDisplayNames(result.items) };
+    return { ...result, items: (await fmtWithDisplayNames(result.items)).map(toEvaluatorView) };
 };
 
 export interface ListEventEvaluationsForManagementOpts {
@@ -485,7 +490,8 @@ export const getEvaluationByIdService = async (id: string, requesterUid: string)
         await assertCanManageEvaluation(found, requesterUid);
     }
     const [status] = await deriveStatuses([found]);
-    return { ...fmt(found), status };
+    const evaluation = { ...fmt(found), status };
+    return isSelf ? toEvaluatorView(evaluation) : evaluation;
 };
 
 /** Só um evento em andamento aceita autosave/envio e ações de gestão (lock/unlock/no-show) — ver `getEvaluationEventBlock`. */
@@ -497,6 +503,12 @@ const throwIfEventBlocksEvaluations = (event: EvaluationEventState) => {
 /** Aplica o veredito das transições puras (`evaluationTransition.helper`): bloqueio ⇒ 409 com código e o status atual. */
 const throwIfBlocked = (decision: { ok: true } | TransitionBlock | { ok: true; reopenTo: EvaluationStatus | null }, status: EvaluationStatus) => {
     if (!decision.ok) throw new ConflictError(decision.message, decision.code, { status });
+};
+
+/** Descartar/restaurar também vale com o evento já encerrado (correção do organizador sobre o resultado) — ver `getEvaluationDiscardEventBlock`. */
+const throwIfEventBlocksDiscard = (event: EvaluationEventState) => {
+    const block = getEvaluationDiscardEventBlock(event);
+    if (block) throw new ConflictError(block.message, block.code, { eventStatus: event.status ?? null });
 };
 
 const assertEventAcceptsEvaluations = async (eventId: unknown) => {
@@ -710,6 +722,57 @@ export const unlockEvaluationService = async (id: string, actingUid: string): Pr
 };
 
 /**
+ * Descarta uma avaliação ENVIADA da consolidação (média/ranking/outlier). O motivo é interno ao organizador. Registra
+ * quem/quando; o avaliador vê `discarded` mas não o motivo (`toEvaluatorView`). A reversão é `restoreDiscarded…`.
+ */
+export const discardEvaluationService = async (id: string, actingUid: string, input: { reason?: string } = {}): Promise<Evaluation> => {
+    const found = await EvaluationModel.findById(id);
+    if (!found) throw new NotFoundError("Avaliação não encontrada.");
+    throwIfEventBlocksDiscard(await assertCanManageEvaluation(found, actingUid));
+    throwIfBlocked(decideDiscard(found), found.status);
+
+    const discardedByOid = await resolveUserObjectId(actingUid);
+    const updated = await EvaluationsRepository.discardEvaluation(id, discardedByOid, input.reason);
+    if (!updated) throw new NotFoundError("Avaliação não encontrada.");
+
+    const out = fmt(updated);
+    notifyEvaluationChange({
+        eventId: found.eventId ? String(found.eventId) : null,
+        evaluationId: id,
+        projectId: String(found.projectId),
+        formId: String(found.formId),
+        actingUid,
+        kind: "evaluation-discarded",
+        subType: "evaluation_discarded",
+        data: out,
+    });
+    return out;
+};
+
+export const restoreDiscardedEvaluationService = async (id: string, actingUid: string): Promise<Evaluation> => {
+    const found = await EvaluationModel.findById(id);
+    if (!found) throw new NotFoundError("Avaliação não encontrada.");
+    throwIfEventBlocksDiscard(await assertCanManageEvaluation(found, actingUid));
+    throwIfBlocked(decideRestore(found), found.status);
+
+    const updated = await EvaluationsRepository.restoreDiscardedEvaluation(id);
+    if (!updated) throw new NotFoundError("Avaliação não encontrada.");
+
+    const out = fmt(updated);
+    notifyEvaluationChange({
+        eventId: found.eventId ? String(found.eventId) : null,
+        evaluationId: id,
+        projectId: String(found.projectId),
+        formId: String(found.formId),
+        actingUid,
+        kind: "evaluation-discard-restored",
+        subType: "evaluation_discard_restored",
+        data: out,
+    });
+    return out;
+};
+
+/**
  * Abre round N+1 pra 1 FormAssignment (4.2) — só permitido quando todas as
  * Evaluations do round vigente estão em status terminal, e respeitando o
  * teto `EventEvaluationSettings.multipleRounds` (undefined = ilimitado).
@@ -806,6 +869,8 @@ export const EvaluationService = {
     markNoShowService,
     lockEvaluationService,
     unlockEvaluationService,
+    discardEvaluationService,
+    restoreDiscardedEvaluationService,
     openRoundService,
     listRoundsService,
 };

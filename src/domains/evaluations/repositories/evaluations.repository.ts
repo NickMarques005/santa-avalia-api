@@ -146,6 +146,21 @@ export const findEvaluationsByFormAssignmentAndRound = (formAssignmentId: string
 /** `finalGrade/finalPercentage/gradeSource` saem juntos e `null` = sem nota (nunca 0 por ausência). */
 
 export const countNonTerminalByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
+/** Descarta da consolidação (decisão do organizador). O motivo é interno — nunca vai ao avaliador. */
+export const discardEvaluation = (id: string, discardedById: Types.ObjectId | null, reason?: string) =>
+    EvaluationModel.findByIdAndUpdate(
+        id,
+        { $set: { discarded: true, discardedAt: new Date(), discardedById, discardReason: reason?.trim() || null } },
+        { new: true },
+    );
+
+export const restoreDiscardedEvaluation = (id: string) =>
+    EvaluationModel.findByIdAndUpdate(
+        id,
+        { $set: { discarded: false, discardedAt: null, discardedById: null, discardReason: null } },
+        { new: true },
+    );
+
     EvaluationModel.countDocuments({
         formAssignmentId,
         round,
@@ -390,3 +405,5 @@ export const EvaluationsRepository = {
     findLatestRoundByFormAssignment,
     aggregateRoundsSummaryByFormAssignment,
 };
+    discardEvaluation,
+    restoreDiscardedEvaluation,

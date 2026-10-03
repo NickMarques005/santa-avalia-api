@@ -65,6 +65,9 @@ const evaluationSchema = new Schema<EvaluationDocument>(
         lockedAt: { type: Date, default: null },
         lockedById: { type: Schema.Types.ObjectId, ref: "User", default: null },
         discarded: { type: Boolean, default: false },
+        discardedAt: { type: Date, default: null },
+        discardedById: { type: Schema.Types.ObjectId, ref: "User", default: null },
+        discardReason: { type: String, default: null },
         finalGrade: { type: Number, default: null },
         // `null` precisa constar no enum: o validador do Mongoose rejeita null em enum de String que não o liste.
         finalPercentage: { type: Number, default: null },

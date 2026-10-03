@@ -15,7 +15,10 @@ export type TransitionBlockCode =
     | "EVALUATION_ALREADY_LOCKED"
     | "EVALUATION_NOT_LOCKED"
     | "EVALUATION_NOT_REOPENABLE"
-    | "EVALUATION_DISCARDED";
+    | "EVALUATION_DISCARDED"
+    | "EVALUATION_NOT_DISCARDABLE"
+    | "EVALUATION_ALREADY_DISCARDED"
+    | "EVALUATION_NOT_DISCARDED";
 
 export interface TransitionBlock {
     ok: false;
@@ -43,6 +46,31 @@ export const decideLock = (evaluation: EvaluationTransitionState): { ok: true } 
 /** Marcar ausência: só em avaliação ainda não terminal (o bloqueio manual não impede). */
 export const decideNoShow = (evaluation: EvaluationTransitionState): { ok: true } | TransitionBlock => {
     if (isTerminal(evaluation.status)) return TERMINAL_BLOCK;
+    return { ok: true };
+};
+
+/**
+ * Descartar da consolidação: só avaliação ENVIADA (`completed`) — é a única que entra em média/ranking, logo a única
+ * que faz sentido excluir. Descartar de novo é um erro (mostra que a tela está defasada), não um no-op.
+ */
+export const decideDiscard = (evaluation: EvaluationTransitionState): { ok: true } | TransitionBlock => {
+    if (evaluation.discarded) {
+        return { ok: false, code: "EVALUATION_ALREADY_DISCARDED", message: "Esta avaliação já está descartada." };
+    }
+    if (evaluation.status !== "completed") {
+        return {
+            ok: false,
+            code: "EVALUATION_NOT_DISCARDABLE",
+            message: "Só avaliações já enviadas podem ser descartadas da consolidação.",
+        };
+    }
+    return { ok: true };
+};
+
+export const decideRestore = (evaluation: EvaluationTransitionState): { ok: true } | TransitionBlock => {
+    if (!evaluation.discarded) {
+        return { ok: false, code: "EVALUATION_NOT_DISCARDED", message: "Esta avaliação não está descartada." };
+    }
     return { ok: true };
 };
 

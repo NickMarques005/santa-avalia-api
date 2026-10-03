@@ -30,3 +30,11 @@ export const getEvaluationEventBlock = (event: EvaluationEventState): Evaluation
     }
     return null;
 };
+
+/**
+ * Guarda do evento sobre descartar/restaurar: além de `in_progress`, aceita evento `completed` — o descarte é
+ * justamente a correção que o organizador faz olhando o resultado. (O corte "ranking congelado" é da Fase 5.)
+ * Cancelado, arquivado e não iniciado seguem barrados.
+ */
+export const getEvaluationDiscardEventBlock = (event: EvaluationEventState): EvaluationEventBlock | null =>
+    getEvaluationEventBlock(event.status === "completed" ? { ...event, status: "in_progress" } : event);

@@ -31,5 +31,7 @@ evaluationRouter.patch("/:id/submit", evaluationController.submitEvaluation);
 evaluationRouter.patch("/:id/no-show", evaluationController.markNoShow);
 evaluationRouter.patch("/:id/lock", evaluationController.lockEvaluation);
 evaluationRouter.patch("/:id/unlock", evaluationController.unlockEvaluation);
+evaluationRouter.patch("/:id/discard", evaluationController.discardEvaluation);
+evaluationRouter.patch("/:id/restore-discarded", evaluationController.restoreDiscardedEvaluation);
 
 export default evaluationRouter;

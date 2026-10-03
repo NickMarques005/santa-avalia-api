@@ -73,6 +73,12 @@ export const SubmitEvaluationDto = z.object({
 
 export const OpenRoundDto = z.object({}).optional().default({});
 
+/** Descartar da consolidação — motivo opcional, interno ao organizador. */
+export const DiscardEvaluationDto = z
+    .object({ reason: z.string().trim().max(500, "O motivo deve ter no máximo 500 caracteres.").optional() })
+    .optional()
+    .default({});
+
 export type EvaluationAnswerInput = z.infer<typeof EvaluationAnswerDto>;
 export type UpdateEvaluationAnswersInput = z.infer<typeof UpdateEvaluationAnswersDto>;
 export type SubmitEvaluationInput = z.infer<typeof SubmitEvaluationDto>;
