@@ -102,6 +102,7 @@ export const updateEvaluationAnswers = (
     updates: { answers?: IEvaluationAnswer[]; generalFeedback?: string; status?: EvaluationStatus },
 ) => EvaluationModel.findByIdAndUpdate(id, { $set: updates }, { new: true });
 
+/** `finalGrade/finalPercentage/gradeSource` saem juntos e `null` = sem nota (nunca 0 por ausência). */
 export const submitEvaluation = (
     id: string,
     updates: {
@@ -124,6 +125,21 @@ export const setEvaluationNoShow = (id: string) =>
 export const lockEvaluation = (id: string, lockedById: Types.ObjectId | null) =>
     EvaluationModel.findByIdAndUpdate(id, { $set: { lockedAt: new Date(), lockedById } }, { new: true });
 
+/** Descarta da consolidação (decisão do organizador). O motivo é interno — nunca vai ao avaliador. */
+export const discardEvaluation = (id: string, discardedById: Types.ObjectId | null, reason?: string) =>
+    EvaluationModel.findByIdAndUpdate(
+        id,
+        { $set: { discarded: true, discardedAt: new Date(), discardedById, discardReason: reason?.trim() || null } },
+        { new: true },
+    );
+
+export const restoreDiscardedEvaluation = (id: string) =>
+    EvaluationModel.findByIdAndUpdate(
+        id,
+        { $set: { discarded: false, discardedAt: null, discardedById: null, discardReason: null } },
+        { new: true },
+    );
+
 /**
  * Remove o bloqueio manual. Com `reopenTo` a avaliação também é REABERTA: o status volta para `reopenTo` e a nota
  * (`finalGrade/finalPercentage/gradeSource`) é limpa — o envio anterior deixa de valer até um novo envio.
@@ -143,24 +159,8 @@ export const unlockEvaluation = (id: string, reopenTo?: EvaluationStatus) =>
 
 export const findEvaluationsByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
     EvaluationModel.find({ formAssignmentId, round }).lean();
-/** `finalGrade/finalPercentage/gradeSource` saem juntos e `null` = sem nota (nunca 0 por ausência). */
 
 export const countNonTerminalByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
-/** Descarta da consolidação (decisão do organizador). O motivo é interno — nunca vai ao avaliador. */
-export const discardEvaluation = (id: string, discardedById: Types.ObjectId | null, reason?: string) =>
-    EvaluationModel.findByIdAndUpdate(
-        id,
-        { $set: { discarded: true, discardedAt: new Date(), discardedById, discardReason: reason?.trim() || null } },
-        { new: true },
-    );
-
-export const restoreDiscardedEvaluation = (id: string) =>
-    EvaluationModel.findByIdAndUpdate(
-        id,
-        { $set: { discarded: false, discardedAt: null, discardedById: null, discardReason: null } },
-        { new: true },
-    );
-
     EvaluationModel.countDocuments({
         formAssignmentId,
         round,
@@ -373,40 +373,6 @@ export const deleteNonStartedEvaluationsByFormAssignments = async (
     return result.deletedCount ?? 0;
 };
 
-export const EvaluationsRepository = {
-    countByFormAssignmentsAndStatuses: countEvaluationsByFormAssignmentsAndStatuses,
-    countByFormAndStatuses: countEvaluationsByFormAndStatuses,
-    findEvaluatorIdsByEvent,
-    countByEvaluatorAndStatusForEvent: countEvaluationsByEvaluatorAndStatusForEvent,
-    aggregateStatusByProjectForEvent: aggregateEvaluationStatusByProjectForEvent,
-    countDistinctEvaluatorsForEvent,
-    aggregateCompletedByProjectForEvaluator,
-    findSummariesByEvent: findEvaluationSummariesByEvent,
-    findFormAssignmentIdsWithStatuses: findFormAssignmentIdsWithEvaluationStatuses,
-    deleteByProjectAndStatuses: deleteEvaluationsByProjectAndStatuses,
-    deleteByEventAndStatuses: deleteEvaluationsByEventAndStatuses,
-    deleteNonStartedByFormAssignments: deleteNonStartedEvaluationsByFormAssignments,
-    countByEventAndStatuses: countEvaluationsByEventAndStatuses,
-    countByProjectAndStatuses: countEvaluationsByProjectAndStatuses,
-    findProjectIdsWithStatusesByEvent: findProjectIdsWithEvaluationStatusesByEvent,
-    createEvaluation,
-    createManyEvaluations,
-    findEvaluationById,
-    findEvaluationByIdForEvent,
-    findEvaluationsPaged,
-    getEvaluationsOverviewCounts,
-    updateEvaluationAnswers,
-    submitEvaluation,
-    setEvaluationNoShow,
-    lockEvaluation,
-    unlockEvaluation,
-    findEvaluationsByFormAssignmentAndRound,
-    countNonTerminalByFormAssignmentAndRound,
-    findLatestRoundByFormAssignment,
-    aggregateRoundsSummaryByFormAssignment,
-};
-    discardEvaluation,
-    restoreDiscardedEvaluation,
 /** O avaliador saiu do evento: apaga as avaliações dele que ainda não começaram (`scheduled`/`available`) — sem trabalho a perder. */
 export const deletePendingEvaluationsByEvaluatorForEvent = async (eventId: string, evaluatorId: string, pendingStatuses: EvaluationStatus[]) => {
     const result = await EvaluationModel.deleteMany({
@@ -429,5 +395,39 @@ export const closeInProgressEvaluationsByEvaluatorForEvent = async (eventId: str
     return result.modifiedCount;
 };
 
+export const EvaluationsRepository = {
+    countByFormAssignmentsAndStatuses: countEvaluationsByFormAssignmentsAndStatuses,
+    countByFormAndStatuses: countEvaluationsByFormAndStatuses,
+    findEvaluatorIdsByEvent,
+    countByEvaluatorAndStatusForEvent: countEvaluationsByEvaluatorAndStatusForEvent,
+    aggregateStatusByProjectForEvent: aggregateEvaluationStatusByProjectForEvent,
+    countDistinctEvaluatorsForEvent,
+    aggregateCompletedByProjectForEvaluator,
+    findSummariesByEvent: findEvaluationSummariesByEvent,
+    findFormAssignmentIdsWithStatuses: findFormAssignmentIdsWithEvaluationStatuses,
+    deleteByProjectAndStatuses: deleteEvaluationsByProjectAndStatuses,
+    deleteByEventAndStatuses: deleteEvaluationsByEventAndStatuses,
+    deleteNonStartedByFormAssignments: deleteNonStartedEvaluationsByFormAssignments,
     deletePendingByEvaluatorForEvent: deletePendingEvaluationsByEvaluatorForEvent,
     closeInProgressByEvaluatorForEvent: closeInProgressEvaluationsByEvaluatorForEvent,
+    countByEventAndStatuses: countEvaluationsByEventAndStatuses,
+    countByProjectAndStatuses: countEvaluationsByProjectAndStatuses,
+    findProjectIdsWithStatusesByEvent: findProjectIdsWithEvaluationStatusesByEvent,
+    createEvaluation,
+    createManyEvaluations,
+    findEvaluationById,
+    findEvaluationByIdForEvent,
+    findEvaluationsPaged,
+    getEvaluationsOverviewCounts,
+    updateEvaluationAnswers,
+    submitEvaluation,
+    setEvaluationNoShow,
+    lockEvaluation,
+    unlockEvaluation,
+    discardEvaluation,
+    restoreDiscardedEvaluation,
+    findEvaluationsByFormAssignmentAndRound,
+    countNonTerminalByFormAssignmentAndRound,
+    findLatestRoundByFormAssignment,
+    aggregateRoundsSummaryByFormAssignment,
+};
