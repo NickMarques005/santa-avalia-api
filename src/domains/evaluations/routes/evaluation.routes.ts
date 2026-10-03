@@ -26,6 +26,7 @@ evaluationRouter.get("/mine", evaluationController.listMine);
 evaluationRouter.get("/overview-summary", evaluationController.getOverviewSummary);
 
 evaluationRouter.get("/:id", evaluationController.getEvaluationById);
+evaluationRouter.get("/:id/detail", evaluationController.getEvaluationDetail);
 evaluationRouter.patch("/:id", evaluationController.updateEvaluationAnswers);
 evaluationRouter.patch("/:id/submit", evaluationController.submitEvaluation);
 evaluationRouter.patch("/:id/no-show", evaluationController.markNoShow);

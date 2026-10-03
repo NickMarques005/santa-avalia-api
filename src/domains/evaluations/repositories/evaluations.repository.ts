@@ -51,6 +51,8 @@ export interface FindEvaluationsPagedOpts {
     formAssignmentId?: string;
     contextType?: EvaluationContextType;
     status?: EvaluationStatus;
+    /** Vários status de uma vez (ex.: "ativas" = available + in_progress); vence `status` quando as duas vierem. */
+    statuses?: EvaluationStatus[];
     round?: number;
     page: number;
     limit: number;
@@ -64,7 +66,8 @@ export const findEvaluationsPaged = async (opts: FindEvaluationsPagedOpts) => {
     if (opts.projectId) query.projectId = opts.projectId;
     if (opts.formAssignmentId) query.formAssignmentId = opts.formAssignmentId;
     if (opts.contextType) query.contextType = opts.contextType;
-    if (opts.status) query.status = opts.status;
+    if (opts.statuses?.length) query.status = { $in: opts.statuses };
+    else if (opts.status) query.status = opts.status;
     if (opts.round) query.round = opts.round;
 
     const skip = (opts.page - 1) * opts.limit;
@@ -159,6 +162,13 @@ export const unlockEvaluation = (id: string, reopenTo?: EvaluationStatus) =>
 
 export const findEvaluationsByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
     EvaluationModel.find({ formAssignmentId, round }).lean();
+
+/** Só quem/status/descarte das avaliações do round (sem respostas) — alimenta o `hasCompleted` do bundle do detalhe. */
+export const findEvaluationStatusesByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
+    EvaluationModel.find({ formAssignmentId: new Types.ObjectId(formAssignmentId), round })
+        .select("evaluatorId status discarded")
+        .lean()
+        .exec();
 
 export const countNonTerminalByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
     EvaluationModel.countDocuments({
@@ -427,6 +437,7 @@ export const EvaluationsRepository = {
     discardEvaluation,
     restoreDiscardedEvaluation,
     findEvaluationsByFormAssignmentAndRound,
+    findStatusesByFormAssignmentAndRound: findEvaluationStatusesByFormAssignmentAndRound,
     countNonTerminalByFormAssignmentAndRound,
     findLatestRoundByFormAssignment,
     aggregateRoundsSummaryByFormAssignment,

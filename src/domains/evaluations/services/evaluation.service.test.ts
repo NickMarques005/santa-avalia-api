@@ -21,6 +21,9 @@ const state = vi.hoisted(() => ({
   submitConflict: false,
   assignments: [] as any[],
   created: [] as any[],
+  restrictions: [] as any[],
+  sessionAssignments: [] as any[],
+  sessions: [] as any[],
   eventLookups: 0,
   managementCalls: [] as string[],
   unlockArgs: [] as (string | undefined)[],
@@ -98,14 +101,14 @@ vi.mock("@domains/formAssignments/repositories/formAssignment.repository", () =>
   FormAssignmentRepository: {
     findRawByEvent: vi.fn(async () => state.assignments),
     findPublishedProjectIds: vi.fn(async () => new Set(["project-1"])),
-    findRestrictionByIds: vi.fn(async () => []),
+    findRestrictionByIds: vi.fn(async () => state.restrictions),
   },
 }));
 vi.mock("@domains/eventSessions/repositories/projectSessionAssignment.repository", () => ({
-  ProjectSessionAssignmentRepository: { findByFormAssignmentIds: vi.fn(async () => []) },
+  ProjectSessionAssignmentRepository: { findByFormAssignmentIds: vi.fn(async () => state.sessionAssignments) },
 }));
 vi.mock("@domains/eventSessions/repositories/eventSession.repository", () => ({
-  EventSessionRepository: { findByIds: vi.fn(async () => []) },
+  EventSessionRepository: { findByIds: vi.fn(async () => state.sessions) },
 }));
 vi.mock("@domains/notifications/services/notification.service", () => ({
   NotificationService: {
@@ -236,6 +239,9 @@ beforeEach(() => {
   state.submitConflict = false;
   state.assignments = [];
   state.created = [];
+  state.restrictions = [];
+  state.sessionAssignments = [];
+  state.sessions = [];
   state.requesterOid = EVALUATOR_ID;
   state.dispatched = [];
   state.form = null;
@@ -571,6 +577,60 @@ describe("transições de gestão (lock / unlock-reabrir / no-show)", () => {
       await expect(markNoShowService("eval-1", "uid-org")).resolves.toMatchObject({ status: "no_show" });
       expect(state.managementCalls).toEqual(["no-show"]);
     });
+  });
+});
+
+describe("janela da sessão no autosave/submit (só impede COMEÇAR)", () => {
+  const FA = "fa-1";
+  const arrangeSession = (startOffsetMin: number, endOffsetMin: number, restricted = true) => {
+    state.evaluation = { ...state.evaluation, formAssignmentId: FA };
+    state.restrictions = [{ _id: FA, restrictedToSessionPeriod: restricted }];
+    state.sessionAssignments = [{ formAssignmentId: FA, eventSessionId: "s-1" }];
+    state.sessions = [{ _id: "s-1", startsAt: new Date(Date.now() + startOffsetMin * 60_000), endsAt: new Date(Date.now() + endOffsetMin * 60_000) }];
+  };
+
+  it.each(["scheduled", "available"])("avaliação %s antes da sessão ⇒ 409 EVALUATION_OUTSIDE_SESSION com a janela", async (status) => {
+    arrangeSession(30, 90);
+    state.evaluation = { ...state.evaluation, status };
+
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).rejects.toMatchObject({
+      statusCode: 409,
+      code: "EVALUATION_OUTSIDE_SESSION",
+      details: { reason: "before_session" },
+    });
+    expect(state.updateCalls).toHaveLength(0);
+  });
+
+  it("avaliação não iniciada depois da sessão ⇒ after_session", async () => {
+    arrangeSession(-120, -30);
+    state.evaluation = { ...state.evaluation, status: "available" };
+
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).rejects.toMatchObject({
+      code: "EVALUATION_OUTSIDE_SESSION",
+      details: { reason: "after_session" },
+    });
+  });
+
+  it("quem JÁ iniciou (in_progress) continua editando depois que a sessão fecha", async () => {
+    arrangeSession(-120, -30);
+
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).resolves.toBeDefined();
+  });
+
+  it("vínculo sem restrição à sessão, ou dentro da janela, deixa começar", async () => {
+    arrangeSession(30, 90, false);
+    state.evaluation = { ...state.evaluation, status: "available" };
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).resolves.toBeDefined();
+
+    arrangeSession(-10, 50, true);
+    state.evaluation = { ...state.evaluation, status: "available" };
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).resolves.toBeDefined();
+  });
+
+  it("avaliação bloqueada manualmente responde com o código EVALUATION_LOCKED", async () => {
+    state.evaluation = { ...state.evaluation, lockedAt: new Date() };
+
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).rejects.toMatchObject({ statusCode: 409, code: "EVALUATION_LOCKED" });
   });
 });
 

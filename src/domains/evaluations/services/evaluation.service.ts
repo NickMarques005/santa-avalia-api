@@ -38,16 +38,14 @@ import { EventEvaluationSettings } from "@app-types/features/event/event.setting
 import { findMissingRequiredQuestions } from "../utils/scoring/scoreCalculator";
 import { resolveSubmissionGrade } from "../utils/scoring/submissionGrade.helper";
 import {
-    AvailabilityReason,
     SessionWindow,
     deriveEvaluationStatus,
     evaluateAvailability,
     isNotStartedStatus,
 } from "../utils/evaluationAvailability.helper";
-import { formatEventDateTime } from "@domains/events/helpers/eventDateFormat.helper";
 import { evaluatorSocketRoom, toEvaluationProgressSummary } from "../utils/evaluationSocketPayload.helper";
 import { EvaluationEventState, getEvaluationDiscardEventBlock, getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
-import { getEvaluationEditBlock } from "../utils/evaluationStateGuard.helper";
+import { EditAccessInput, resolveEvaluationEditBlock } from "../utils/evaluationEditAccess.helper";
 import { toEvaluatorView } from "../utils/evaluationVisibility.helper";
 import { conflictKey } from "../utils/evaluatorConflict.helper";
 import { assertEvaluatorNotInProjectGroup, loadConflictedPairs } from "./evaluatorConflict.service";
@@ -106,11 +104,6 @@ const deriveStatuses = async (
         return deriveEvaluationStatus(row.status, evaluateAvailability(entry.restricted, entry.window, now));
     });
 };
-
-const availabilityBlockedMessage = (reason: AvailabilityReason, window: SessionWindow) =>
-    reason === "before_session"
-        ? `Esta avaliação só abre quando a sessão começar (${formatEventDateTime(window.startsAt)}).`
-        : `A sessão desta avaliação terminou em ${formatEventDateTime(window.endsAt)} e a avaliação não foi iniciada — fale com um organizador.`;
 
 /**
  * Formata a página de evaluations e resolve, em lote (3 queries por página,
@@ -426,6 +419,8 @@ export interface ListMyEvaluationsOpts {
     formAssignmentId?: string;
     contextType?: EvaluationContextType;
     status?: EvaluationStatus;
+    /** Vários status de uma vez (vence `status`). */
+    statuses?: EvaluationStatus[];
     round?: number;
     page: number;
     limit: number;
@@ -444,6 +439,7 @@ export const listMyEvaluationsService = async (opts: ListMyEvaluationsOpts) => {
         formAssignmentId: opts.formAssignmentId,
         contextType: opts.contextType,
         status: opts.status,
+        statuses: opts.statuses,
         round: opts.round,
         page: opts.page,
         limit: opts.limit,
@@ -542,19 +538,11 @@ const throwIfEventBlocksDiscard = (event: EvaluationEventState) => {
     if (block) throw new ConflictError(block.message, block.code, { eventStatus: event.status ?? null });
 };
 
-const assertEventAcceptsEvaluations = async (eventId: unknown, evaluatorId: unknown) => {
-    const event = await AcademicEventModel.findById(eventId).select("status isArchived isDeleted memberIds organizerIds").lean().exec();
-    if (!event || event.isDeleted) throw new NotFoundError("Evento não encontrado.");
-    throwIfEventBlocksEvaluations(event);
-
-    // Quem saiu (ou foi removido) do evento não edita nem envia mais — vale mesmo que a limpeza das avaliações dele tenha falhado.
-    const memberIds = [...(event.memberIds ?? []), ...(event.organizerIds ?? [])].map(String);
-    if (!memberIds.includes(String(evaluatorId))) {
-        throw new ForbiddenError("Você não é mais membro deste evento — não é possível editar ou enviar avaliações.", "EVALUATOR_NOT_EVENT_MEMBER");
-    }
-};
-
-/** Garante que quem está editando (autosave/submit) é o próprio avaliador designado, que não está bloqueada e que o evento ainda aceita edição. */
+/**
+ * Garante que quem está editando (autosave/submit) é o próprio avaliador designado e que a avaliação pode ser editada
+ * agora. A decisão (evento → membro → estado → bloqueio manual → janela da sessão) é a função pura
+ * `resolveEvaluationEditBlock` — a mesma que o bundle do detalhe devolve como `edit`, então tela e 409 nunca divergem.
+ */
 const assertEditable = async (id: string, requesterUid: string) => {
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
@@ -563,34 +551,29 @@ const assertEditable = async (id: string, requesterUid: string) => {
     if (!selfId || String(found.evaluatorId) !== String(selfId)) {
         throw new ForbiddenError("Você não é o avaliador designado desta avaliação.");
     }
-    // Avaliação de apresentação (Fase C) não tem evento. Vem antes do lock: "evento encerrado" é a causa real.
-    if (found.contextType === "event" && found.eventId) await assertEventAcceptsEvaluations(found.eventId, found.evaluatorId);
 
-    // Status terminal (já enviada / ausente / prazo vencido) ou descartada: imutável para o avaliador — reabrir é ação do organizador.
-    const stateBlock = getEvaluationEditBlock(found);
-    if (stateBlock) throw new ConflictError(stateBlock.message, stateBlock.code, { status: found.status });
-
-    // Trava independente do status — bloqueia mesmo que o status normalmente permita edição.
-    if (found.lockedAt) {
-        throw new ConflictError("Avaliação bloqueada — peça a um organizador/gerente para desbloquear.");
+    // Avaliação de apresentação (Fase C) não tem evento nem sessão.
+    let event: EditAccessInput["event"] = null;
+    let session: EditAccessInput["session"] = null;
+    if (found.contextType === "event") {
+        if (found.eventId) {
+            const doc = await AcademicEventModel.findById(found.eventId).select("status isArchived isDeleted memberIds organizerIds").lean().exec();
+            if (!doc || doc.isDeleted) throw new NotFoundError("Evento não encontrado.");
+            // Quem saiu (ou foi removido) do evento não edita nem envia mais — vale mesmo que a limpeza das avaliações dele tenha falhado.
+            const memberIds = [...(doc.memberIds ?? []), ...(doc.organizerIds ?? [])].map(String);
+            event = { status: doc.status, isArchived: doc.isArchived, isMember: memberIds.includes(String(found.evaluatorId)) };
+        }
+        // A janela só importa para quem ainda não começou (a restrição vale para COMEÇAR).
+        if (found.formAssignmentId && isNotStartedStatus(found.status)) {
+            session = (await loadAvailabilityContext([String(found.formAssignmentId)])).get(String(found.formAssignmentId)) ?? null;
+        }
     }
 
-    // A janela da sessão só impede COMEÇAR (scheduled/available): quem já iniciou (in_progress) termina
-    // depois que ela fecha. Avaliações sem sessão vinculada não têm janela (window null → aberta).
-    if (found.contextType === "event" && found.formAssignmentId && isNotStartedStatus(found.status)) {
-        const entry = (await loadAvailabilityContext([String(found.formAssignmentId)])).get(String(found.formAssignmentId));
-        const availability = entry ? evaluateAvailability(entry.restricted, entry.window) : null;
-        if (entry?.window && availability && !availability.open && availability.reason) {
-            throw new ConflictError(
-                availabilityBlockedMessage(availability.reason, entry.window),
-                "EVALUATION_OUTSIDE_SESSION",
-                {
-                    reason: availability.reason,
-                    sessionStartsAt: entry.window.startsAt.toISOString(),
-                    sessionEndsAt: entry.window.endsAt.toISOString(),
-                },
-            );
-        }
+    const block = resolveEvaluationEditBlock({ event, evaluation: found, session });
+    if (block) {
+        throw block.httpStatus === 403
+            ? new ForbiddenError(block.message, block.code)
+            : new ConflictError(block.message, block.code, block.details);
     }
     return found;
 };

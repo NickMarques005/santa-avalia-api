@@ -2,6 +2,8 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { EvaluationContextType, EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { getEvaluationDetailService } from "../services/evaluationDetail.service";
+import { parseEvaluationStatuses } from "../utils/parseEvaluationStatuses.helper";
 import {
     DiscardEvaluationDto,
     OpenRoundDto,
@@ -50,6 +52,7 @@ export const evaluationController = {
             contextType:
                 typeof req.query.contextType === "string" ? (req.query.contextType as EvaluationContextType) : undefined,
             status: typeof req.query.status === "string" ? (req.query.status as EvaluationStatus) : undefined,
+            statuses: parseEvaluationStatuses(req.query.statuses),
             round: req.query.round ? Number(req.query.round) : undefined,
             page,
             limit,
@@ -66,6 +69,11 @@ export const evaluationController = {
     getEvaluationById: asyncHandler(async (req: Request, res: Response) => {
         const result = await getEvaluationByIdService(req.params.id, req.user!.uid);
         return handleSuccess({ res, data: result, type: "evaluation" });
+    }),
+
+    getEvaluationDetail: asyncHandler(async (req: Request, res: Response) => {
+        const result = await getEvaluationDetailService(req.params.id, req.user!.uid);
+        return handleSuccess({ res, data: result, type: "evaluation-detail" });
     }),
 
     updateEvaluationAnswers: asyncHandler(async (req: Request, res: Response) => {
