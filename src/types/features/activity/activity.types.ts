@@ -38,6 +38,7 @@ export type EventActivityKind =
   | "evaluation-completed"
   | "evaluation-locked"
   | "evaluation-unlocked"
+  | "evaluation-reopened"
   | "evaluation-discarded"
   | "evaluation-discard-restored"
   | "evaluation-round-opened"
@@ -188,6 +189,7 @@ export const EVENT_ACTIVITY_SEVERITY_BASE: Partial<
   "evaluation-completed": "info",
   "evaluation-locked": "warning",
   "evaluation-unlocked": "info",
+  "evaluation-reopened": "warning",
   "evaluation-round-opened": "info",
   "evaluation-no-show": "warning",
 };

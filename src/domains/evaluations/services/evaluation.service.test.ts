@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   submitCalls: [] as any[],
   eventLookups: 0,
   managementCalls: [] as string[],
+  unlockArgs: [] as (string | undefined)[],
+  dispatched: [] as any[],
   updateCalls: [] as unknown[],
   roomEmits: [] as { eventId: string; subType: string; data: any }[],
   userEmits: [] as { room: string; event: string; data: any }[],
@@ -60,6 +62,13 @@ vi.mock("@domains/forms/models/form.model", () => ({
 }));
 vi.mock("@domains/users/repositories/user.repository", () => ({ findUserByUid: vi.fn(async () => null) }));
 vi.mock("@domains/activities/services/eventActivity.service", () => ({ recordEventActivity: vi.fn(async () => undefined) }));
+vi.mock("@domains/notifications/services/notification.service", () => ({
+  NotificationService: {
+    dispatchNotification: vi.fn(async (data: any) => {
+      state.dispatched.push(data);
+    }),
+  },
+}));
 
 vi.mock("../repositories/evaluations.repository", () => ({
   EvaluationsRepository: {
@@ -71,9 +80,10 @@ vi.mock("../repositories/evaluations.repository", () => ({
       state.managementCalls.push("lock");
       return { ...state.evaluation, id: "eval-1", lockedAt: new Date() };
     }),
-    unlockEvaluation: vi.fn(async () => {
+    unlockEvaluation: vi.fn(async (_id: string, reopenTo?: string) => {
       state.managementCalls.push("unlock");
-      return { ...state.evaluation, id: "eval-1", lockedAt: null };
+      state.unlockArgs.push(reopenTo);
+      return { ...state.evaluation, id: "eval-1", lockedAt: null, status: reopenTo ?? state.evaluation?.status };
     }),
     setEvaluationNoShow: vi.fn(async () => {
       state.managementCalls.push("no-show");
@@ -139,8 +149,10 @@ beforeEach(() => {
     lockedAt: null,
   };
   state.event = { status: "in_progress", isArchived: false, isDeleted: false };
-  state.managedEvent = { id: "event-1", status: "in_progress", isArchived: false };
+  state.managedEvent = { id: "event-1", name: "Feira de Ciências", status: "in_progress", isArchived: false };
   state.managementCalls = [];
+  state.unlockArgs = [];
+  state.dispatched = [];
   state.form = null;
   state.submitCalls = [];
   state.eventLookups = 0;
@@ -345,6 +357,7 @@ describe("ações de gestão exigem evento em andamento", () => {
   ] as const;
 
   it.each(actions)("%s com o evento em andamento passa e grava", async (name, run) => {
+    if (name === "unlock") state.evaluation = { ...state.evaluation, lockedAt: new Date() }; // sem bloqueio nem encerramento não há o que desbloquear
     await expect(run("eval-1", "uid-org")).resolves.toBeDefined();
     expect(state.managementCalls).toEqual([name]);
   });
@@ -360,6 +373,118 @@ describe("ações de gestão exigem evento em andamento", () => {
 
       await expect(run("eval-1", "uid-org")).rejects.toMatchObject({ statusCode: 409, code });
       expect(state.managementCalls).toEqual([]);
+    });
+  });
+});
+
+describe("transições de gestão (lock / unlock-reabrir / no-show)", () => {
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  describe("unlock", () => {
+    it("só bloqueio manual (avaliação em andamento): remove o bloqueio, não reabre e não avisa o avaliador", async () => {
+      state.evaluation = { ...state.evaluation, status: "in_progress", lockedAt: new Date() };
+
+      await unlockEvaluationService("eval-1", "uid-org");
+      await flush();
+
+      expect(state.unlockArgs).toEqual([undefined]);
+      expect(state.dispatched).toHaveLength(0);
+    });
+
+    it("completed ⇒ REABRE em in_progress (a nota é limpa no repositório) e avisa o avaliador (#17)", async () => {
+      state.evaluation = { ...state.evaluation, status: "completed", finalGrade: 9 };
+
+      const out = await unlockEvaluationService("eval-1", "uid-org");
+      await flush();
+
+      expect(state.unlockArgs).toEqual(["in_progress"]);
+      expect(out.status).toBe("in_progress");
+      expect(state.dispatched).toHaveLength(1);
+      expect(state.dispatched[0]).toMatchObject({
+        userId: EVALUATOR_ID,
+        type: "event",
+        trigger: "evaluation_reopened",
+        content: { eventId: "event-1", eventName: "Feira de Ciências", metadata: { evaluationId: "eval-1", projectId: "project-1" } },
+      });
+      expect(state.dispatched[0].dedupeKey).toMatch(/^evaluation-reopened:eval-1:\d+$/);
+    });
+
+    it("completed E bloqueada ⇒ um único unlock reabre (não exige dois cliques)", async () => {
+      state.evaluation = { ...state.evaluation, status: "completed", lockedAt: new Date() };
+
+      await unlockEvaluationService("eval-1", "uid-org");
+
+      expect(state.unlockArgs).toEqual(["in_progress"]);
+    });
+
+    it("no_show ⇒ volta a available (a janela de sessão decide na leitura se está aberta) e avisa", async () => {
+      state.evaluation = { ...state.evaluation, status: "no_show" };
+
+      await unlockEvaluationService("eval-1", "uid-org");
+      await flush();
+
+      expect(state.unlockArgs).toEqual(["available"]);
+      expect(state.dispatched).toHaveLength(1);
+    });
+
+    it.each([
+      ["not_evaluated", {}, "EVALUATION_NOT_REOPENABLE"],
+      ["completed", { discarded: true }, "EVALUATION_DISCARDED"],
+      ["in_progress", {}, "EVALUATION_NOT_LOCKED"],
+      ["available", {}, "EVALUATION_NOT_LOCKED"],
+    ])("avaliação %s %j ⇒ 409 %s e nada é gravado nem avisado", async (status, extra, code) => {
+      state.evaluation = { ...state.evaluation, status, ...extra };
+
+      await expect(unlockEvaluationService("eval-1", "uid-org")).rejects.toMatchObject({ statusCode: 409, code, details: { status } });
+      await flush();
+
+      expect(state.managementCalls).toEqual([]);
+      expect(state.dispatched).toHaveLength(0);
+    });
+
+    it("falha ao enfileirar o aviso não falha a reabertura (best-effort)", async () => {
+      state.evaluation = { ...state.evaluation, status: "completed" };
+      const { NotificationService } = await import("@domains/notifications/services/notification.service");
+      vi.mocked(NotificationService.dispatchNotification).mockRejectedValueOnce(new Error("redis fora"));
+      const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+      await expect(unlockEvaluationService("eval-1", "uid-org")).resolves.toMatchObject({ status: "in_progress" });
+      await flush();
+
+      expect(spy).toHaveBeenCalled();
+      spy.mockRestore();
+    });
+  });
+
+  describe("lock", () => {
+    it.each(["completed", "no_show", "not_evaluated"])("avaliação %s ⇒ 409 EVALUATION_ALREADY_TERMINAL", async (status) => {
+      state.evaluation = { ...state.evaluation, status };
+
+      await expect(lockEvaluationService("eval-1", "uid-org")).rejects.toMatchObject({ statusCode: 409, code: "EVALUATION_ALREADY_TERMINAL" });
+      expect(state.managementCalls).toEqual([]);
+    });
+
+    it("já bloqueada ⇒ 409 EVALUATION_ALREADY_LOCKED (não sobrescreve quem/quando bloqueou)", async () => {
+      state.evaluation = { ...state.evaluation, lockedAt: new Date() };
+
+      await expect(lockEvaluationService("eval-1", "uid-org")).rejects.toMatchObject({ code: "EVALUATION_ALREADY_LOCKED" });
+      expect(state.managementCalls).toEqual([]);
+    });
+  });
+
+  describe("no-show", () => {
+    it.each(["completed", "no_show", "not_evaluated"])("avaliação %s ⇒ 409 EVALUATION_ALREADY_TERMINAL (agora com código)", async (status) => {
+      state.evaluation = { ...state.evaluation, status };
+
+      await expect(markNoShowService("eval-1", "uid-org")).rejects.toMatchObject({ statusCode: 409, code: "EVALUATION_ALREADY_TERMINAL" });
+      expect(state.managementCalls).toEqual([]);
+    });
+
+    it.each(["scheduled", "available", "in_progress"])("avaliação %s ⇒ marca ausência (mesmo bloqueada)", async (status) => {
+      state.evaluation = { ...state.evaluation, status, lockedAt: new Date() };
+
+      await expect(markNoShowService("eval-1", "uid-org")).resolves.toMatchObject({ status: "no_show" });
+      expect(state.managementCalls).toEqual(["no-show"]);
     });
   });
 });

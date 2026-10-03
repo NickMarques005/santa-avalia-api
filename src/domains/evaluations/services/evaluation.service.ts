@@ -48,6 +48,8 @@ import { formatEventDateTime } from "@domains/events/helpers/eventDateFormat.hel
 import { evaluatorSocketRoom, toEvaluationProgressSummary } from "../utils/evaluationSocketPayload.helper";
 import { EvaluationEventState, getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
 import { getEvaluationEditBlock } from "../utils/evaluationStateGuard.helper";
+import { TransitionBlock, decideLock, decideNoShow, decideUnlock } from "../utils/evaluationTransition.helper";
+import { notifyEvaluationReopened } from "./evaluationNotifications.service";
 
 const fmt = (doc: unknown): Evaluation => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Evaluation;
 
@@ -168,12 +170,18 @@ const computeInitialStatus = (
 };
 
 const EVALUATION_ACTIVITY_MESSAGE: Record<
-    "evaluation-completed" | "evaluation-locked" | "evaluation-unlocked" | "evaluation-no-show" | "evaluation-round-opened",
+    | "evaluation-completed"
+    | "evaluation-locked"
+    | "evaluation-unlocked"
+    | "evaluation-reopened"
+    | "evaluation-no-show"
+    | "evaluation-round-opened",
     (projectName: string, formTitle: string, extra?: string) => string
 > = {
     "evaluation-completed": (projectName, formTitle) => `Avaliação de "${formTitle}" para "${projectName}" foi concluída.`,
     "evaluation-locked": (projectName, formTitle) => `Avaliação de "${formTitle}" para "${projectName}" foi bloqueada.`,
     "evaluation-unlocked": (projectName, formTitle) => `Avaliação de "${formTitle}" para "${projectName}" foi desbloqueada.`,
+    "evaluation-reopened": (projectName, formTitle) => `Avaliação de "${formTitle}" para "${projectName}" foi reaberta para edição.`,
     "evaluation-no-show": (projectName, formTitle) => `Avaliador marcado como ausente em "${formTitle}" para "${projectName}".`,
     "evaluation-round-opened": (projectName, formTitle, extra) =>
         `Novo round (${extra}) aberto em "${formTitle}" para "${projectName}".`,
@@ -486,6 +494,11 @@ const throwIfEventBlocksEvaluations = (event: EvaluationEventState) => {
     if (block) throw new ConflictError(block.message, block.code, { eventStatus: event.status ?? null });
 };
 
+/** Aplica o veredito das transições puras (`evaluationTransition.helper`): bloqueio ⇒ 409 com código e o status atual. */
+const throwIfBlocked = (decision: { ok: true } | TransitionBlock | { ok: true; reopenTo: EvaluationStatus | null }, status: EvaluationStatus) => {
+    if (!decision.ok) throw new ConflictError(decision.message, decision.code, { status });
+};
+
 const assertEventAcceptsEvaluations = async (eventId: unknown) => {
     const event = await AcademicEventModel.findById(eventId).select("status isArchived isDeleted").lean().exec();
     if (!event || event.isDeleted) throw new NotFoundError("Evento não encontrado.");
@@ -609,9 +622,7 @@ export const markNoShowService = async (id: string, actingUid: string): Promise<
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
     throwIfEventBlocksEvaluations(await assertCanManageEvaluation(found, actingUid));
-    if (EVALUATION_TERMINAL_STATUSES.includes(found.status)) {
-        throw new ConflictError("Esta avaliação já está em status terminal.");
-    }
+    throwIfBlocked(decideNoShow(found), found.status);
 
     const updated = await EvaluationsRepository.setEvaluationNoShow(id);
     if (!updated) throw new NotFoundError("Avaliação não encontrada.");
@@ -634,6 +645,7 @@ export const lockEvaluationService = async (id: string, actingUid: string): Prom
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
     throwIfEventBlocksEvaluations(await assertCanManageEvaluation(found, actingUid));
+    throwIfBlocked(decideLock(found), found.status);
 
     const lockedByOid = await resolveUserObjectId(actingUid);
     const updated = await EvaluationsRepository.lockEvaluation(id, lockedByOid);
@@ -653,25 +665,47 @@ export const lockEvaluationService = async (id: string, actingUid: string): Prom
     return out;
 };
 
+/**
+ * Desbloqueia e, quando a avaliação estava encerrada pelo avaliador (`completed`/`no_show`), a REABRE — ver
+ * `decideUnlock`. Reabrir limpa a nota e avisa o avaliador (#17).
+ */
 export const unlockEvaluationService = async (id: string, actingUid: string): Promise<Evaluation> => {
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
-    throwIfEventBlocksEvaluations(await assertCanManageEvaluation(found, actingUid));
+    const event = await assertCanManageEvaluation(found, actingUid);
+    throwIfEventBlocksEvaluations(event);
 
-    const updated = await EvaluationsRepository.unlockEvaluation(id);
+    const decision = decideUnlock(found);
+    if (!decision.ok) throwIfBlocked(decision, found.status);
+    const reopenTo = decision.ok ? decision.reopenTo : null;
+
+    const updated = await EvaluationsRepository.unlockEvaluation(id, reopenTo ?? undefined);
     if (!updated) throw new NotFoundError("Avaliação não encontrada.");
 
     const out = fmt(updated);
+    const reopened = reopenTo !== null;
     notifyEvaluationChange({
         eventId: found.eventId ? String(found.eventId) : null,
         evaluationId: id,
         projectId: String(found.projectId),
         formId: String(found.formId),
         actingUid,
-        kind: "evaluation-unlocked",
-        subType: "evaluation_unlocked",
+        kind: reopened ? "evaluation-reopened" : "evaluation-unlocked",
+        subType: reopened ? "evaluation_reopened" : "evaluation_unlocked",
         data: out,
     });
+    if (reopened) {
+        void notifyEvaluationReopened({
+            evaluation: {
+                id,
+                evaluatorId: String(found.evaluatorId),
+                projectId: String(found.projectId),
+                formId: String(found.formId),
+            },
+            event: { id: String(event.id), name: event.name },
+            reopenedAt: new Date(),
+        });
+    }
     return out;
 };
 

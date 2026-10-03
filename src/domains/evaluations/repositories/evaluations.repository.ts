@@ -124,8 +124,22 @@ export const setEvaluationNoShow = (id: string) =>
 export const lockEvaluation = (id: string, lockedById: Types.ObjectId | null) =>
     EvaluationModel.findByIdAndUpdate(id, { $set: { lockedAt: new Date(), lockedById } }, { new: true });
 
-export const unlockEvaluation = (id: string) =>
-    EvaluationModel.findByIdAndUpdate(id, { $set: { lockedAt: null, lockedById: null } }, { new: true });
+/**
+ * Remove o bloqueio manual. Com `reopenTo` a avaliação também é REABERTA: o status volta para `reopenTo` e a nota
+ * (`finalGrade/finalPercentage/gradeSource`) é limpa — o envio anterior deixa de valer até um novo envio.
+ */
+export const unlockEvaluation = (id: string, reopenTo?: EvaluationStatus) =>
+    EvaluationModel.findByIdAndUpdate(
+        id,
+        {
+            $set: {
+                lockedAt: null,
+                lockedById: null,
+                ...(reopenTo ? { status: reopenTo, finalGrade: null, finalPercentage: null, gradeSource: null } : {}),
+            },
+        },
+        { new: true },
+    );
 
 export const findEvaluationsByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
     EvaluationModel.find({ formAssignmentId, round }).lean();
