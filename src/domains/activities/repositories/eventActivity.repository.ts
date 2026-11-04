@@ -150,6 +150,13 @@ export const findRecentEventActivitiesForEvents = async (
     .lean();
 };
 
+/** Atividade mais recente do evento dentre estes kinds (só o `createdAt`) — base de idempotência de avisos agregados. */
+export const findLatestEventActivityOfKinds = async (eventId: string | Types.ObjectId, kinds: EventActivityKind[]) =>
+  EventActivityModel.findOne({ eventId, kind: { $in: kinds } })
+    .sort({ createdAt: -1 })
+    .select("createdAt")
+    .lean();
+
 // =====================================================================
 // Feed paginado (EditEventActivitiesPage / MyActivitiesPage) — usado via
 // eventActivityQueries.service.ts. Diferente das leituras pontuais acima
@@ -166,6 +173,8 @@ export type EventActivityUnreadContext = {
 export type EventActivityFeedFilter = {
   eventIds: (string | Types.ObjectId)[];
   scope?: EventActivityScope;
+  /** Restringe a estes kinds (ex.: feed do evento em andamento). */
+  kinds?: readonly EventActivityKind[];
   search?: string;
   startDate?: Date;
   endDate?: Date;
@@ -181,6 +190,7 @@ const buildFeedQuery = (
   const query: FilterQuery<EventActivityDocument> = { eventId: { $in: filter.eventIds } };
 
   if (filter.scope) query.scope = filter.scope;
+  if (filter.kinds) query.kind = { $in: [...filter.kinds] };
 
   if (filter.search) {
     query.message = { $regex: escapeRegExp(filter.search), $options: "i" };

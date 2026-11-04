@@ -4,6 +4,7 @@ import { handleError } from "../utils/handlers/response/responseHandler";
 import { asyncHandler } from "../utils/handlers/async/asyncHandler";
 import { getUserRoleByUid } from "@domains/users/services/userRole.service";
 import { BASE_COOKIE_OPTIONS } from "@domains/auth/constants/session.constant";
+import { resolveLiveSession } from "@domains/sessions/internal/resolveLiveSession.internal.service";
 
 const clearSessionCookies = (res: Response) => {
   res.clearCookie("__session", BASE_COOKIE_OPTIONS);
@@ -29,7 +30,21 @@ export const isAuthenticatedMiddleware = asyncHandler(
           sessionCookie,
         );
 
-      const userInfo = await getUserRoleByUid(decodedClaims.uid);
+      // Independentes → em paralelo. A sessão precisa estar viva no banco: é o que faz "encerrar sessão" derrubar o dispositivo.
+      const [userInfo, session] = await Promise.all([
+        getUserRoleByUid(decodedClaims.uid),
+        resolveLiveSession(req.cookies?.__sessionId, decodedClaims.uid),
+      ]);
+
+      if (!session) {
+        clearSessionCookies(res);
+        return handleError({
+          res,
+          status: 401,
+          error: "Sessão encerrada. Por favor, faça login novamente.",
+          code: "SESSION_EXPIRED",
+        });
+      }
 
       if (!userInfo) {
         return handleError({
@@ -62,6 +77,7 @@ export const isAuthenticatedMiddleware = asyncHandler(
         role: userInfo.role,
         status: userInfo.status,
       };
+      req.currentSession = session;
 
       next();
     } catch (err) {

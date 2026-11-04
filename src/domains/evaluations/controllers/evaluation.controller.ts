@@ -2,7 +2,16 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { EvaluationContextType, EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { BadRequestError } from "@utils/errors";
+import {
+    deleteEvaluationAttachmentService,
+    getEvaluationAttachmentUrlService,
+    uploadEvaluationAttachmentService,
+} from "../services/evaluationAttachment.service";
+import { getEvaluationFormVideoUrlService } from "../services/evaluationFormVideo.service";
 import { getEvaluationDetailService } from "../services/evaluationDetail.service";
+import { getMyEvaluationsSectionService } from "../services/myEvaluationsSection.service";
+import { claimEvaluationService, listOpenAssignmentsService } from "../services/openAssignment.service";
 import { parseEvaluationStatuses } from "../utils/parseEvaluationStatuses.helper";
 import {
     DiscardEvaluationDto,
@@ -61,6 +70,11 @@ export const evaluationController = {
         return handleSuccess({ res, data: items, meta, type: "evaluation" });
     }),
 
+    getMySection: asyncHandler(async (req: Request, res: Response) => {
+        const result = await getMyEvaluationsSectionService(req.user!.uid);
+        return handleSuccess({ res, data: result, type: "evaluation-section" });
+    }),
+
     getOverviewSummary: asyncHandler(async (req: Request, res: Response) => {
         const result = await getEvaluationsOverviewSummaryService(req.user!.uid);
         return handleSuccess({ res, data: result, type: "evaluation-overview" });
@@ -86,6 +100,34 @@ export const evaluationController = {
         const dto = SubmitEvaluationDto.parse(req.body);
         const result = await submitEvaluationService(req.params.id, req.user!.uid, dto);
         return handleSuccess({ res, message: "Avaliação enviada", data: result, type: "evaluation" });
+    }),
+
+    uploadAttachment: asyncHandler(async (req: Request, res: Response) => {
+        const questionId = typeof req.body?.questionId === "string" ? req.body.questionId : "";
+        if (!req.file) throw new BadRequestError("Nenhum arquivo enviado.");
+        if (!questionId) throw new BadRequestError("questionId é obrigatório.");
+        const result = await uploadEvaluationAttachmentService(req.params.id, req.user!.uid, { questionId, file: req.file });
+        return handleSuccess({ res, status: 201, message: "Arquivo enviado", data: result });
+    }),
+
+    deleteAttachment: asyncHandler(async (req: Request, res: Response) => {
+        await deleteEvaluationAttachmentService(req.params.id, req.user!.uid, req.params.attachmentId);
+        return handleSuccess({ res, message: "Arquivo removido" });
+    }),
+
+    getAttachmentUrl: asyncHandler(async (req: Request, res: Response) => {
+        const result = await getEvaluationAttachmentUrlService(
+            req.params.id,
+            req.user!.uid,
+            req.params.attachmentId,
+            req.query.inline === "1",
+        );
+        return handleSuccess({ res, data: result });
+    }),
+
+    getFormVideoUrl: asyncHandler(async (req: Request, res: Response) => {
+        const result = await getEvaluationFormVideoUrlService(req.params.id, req.user!.uid, req.params.videoFile);
+        return handleSuccess({ res, data: result });
     }),
 
     markNoShow: asyncHandler(async (req: Request, res: Response) => {
@@ -137,6 +179,29 @@ export const evaluationEventController = {
         });
         const { items, ...meta } = result;
         return handleSuccess({ res, data: items, meta, type: "evaluation" });
+    }),
+};
+
+/** Mounted em /events/:eventId/open-assignments — auto-avaliação em vínculos abertos. */
+export const openAssignmentController = {
+    list: asyncHandler(async (req: Request, res: Response) => {
+        const result = await listOpenAssignmentsService({ event: req.event!, uid: req.user!.uid });
+        return handleSuccess({ res, data: result, type: "evaluation" });
+    }),
+
+    claim: asyncHandler(async (req: Request, res: Response) => {
+        const result = await claimEvaluationService({
+            event: req.event!,
+            formAssignmentId: req.params.formAssignmentId,
+            uid: req.user!.uid,
+        });
+        return handleSuccess({
+            res,
+            status: result.created ? 201 : 200,
+            message: result.created ? "Avaliação criada" : "Você já tem esta avaliação",
+            data: result,
+            type: "evaluation",
+        });
     }),
 };
 

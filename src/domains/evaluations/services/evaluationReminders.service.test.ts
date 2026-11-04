@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const NOW = new Date("2026-10-10T12:00:00.000Z");
 
 const state = vi.hoisted(() => ({
-  events: [] as { id: string; name: string }[],
+  events: [] as { id: string; name: string; settings?: unknown }[],
   sessions: [] as { id: string; eventId: string; title: string | null }[],
   sessionAssignments: [] as { sessionId: string; formAssignmentId: string }[],
   restricted: new Set<string>(),
@@ -206,6 +206,14 @@ describe("#16 — lembrete de pendências", () => {
     expect(state.groupArgs.cutoffs.createdBefore.toISOString()).toBe("2026-10-10T09:00:00.000Z");
     expect(state.groupArgs.cutoffs.remindedBefore.toISOString()).toBe("2026-10-09T12:00:00.000Z");
     expect(state.groupArgs.limit).toBe(200);
+  });
+
+  it("evento que desligou a cobrança (notifications.reminders.pendingEvaluations) fica fora da varredura", async () => {
+    arrangeGroups();
+    state.events = [{ id: "e1", name: "Feira", settings: { notifications: { reminders: { pendingEvaluations: false } } } }];
+
+    expect(await runPendingReminderSweep(NOW)).toEqual({ candidates: 0, sent: 0 });
+    expect(state.notifiedPending).toEqual([]);
   });
 
   it("o claim usa o corte de 24 h (só casa o que ainda está sem lembrete recente)", async () => {

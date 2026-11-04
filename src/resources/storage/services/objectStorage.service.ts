@@ -3,6 +3,7 @@ import {
   CopyObjectCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
+  GetObjectCommand,
   ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
@@ -18,6 +19,8 @@ import { generateImageUrl } from "./imageDeliveryUrl.service";
 
 const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+// A logo entra embutida no PDF/Word (só PNG/JPEG, até 2 MB) — mais restrita que as demais imagens.
+const REPORT_LOGO_MAX_BYTES = 2 * 1024 * 1024;
 
 type S3ErrorShape = { name?: string; $metadata?: { httpStatusCode?: number } };
 
@@ -46,6 +49,11 @@ export const objectStorageService = {
 
     if (buffer.length > MAX_FILE_SIZE_BYTES) {
       throw new Error("Arquivo excede o tamanho máximo de 5 MB.");
+    }
+
+    if (context === "report-logo") {
+      if (mimeType === "image/webp") throw new BadRequestError("A logo do relatório precisa ser PNG ou JPG.");
+      if (buffer.length > REPORT_LOGO_MAX_BYTES) throw new BadRequestError("A logo do relatório pode ter no máximo 2 MB.");
     }
 
     // Nunca confiar só no Content-Type declarado pelo client — confere os
@@ -155,6 +163,18 @@ export const objectStorageService = {
       url: generateImageUrl(newImageId, context),
       imageId: newImageId,
     };
+  },
+
+  /** Bytes de um objeto do bucket (ex.: a logo que o relatório embute); `null` se a key não existe. */
+  async getObjectBuffer(key: string): Promise<Buffer | null> {
+    try {
+      const result = await r2Client.send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+      const bytes = await result.Body?.transformToByteArray();
+      return bytes ? Buffer.from(bytes) : null;
+    } catch (err) {
+      if (isStorageNotFoundError(err)) return null;
+      throw err;
+    }
   },
 
   async deleteImage(publicId: string): Promise<void> {

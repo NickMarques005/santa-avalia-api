@@ -18,10 +18,10 @@ export const providersController = {
   }),
 
   linkProvider: asyncHandler(async (req: Request, res: Response) => {
-    const { idToken } = LinkProviderSchema.parse(req.body);
+    const { idToken, providerId } = LinkProviderSchema.parse(req.body);
     const sessionUid = req.user?.uid;
 
-    await providersService.linkProviderWithIdToken(sessionUid, idToken);
+    await providersService.linkProviderWithIdToken(sessionUid, idToken, providerId);
 
     return handleSuccess({
       res,

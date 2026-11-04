@@ -1,11 +1,18 @@
 import { AppUserStatus } from "@app-types/user/user.types";
 import { UserRoleType } from "../user/role.types";
 import { WithDocument } from "./generic.model.types";
+import { ProfileAbout } from "@app-types/profile/profile.types";
 
 export interface IUserStaticPopups {
   welcome: {
     completedAt: Date | null;
   };
+}
+
+export interface IUserLegal {
+  termsVersion: string | null;
+  privacyVersion: string | null;
+  acceptedAt: Date | null;
 }
 
 export interface IUser {
@@ -16,6 +23,9 @@ export interface IUser {
   status: AppUserStatus;
   role: UserRoleType;
   isEmailVerified: boolean;
+  isProfilePrivate?: boolean;
+  /** "Sobre" público do perfil (bio, instituição, cargo, links). */
+  about?: Partial<ProfileAbout>;
   avatar: string;
   avatarId?: string | null;
   isDeleted: boolean;
@@ -24,6 +34,7 @@ export interface IUser {
   isAnonymized: boolean;
   anonymizedAt: Date | null;
   staticPopups?: IUserStaticPopups;
+  legal?: IUserLegal;
   /** true quando a conta foi criada pelo admin e o usuário ainda não definiu sua senha real */
   requiresPasswordSetup?: boolean;
 }

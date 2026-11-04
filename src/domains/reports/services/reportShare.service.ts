@@ -5,8 +5,9 @@ import * as shareRepo from "../repositories/reportShareLink.repository";
 import { reportStorageService } from "@resources/storage/services/reportStorage.service";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@utils/errors";
-import { CreateReportShareResponse } from "@app-types/features/report/report.types";
+import { CreateReportShareResponse, ReportShareLinkItem } from "@app-types/features/report/report.types";
 import { assertCanAccessReport } from "./reportStatus.service";
+import { buildReportDownloadName } from "../helpers/reportFormat.helper";
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -20,7 +21,7 @@ export const createReportShareService = async (
     input: CreateReportShareInput,
     requesterUid: string,
 ): Promise<CreateReportShareResponse> => {
-    const report = await reportRepo.findReportById(reportId).lean().exec();
+    const report = await reportRepo.findActiveReportById(reportId).lean().exec();
     if (!report) throw new NotFoundError("Relatório não encontrado.");
     // Sem isto, qualquer usuário autenticado que conhecesse o id gerava um link público.
     await assertCanAccessReport(report, requesterUid);
@@ -61,7 +62,28 @@ export const createReportShareService = async (
     };
 };
 
-export const revokeReportShareService = async (shareId: string, requesterUid: string) => {
+/** Links do relatório (mais novo primeiro) — sem token: ele só existe na criação. `active` vencido sai como `expired`. */
+export const listReportSharesService = async (reportId: string, requesterUid: string): Promise<ReportShareLinkItem[]> => {
+    const report = await reportRepo.findActiveReportById(reportId).lean().exec();
+    if (!report) throw new NotFoundError("Relatório não encontrado.");
+    await assertCanAccessReport(report, requesterUid);
+
+    const now = new Date();
+    const shares = await shareRepo.findShareLinksByReportId(reportId);
+    return shares.map((share) => ({
+        id: String(share._id),
+        reportId: String(share.reportId),
+        status: share.status === "active" && share.expiresAt <= now ? "expired" : share.status,
+        expiresAt: share.expiresAt.toISOString(),
+        accessCount: share.accessCount,
+        maxAccesses: share.maxAccesses ?? null,
+        createdAt: share.createdAt?.toISOString(),
+        usedAt: share.usedAt?.toISOString() ?? null,
+        revokedAt: share.revokedAt?.toISOString() ?? null,
+    }));
+};
+
+export const revokeReportShareService =async (shareId: string, requesterUid: string) => {
     const share = await shareRepo.findReportShareLinkById(shareId);
     if (!share) throw new NotFoundError("Link de compartilhamento não encontrado.");
     if (share.status !== "active") throw new BadRequestError("Este link já não está mais ativo.");
@@ -91,12 +113,13 @@ export const resolvePublicReportShareService = async (token: string): Promise<{ 
         throw new NotFoundError("Link inválido ou expirado.");
     }
 
-    const report = await reportRepo.findReportById(String(share.reportId)).lean().exec();
+    // Na lixeira o link para de resolver (sem gastar acesso) e volta a valer se o relatório for restaurado.
+    const report = await reportRepo.findActiveReportById(String(share.reportId)).lean().exec();
     if (!report || !report.storageKey) throw new NotFoundError("Link inválido ou expirado.");
 
     const willReachLimit = share.maxAccesses != null && share.accessCount + 1 >= share.maxAccesses;
     await shareRepo.incrementShareLinkAccess(share._id, willReachLimit);
 
-    const downloadUrl = await reportStorageService.getSignedDownloadUrl(report.storageKey, 30 * 60);
+    const downloadUrl = await reportStorageService.getSignedDownloadUrl(report.storageKey, 30 * 60, buildReportDownloadName(report.title, report.format));
     return { downloadUrl };
 };

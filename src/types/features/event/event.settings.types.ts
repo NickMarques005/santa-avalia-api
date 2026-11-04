@@ -1,15 +1,19 @@
 import { EventRolePermissionsMap, EventPermissionPreset } from "./event.permissions.types";
 import { EventRole, EventVisibility } from "./event.structure.types";
 
-/** notificações */
+/**
+ * Avisos automáticos do evento. O CANAL (in-app/push/e-mail) é decisão de cada usuário (`notificationPreferences`);
+ * aqui o evento só decide se o aviso existe e quem da organização o recebe.
+ */
 export interface EventNotificationSettings {
-  emailOnMemberJoined?: boolean;
-  // Quando um projeto é finalizado (todas as avaliações concluídas) — depende
-  // do domínio Evaluation, que ainda não computa esse estado de verdade.
-  emailOnProjectFinalized?: boolean;
-  notifyRoles?: EventRole[]; // quais papéis recebem notificações
-  pushEnabled?: boolean; // notificações push (web/app)
-  digestFrequency?: "immediate" | "daily" | "weekly" // Gerenciar frequência de notificações
+  // Cargos (da conta) de membros que, além dos organizadores, recebem os avisos de gestão
+  // (início, lembrete de 1h, "falta pouco" e encerramento).
+  notifyRoles?: EventRole[];
+  reminders?: {
+    beforeStart?: boolean; // lembretes de 24h e 1h antes do início
+    endingSoon?: boolean; // "falta pouco para acabar"
+    pendingEvaluations?: boolean; // cobrança diária de avaliações pendentes
+  };
 }
 
 /** inscrição / registro */
@@ -39,7 +43,10 @@ export interface EventEvaluationSettings {
   // (agregação dentro de 1 formulário, conceito diferente).
   consolidationMethod?: "simpleMean" | "weightedMean";
   // Threshold de outlier em pontos de nota absolutos (não desvio-padrão).
-  outlierThresholdPoints?: number;
+  // null/ausente = detecção de outlier desligada.
+  outlierThresholdPoints?: number | null;
+  // Depois que o evento termina, o avaliador vê o resultado consolidado (nota e posição) dos projetos que avaliou.
+  resultsVisibleToEvaluators?: boolean;
 }
 
 // Prazo de avaliação dos projetos do evento e o que acontece depois dele —
@@ -56,29 +63,43 @@ export interface EventSubmissionSettings {
   allowEditsAfterDeadline?: boolean;
 }
 
-/** formulários personalizados */
+/**
+ * Padrões do evento para os formulários dele. Ausente/null = vale a preferência pessoal de quem edita
+ * (`FormGlobalSettings`); definido = o evento vence. Só `autoVersioningEnabled` é política em tempo de execução
+ * (servidor); `defaultQuestionsRequired` vale no builder para perguntas novas e os demais são sementes na CRIAÇÃO do
+ * formulário (não reescrevem os existentes). `null` é o "voltar à preferência pessoal" (o PATCH faz merge, então
+ * omitir a chave não limparia o valor salvo).
+ */
 export interface EventFormBuilderSettings {
-  requiredFields?: string[]; // ex: ["grade", "comment"]
-  // Se true, avaliadores podem reabrir e editar a PRÓPRIA AVALIAÇÃO
-  // (nota/comentário) já enviada — diferente de
-  // EventSubmissionSettings.allowEditsAfterDeadline, que é sobre editar os
-  // dados do projeto em si, não a avaliação.
-  allowEditsAfterSubmit?: boolean;
-  maxCollaboratorsPerBuild?: number;
+  autoVersioningEnabled?: boolean | null;
+  defaultQuestionsRequired?: boolean | null;
+  defaultScoringMode?: "none" | "enabled" | null;
+  defaultMaxScore?: number | null;
+  defaultSubmissionMode?: "single" | "singleWithRevision" | "multiple" | null;
+  defaultConfirmationMessage?: string | null;
+  requireJustificationBelowAverage?: boolean | null;
+  defaultAverageScore?: number | null; // nota média de referência da justificativa
+  showWeightsToEvaluator?: boolean | null;
+  allowGeneralComment?: boolean | null;
 }
 
 /** feedback & transparência */
 export interface EventFeedbackSettings {
   enabled?: boolean;
-  resultsVisibleToAllEvaluators?: boolean;
   allowPublicComments?: boolean;
   anonymousFeedback?: boolean;
 }
 
-/** colaboração em tempo real */
+/**
+ * Colaboração em tempo real. `presence`: onde mostrar a presença social (quem está online/editando) — só exibição,
+ * decidida pelo cliente; ausente = ligado. O acompanhamento dos avaliadores no evento em andamento não depende disto.
+ */
 export interface EventCollaborationSettings {
-  presenceEnabled?: boolean; // exibir quem está online
-  showCursors?: boolean; // mostrar cursores de outros usuários
+  presence?: {
+    live?: boolean; // evento em andamento
+    edit?: boolean; // edição do evento
+    formBuilder?: boolean; // form builder dos formulários do evento
+  };
 }
 
 /** relatórios — RDN Relatórios §5.1/§7 (tema mínimo, sem ReportTheme próprio) */
@@ -87,8 +108,10 @@ export interface EventReportsSettings {
   // da própria avaliação, sempre efêmero (RDN §5.1).
   allowEvaluatorSelfReports?: boolean;
   appearance?: {
-    primaryColor?: string;
-    logoUrl?: string;
+    primaryColor?: string | null;
+    logoImageId?: string | null;
+    logoUrl?: string | null;
+    showLogo?: boolean | null;
   };
 }
 

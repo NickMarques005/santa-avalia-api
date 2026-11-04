@@ -10,11 +10,13 @@ const schedulers = vi.hoisted(() => {
   return {
     orphanTemp: make(),
     unconfirmedAdmins: make(),
+    anonymizeUsers: make(),
     desynced: make(),
     invitations: make(),
     pendingAssets: make(),
     ephemeralReports: make(),
     reportRecords: make(),
+    purgeTrashed: make(),
     shareLinks: make(),
     checkSchedules: make(),
   };
@@ -23,11 +25,13 @@ const redis = vi.hoisted(() => ({ exists: vi.fn(), queues: [] as any[], oblitera
 
 vi.mock("./workers/system/cleanupOrphanTempImages/cleanupOrphanTempImages.job", () => ({ scheduleCleanupOrphanTempImagesJob: schedulers.orphanTemp }));
 vi.mock("./workers/system/cleanupUnconfirmedAdminUsers/cleanupUnconfirmedAdminUsers.job", () => ({ scheduleCleanupUnconfirmedAdminUsersJob: schedulers.unconfirmedAdmins }));
+vi.mock("./workers/system/anonymizeDeletedUsers/anonymizeDeletedUsers.job", () => ({ scheduleAnonymizeDeletedUsersJob: schedulers.anonymizeUsers }));
 vi.mock("./workers/system/cleanupDesyncedAccounts/cleanupDesyncedAccounts.job", () => ({ scheduleCleanupDesyncedAccountsJob: schedulers.desynced }));
 vi.mock("./workers/system/cleanupExpiredEventInvitations/cleanupExpiredEventInvitations.job", () => ({ scheduleCleanupExpiredEventInvitationsJob: schedulers.invitations }));
 vi.mock("./workers/system/cleanupPendingDeletionAssets/cleanupPendingDeletionAssets.job", () => ({ scheduleCleanupPendingDeletionAssetsJob: schedulers.pendingAssets }));
 vi.mock("./workers/reports/cleanupEphemeralReports/cleanupEphemeralReports.job", () => ({ scheduleCleanupEphemeralReportsJob: schedulers.ephemeralReports }));
 vi.mock("./workers/reports/cleanupExpiredReportRecords/cleanupExpiredReportRecords.job", () => ({ scheduleCleanupExpiredReportRecordsJob: schedulers.reportRecords }));
+vi.mock("./workers/reports/purgeTrashedReports/purgeTrashedReports.job", () => ({ schedulePurgeTrashedReportsJob: schedulers.purgeTrashed }));
 vi.mock("./workers/reports/cleanupExpiredShareLinks/cleanupExpiredShareLinks.job", () => ({ scheduleCleanupExpiredShareLinksJob: schedulers.shareLinks }));
 vi.mock("./workers/reports/checkReportSchedules/checkReportSchedules.job", () => ({ scheduleCheckReportSchedulesJob: schedulers.checkSchedules }));
 vi.mock("@resources/database/redis/redis.connection", () => ({ getBullMQRedisConnection: () => ({ exists: redis.exists }) }));
@@ -56,8 +60,8 @@ beforeEach(() => {
 });
 
 describe("ensureRepeatableSchedulers", () => {
-  it("reafirma os 9 schedulers repetíveis e repassa a opção quiet", async () => {
-    expect(await ensureRepeatableSchedulers({ quiet: true })).toBe(9);
+  it("reafirma os 11 schedulers repetíveis e repassa a opção quiet", async () => {
+    expect(await ensureRepeatableSchedulers({ quiet: true })).toBe(11);
 
     for (const fn of Object.values(schedulers)) {
       expect(fn).toHaveBeenCalledTimes(1);
@@ -74,7 +78,7 @@ describe("ensureRepeatableSchedulers", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     schedulers.invitations.mockRejectedValueOnce(new Error("read ECONNRESET"));
 
-    expect(await ensureRepeatableSchedulers({ quiet: true })).toBe(8);
+    expect(await ensureRepeatableSchedulers({ quiet: true })).toBe(10);
     expect(schedulers.checkSchedules).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledWith(expect.stringContaining("cleanup-expired-event-invitations"), expect.any(Error));
     error.mockRestore();

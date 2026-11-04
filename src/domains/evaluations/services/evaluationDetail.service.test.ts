@@ -127,7 +127,7 @@ describe("o próprio avaliador", () => {
   it("recebe o bundle completo e é marcado como avaliador (não gerencia)", async () => {
     const bundle = await getEvaluationDetailService(OID(100), "uid-ana");
 
-    expect(bundle.viewer).toEqual({ isEvaluator: true, canManage: false });
+    expect(bundle.viewer).toEqual({ isEvaluator: true, canManage: false, canViewProjectResult: false, projectResultAccess: "not_released" });
     expect(bundle.evaluation).toMatchObject({ id: OID(100), status: "in_progress", round: 1 });
     expect(bundle.form).toMatchObject({ id: FORM_ID, title: "Rubrica", sections: [{ id: "s1", content: [] }] });
     expect(bundle.event).toMatchObject({ id: EVENT_ID, name: "Feira de Ciências", slug: "feira" });
@@ -180,6 +180,33 @@ describe("o próprio avaliador", () => {
     expect(bundle.evaluation).toMatchObject({ discarded: true });
     expect(bundle.evaluation).not.toHaveProperty("discardReason");
     expect(bundle.evaluation).not.toHaveProperty("discardedById");
+  });
+});
+
+describe("canViewProjectResult (evaluation.resultsVisibleToEvaluators)", () => {
+  const ON = { evaluation: { resultsVisibleToEvaluators: true } };
+
+  it("avaliador que enviou, evento terminado e configuração ligada: pode abrir o resultado do projeto", async () => {
+    state.evaluation = { ...state.evaluation, status: "completed" };
+    state.event = { ...state.event, status: "closed", settings: ON };
+
+    const bundle = await getEvaluationDetailService(OID(100), "uid-ana");
+
+    expect(bundle.viewer.canViewProjectResult).toBe(true);
+  });
+
+  it.each([
+    ["evento em andamento", () => (state.event = { ...state.event, settings: ON })],
+    ["configuração desligada", () => (state.event = { ...state.event, status: "closed" })],
+    ["avaliação ainda não enviada", () => (state.event = { ...state.event, status: "closed", settings: ON })],
+  ])("não pode: %s", async (_name, arrange) => {
+    state.evaluation = { ...state.evaluation, status: "completed" };
+    arrange();
+    if (_name === "avaliação ainda não enviada") state.evaluation = { ...state.evaluation, status: "in_progress" };
+
+    const bundle = await getEvaluationDetailService(OID(100), "uid-ana");
+
+    expect(bundle.viewer.canViewProjectResult).toBe(false);
   });
 });
 
@@ -240,7 +267,7 @@ describe("quem gerencia avaliações do evento", () => {
   it("vê todos os avaliadores, com pesos e o progresso de cada um; `edit` é null (não edita pela avaliação de outro)", async () => {
     const bundle = await getEvaluationDetailService(OID(100), "uid-org");
 
-    expect(bundle.viewer).toEqual({ isEvaluator: false, canManage: true });
+    expect(bundle.viewer).toEqual({ isEvaluator: false, canManage: true, canViewProjectResult: true, projectResultAccess: "released" });
     expect(bundle.edit).toBeNull();
     expect(bundle.assignedEvaluators.map((e) => [e.userId, e.hasCompleted, e.consolidationWeight])).toEqual([
       [EVALUATOR, false, 70],
@@ -262,7 +289,7 @@ describe("quem gerencia avaliações do evento", () => {
 
     const bundle = await getEvaluationDetailService(OID(100), "uid-org");
 
-    expect(bundle.viewer).toEqual({ isEvaluator: true, canManage: true });
+    expect(bundle.viewer).toEqual({ isEvaluator: true, canManage: true, canViewProjectResult: true, projectResultAccess: "released" });
     expect(bundle.edit).toMatchObject({ allowed: false, code: "EVALUATION_DISCARDED" });
     expect(bundle.evaluation).toMatchObject({ discardReason: "motivo interno" });
     expect(bundle.assignedEvaluators).toHaveLength(2);

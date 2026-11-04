@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleError, handleSuccess } from "@utils/handlers/response/responseHandler";
 import { FormService } from "../services/form.services";
+import { getFormVideoPlayback } from "../services/formVideoPlayback.service";
 import { FormTemplateService } from "@domains/templates/form/services/form-template.service";
 import { AttachToEventsDto, CreateFormDto, DuplicateFormDto, UpdateFormDto } from "../dtos/form.dto";
 import { UseFormTemplateDto } from "@domains/templates/form/dtos/form-template.dto";
@@ -56,12 +57,12 @@ export const formController = {
     });
   }),
 
-  // GET /forms/me?scope=individual|project|all&search=&status=&sort=&page=&limit=
+  // GET /forms/me?scope=individual|project|all|mine|public&search=&status=&sort=&page=&limit=
   retrieveMyForms: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user!.uid;
     const { page, limit } = parsePageLimit(req);
     const scopeRaw = (req.query.scope as string) || "individual";
-    const scope = ["individual", "project", "all"].includes(scopeRaw) ? (scopeRaw as "individual" | "project" | "all") : "individual";
+    const scope = (["individual", "project", "all", "mine", "public"] as const).find((s) => s === scopeRaw) ?? "individual";
     const search = (req.query.search as string) || "";
     const status = (req.query.status as string) || null;
     const sort = (req.query.sort as string) || null;
@@ -71,7 +72,7 @@ export const formController = {
       res,
       message: "Formulários listados",
       data: result.items,
-      meta: { page: result.page, limit: result.limit, total: result.total, totalPages: result.totalPages, counts: result.counts },
+      meta: { page: result.page, limit: result.limit, total: result.total, totalPages: result.totalPages, counts: result.counts, statusCounts: result.statusCounts },
       type: "form",
     });
   }),
@@ -128,11 +129,11 @@ export const formController = {
     return handleSuccess({ res, message: "Itens dos formulários listados", data: items, type: "form" });
   }),
 
-  // GET /forms/stats — stats da FormsOverviewPage ("Meus Formulários"), escopadas ao usuário autenticado
-  retrieveFormsStats: asyncHandler(async (req: Request, res: Response) => {
+  // GET /forms/overview — painel da FormsOverviewPage ("Meus Formulários"), escopadas ao usuário autenticado
+  retrieveFormsOverview: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user!.uid;
-    const stats = await FormService.getFormsUserStatsService(uid);
-    return handleSuccess({ res, message: "Estatísticas de formulários", data: stats });
+    const overview = await FormService.getFormsOverviewService(uid);
+    return handleSuccess({ res, message: "Resumo dos formulários", data: overview });
   }),
 
   // GET /forms/builder-stats — stats do banner do Form Builder overview
@@ -140,6 +141,13 @@ export const formController = {
     const uid = req.user!.uid;
     const stats = await FormService.getFormBuilderStatsService(uid);
     return handleSuccess({ res, message: "Estatísticas do Form Builder", data: stats });
+  }),
+
+  // URL assinada de um vídeo do form (mesma regra de acesso de `retrieveFormById`).
+  getVideoUrl: asyncHandler(async (req: Request, res: Response) => {
+    const form = await FormService.assertFormViewAccess(req.params.id, req.user!.uid);
+    const result = await getFormVideoPlayback(form.sections, req.params.videoFile);
+    return handleSuccess({ res, data: result });
   }),
 
   retrieveFormById: asyncHandler(async (req: Request, res: Response) => {

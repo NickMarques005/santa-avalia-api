@@ -14,6 +14,9 @@ notificationRouter.use(apiRateLimitMiddleware);
 // Web Push (FCM): /api/notifications/push/* — declarado antes das rotas com /:id
 notificationRouter.use("/push", pushDeviceRoutes);
 
+notificationRouter.get("/event-progress/unseen", notificationController.listUnseenEventProgress);
+notificationRouter.patch("/event-progress/seen", notificationController.markEventProgressSeen);
+
 notificationRouter.get("/", notificationController.listNotifications);
 notificationRouter.get("/unread-count", notificationController.getUnreadCount);
 notificationRouter.get("/:id", notificationController.getNotificationById);

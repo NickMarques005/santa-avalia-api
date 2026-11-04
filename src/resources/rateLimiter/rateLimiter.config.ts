@@ -1,7 +1,13 @@
 import { RateLimiterRedis } from "rate-limiter-flexible";
 import { getRedisDatabase } from "@resources/database/redis/redis.connection";
 
-export type RateLimitCategory = "auth" | "write" | "read" | "system" | "formScreenshotUpload";
+export type RateLimitCategory =
+  | "auth"
+  | "write"
+  | "read"
+  | "system"
+  | "public"
+  | "formScreenshotUpload";
 
 /**
  * Limites por categoria (RDN Rate Limiting, seção 4).
@@ -15,6 +21,9 @@ const CATEGORY_CONFIG: Record<
   write: { points: 60, duration: 60, keyPrefix: "ratelimit:write" },
   read: { points: 300, duration: 60, keyPrefix: "ratelimit:read" },
   system: { points: 1000, duration: 60, keyPrefix: "ratelimit:system" },
+  // Área pública (visitante anônimo, chave = IP): mais apertado que "read" porque
+  // não exige login. Uma navegação normal faz poucas chamadas por página.
+  public: { points: 120, duration: 60, keyPrefix: "ratelimit:public" },
   // 45s = metade do debounce de 90s do client (RDN Segurança Form Builder,
   // P0.2) — impõe o mesmo teto sem brigar com latência/rede legítima.
   formScreenshotUpload: { points: 1, duration: 45, keyPrefix: "ratelimit:form-screenshot" },

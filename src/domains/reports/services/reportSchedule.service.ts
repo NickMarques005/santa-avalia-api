@@ -11,6 +11,8 @@ import { generateReportService } from "./generateReport.service";
 import { GenerateReportInput } from "../dtos/generateReport.dto";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import { ReportScheduleItem } from "@app-types/features/report/report.types";
+import { plainBlockParams } from "../helpers/plainBlockParams.helper";
+import { claimReportLogo, releaseReportLogo } from "../helpers/reportLogoAssets.helper";
 
 /**
  * `reportConfig.blockParams` é `{type: Map, of: Number}` — num Document
@@ -38,8 +40,8 @@ export const buildGenerateReportInputFromConfig = (reportConfig: IReportSchedule
         evaluationId: reportConfig.filters.evaluationId ? String(reportConfig.filters.evaluationId) : undefined,
         disciplineId: reportConfig.filters.disciplineId ? String(reportConfig.filters.disciplineId) : undefined,
     },
-    blocks: reportConfig.blocks,
-    blockParams: reportConfig.blockParams,
+    blocks: reportConfig.blocks ? Array.from(reportConfig.blocks) : undefined,
+    blockParams: plainBlockParams(reportConfig.blockParams),
     groupBy: reportConfig.groupBy,
     appearance: reportConfig.appearance,
     persist: true,
@@ -93,6 +95,9 @@ export const createReportScheduleService = async (input: CreateReportScheduleInp
     const scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
     const nextRunAt = computeNextRunAt({ frequency: input.frequency, scheduledAt, weekday: input.weekday, hour: input.hour });
 
+    // O agendamento é dono da logo enquanto existir — cada relatório que ele gerar conta a sua própria referência.
+    const appearance = await claimReportLogo(input.reportConfig.appearance);
+
     const payload: Partial<IReportSchedule> & { createdBy?: Types.ObjectId | null } = {
         reportConfig: {
             type: input.reportConfig.type,
@@ -111,7 +116,7 @@ export const createReportScheduleService = async (input: CreateReportScheduleInp
             blocks: input.reportConfig.blocks,
             blockParams: input.reportConfig.blockParams,
             groupBy: input.reportConfig.groupBy ?? null,
-            appearance: input.reportConfig.appearance,
+            appearance: appearance ?? undefined,
         },
         frequency: input.frequency,
         scheduledAt,
@@ -127,8 +132,10 @@ export const createReportScheduleService = async (input: CreateReportScheduleInp
     return fmt(schedule);
 };
 
-export const listMyReportSchedulesService = async (requesterUid: string): Promise<ReportScheduleItem[]> => {
-    const schedules = await reportScheduleRepo.findReportSchedulesByOwner(requesterUid);
+export const listMyReportSchedulesService = async (requesterUid: string, eventId?: string): Promise<ReportScheduleItem[]> => {
+    const ownerId = await resolveUserObjectId(requesterUid);
+    if (!ownerId) return [];
+    const schedules = await reportScheduleRepo.findReportSchedulesByOwner(ownerId, eventId);
     return schedules.map(fmt);
 };
 
@@ -164,7 +171,9 @@ export const deleteReportScheduleService = async (id: string, requesterUid: stri
     const schedule = await reportScheduleRepo.findReportScheduleById(id);
     if (!schedule) throw new NotFoundError("Agendamento não encontrado.");
     if (schedule.eventId) await assertCanManageReports(String(schedule.eventId), requesterUid);
-    return reportScheduleRepo.deleteReportSchedule(id);
+    const deleted = await reportScheduleRepo.deleteReportSchedule(id);
+    await releaseReportLogo(schedule.reportConfig?.appearance);
+    return deleted;
 };
 
 /**

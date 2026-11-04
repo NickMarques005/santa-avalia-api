@@ -4,8 +4,17 @@ import cookieParser from 'cookie-parser';
 
 import { errorManagementMiddleware } from './middlewares/errorManagement.middleware';
 import rootRoutes from "./routes";
+import { ForbiddenError } from './utils/errors';
 
 const app = express();
+
+// Atrás de proxy/CDN (deploy), `req.ip` seria o IP do proxy e o rate limit por IP (rotas públicas e de
+// auth) viraria um limite GLOBAL compartilhado por todos os visitantes. `TRUST_PROXY` = nº de proxies
+// confiáveis na frente do app (ex.: "1"). Sem a variável, o comportamento permanece o mesmo de antes.
+const trustProxyHops = Number(process.env.TRUST_PROXY);
+if (Number.isInteger(trustProxyHops) && trustProxyHops > 0) {
+  app.set('trust proxy', trustProxyHops);
+}
 
 const allowedOrigins = [
   process.env.FRONTEND_BASE_URL, // app principal
@@ -16,12 +25,18 @@ const allowedOrigins = [
 
 // Middlewares
 app.use(express.json());
+// Express 5 deixa `req.body` undefined quando a requisição não tem corpo (ex.: DELETE) e um
+// `const { x } = req.body` viraria TypeError (500). Sempre um objeto evita essa classe de erro.
+app.use((req, _res, next) => {
+  req.body ??= {};
+  next();
+});
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
-      callback(new Error('Não possui permissão por CORS.'));
+      callback(new ForbiddenError('Não possui permissão por CORS.'));
     }
   },
   credentials: true,

@@ -29,7 +29,7 @@ const OMITTED_SECTION_KEYS = new Set(["content"]);
 export const IMAGE_RESOLVE_ORIGIN = "image-resolve";
 
 /** Campos de imagem por item de `content` — únicos tocados por `applyResolvedSectionImages`. */
-const IMAGE_CONTENT_FIELDS = ["image", "inlineImage", "options"] as const;
+const IMAGE_CONTENT_FIELDS = ["image", "inlineImage", "options", "video"] as const;
 
 export type SectionYMap = Y.Map<unknown>;
 export type ContentYMap = Y.Map<unknown>;

@@ -19,6 +19,9 @@ import storageRoutes from "@domains/storage/storage.routes";
 import templateRoutes from "@domains/templates/template.routes";
 import reportRoutes from "@domains/reports/routes/report.routes";
 import reportPublicRoutes from "../routes/public/report.public.routes";
+import eventPublicRoutes from "../routes/public/event.public.routes";
+import projectPublicRoutes from "../routes/public/project.public.routes";
+import searchPublicRoutes from "../routes/public/search.public.routes";
 
 // Integrações com serviços externos
 import googleFormsIntegrationRoutes from "@domains/integrations/routes/googleFormsIntegration.routes";
@@ -72,5 +75,11 @@ export const routesRegistry: {
   // casa com o prefixo, então montado depois ele devolveria 401 pra qualquer
   // visitante anônimo antes de chegar aqui.
   { path: "/reports/public", router: reportPublicRoutes, label: "Relatórios (link público)" },
+  // Área pública (visitante sem login) — eventos e projetos por slug. Prefixo próprio porque
+  // "/events" e "/projects" exigem auth em tudo que casa com o prefixo. Cada router aplica
+  // rate limit por IP, cache HTTP e auth OPCIONAL (só para enxergar eventos `internal`).
+  { path: "/public/events", router: eventPublicRoutes, label: "Eventos (área pública)" },
+  { path: "/public/projects", router: projectPublicRoutes, label: "Projetos (área pública)" },
+  { path: "/public/search", router: searchPublicRoutes, label: "Busca (área pública)" },
   { path: "/reports", router: reportRoutes, label: "Relatórios" },
 ];

@@ -112,9 +112,17 @@ export const softDeleteAdminEventsByIds = async (
 
 export const getEventManagementStats = async () => {
   const base = { isDeleted: { $ne: true } };
-  const [totalEvents, archivedEvents] = await Promise.all([
+  const [totalEvents, archivedEvents, inProgressEvents, draftEvents] = await Promise.all([
     AcademicEventModel.countDocuments(base).exec(),
     AcademicEventModel.countDocuments({ ...base, isArchived: true }).exec(),
+    AcademicEventModel.countDocuments({ ...base, status: "in_progress" }).exec(),
+    AcademicEventModel.countDocuments({ ...base, status: "draft" }).exec(),
   ]);
-  return { totalEvents, activeEvents: totalEvents - archivedEvents, archivedEvents };
+  return {
+    totalEvents,
+    activeEvents: totalEvents - archivedEvents,
+    archivedEvents,
+    inProgressEvents,
+    draftEvents,
+  };
 };

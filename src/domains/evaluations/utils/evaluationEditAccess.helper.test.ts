@@ -100,7 +100,7 @@ describe("resolveEvaluationEditBlock — ordem das causas (a mais útil primeiro
   });
 });
 
-describe("resolveEvaluationEditBlock — janela da sessão (só impede COMEÇAR)", () => {
+describe("resolveEvaluationEditBlock — janela da sessão (só impede COMEÇAR ANTES de abrir)", () => {
   it.each(["scheduled", "available"] as const)("%s antes da sessão ⇒ 409 EVALUATION_OUTSIDE_SESSION (before_session) com a janela", (status) => {
     const w = window(30, 90);
     const block = resolveEvaluationEditBlock(input({ evaluation: { status }, session: { restricted: true, window: w } }));
@@ -113,11 +113,15 @@ describe("resolveEvaluationEditBlock — janela da sessão (só impede COMEÇAR)
     expect(block?.message).toContain("só abre quando a sessão começar");
   });
 
-  it("não iniciada depois da sessão ⇒ after_session", () => {
-    const block = resolveEvaluationEditBlock(input({ evaluation: { status: "available" }, session: { restricted: true, window: window(-120, -30) } }));
+  it.each(["scheduled", "available"] as const)("%s depois da sessão (atrasada) ⇒ continua respondível", (status) => {
+    expect(resolveEvaluationEditBlock(input({ evaluation: { status }, session: { restricted: true, window: window(-120, -30) } }))).toBeNull();
+  });
 
-    expect(block).toMatchObject({ code: "EVALUATION_OUTSIDE_SESSION", details: { reason: "after_session" } });
-    expect(block?.message).toContain("terminou em");
+  it("atrasada mas evento encerrado ⇒ segue bloqueada pela guarda de evento", () => {
+    const block = resolveEvaluationEditBlock(
+      input({ event: { status: "completed", isArchived: false, isMember: true }, evaluation: { status: "available" }, session: { restricted: true, window: window(-120, -30) } }),
+    );
+    expect(block?.code).toBe("EVENT_ALREADY_FINISHED");
   });
 
   it("quem JÁ iniciou (in_progress) termina depois que a sessão fecha", () => {

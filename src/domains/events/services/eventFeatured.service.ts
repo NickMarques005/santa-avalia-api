@@ -4,9 +4,10 @@ import * as userRepo from "../../users/repositories/user.repository";
 import { Types } from "mongoose";
 import { BadRequestError, NotFoundError } from "@utils/errors";
 import { mapToFeaturedEventItem } from "../helpers/eventItemMapper.helper";
+import { countProjectsByEventIds } from "../../projects/repositories/project.repository";
 
 /**
- * Inverte o estado isFeatured do evento.
+ * Inverte o estado isFeatured do evento (fixar/desafixar no destaque; o destaque automático independe disto).
  * Apenas admins devem chamar este método (verificado no controller/middleware).
  */
 export const toggleEventFeatured = async (eventId: string) => {
@@ -39,8 +40,9 @@ export const getFeaturedEventsPaginated = async (
   const userObjectId = user?._id as Types.ObjectId | undefined;
 
   const result = await eventFeaturedRepo.findFeaturedEventsPaginated(page, limit);
+  const projectCounts = await countProjectsByEventIds(result.events.map((doc: any) => doc._id));
   const items = result.events.map((doc) =>
-    mapToFeaturedEventItem(doc, userObjectId),
+    mapToFeaturedEventItem(doc, userObjectId, projectCounts),
   );
 
   return { ...result, events: items };

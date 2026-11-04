@@ -10,7 +10,9 @@ const EVENT_ID = "64b000000000000000000001";
 
 const mocks = vi.hoisted(() => ({
   event: { name: "Feira de Ciências", status: "completed", settings: {} } as Record<string, any>,
+  disciplineExists: vi.fn(async () => ({ _id: "d1" }) as unknown),
   createReport: vi.fn(),
+  findReportTitlesByEvent: vi.fn(async () => [] as string[]),
   updateReportStatus: vi.fn(),
   enqueue: vi.fn(),
 }));
@@ -19,12 +21,13 @@ vi.mock("@domains/users/models/user.model", () => ({
   UserModel: { findOne: () => ({ select: () => ({ lean: () => ({ exec: async () => ({ role: "administrador" }) }) }) }) },
 }));
 vi.mock("@domains/projects/models/project.model", () => ({ ProjectModel: {} }));
+vi.mock("@domains/discipline/models/discipline.model", () => ({ DisciplineModel: { exists: mocks.disciplineExists, findById: () => ({ select: () => ({ lean: () => ({ exec: async () => ({ name: "Matemática" }) }) }) }) } }));
 vi.mock("@domains/evaluations/models/evaluation.model", () => ({ EvaluationModel: {} }));
 vi.mock("@domains/events/helpers/loadEventWithMembers.helper", () => ({ getEventWithMembers: vi.fn(async () => mocks.event) }));
 vi.mock("@domains/events/helpers/checkEventPermission.helper", () => ({ checkEventPermission: vi.fn(() => true) }));
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({ resolveUserObjectId: vi.fn(async () => "64b0000000000000000000aa") }));
 vi.mock("./reportBlockCatalog.service", () => ({ resolveReportBlocks: vi.fn(() => ({ blocks: [], blockParams: {} })) }));
-vi.mock("../repositories/report.repository", () => ({ createReport: mocks.createReport, updateReportStatus: mocks.updateReportStatus }));
+vi.mock("../repositories/report.repository", () => ({ createReport: mocks.createReport, findReportTitlesByEvent: mocks.findReportTitlesByEvent, updateReportStatus: mocks.updateReportStatus }));
 vi.mock("@resources/queues/workers/reports/generateReport/generateReport.job", () => ({ enqueueGenerateReportJob: mocks.enqueue }));
 
 import { generateReportService } from "./generateReport.service";
@@ -60,6 +63,31 @@ describe("criação do relatório", () => {
   it("o documento é criado ANTES do enqueue (é o que permite recuperar um job perdido)", async () => {
     await generateReportService({ input: input(), requesterUid: "uid", origin: "adhoc" });
     expect(mocks.createReport.mock.invocationCallOrder[0]).toBeLessThan(mocks.enqueue.mock.invocationCallOrder[0]);
+  });
+});
+
+describe("disciplina do filtro", () => {
+  const DISCIPLINE_ID = "64b0000000000000000000dd";
+
+  it("disciplina de OUTRO evento é recusada (400) e nada é criado", async () => {
+    mocks.disciplineExists.mockResolvedValueOnce(null);
+
+    await expect(
+      generateReportService({ input: input({ type: "comparative", filters: { eventId: EVENT_ID, disciplineId: DISCIPLINE_ID } }), requesterUid: "uid", origin: "adhoc" }),
+    ).rejects.toMatchObject({ statusCode: 400, code: "DISCIPLINE_NOT_IN_EVENT" });
+    expect(mocks.createReport).not.toHaveBeenCalled();
+  });
+
+  it("disciplina do evento passa e vai para o documento", async () => {
+    await generateReportService({ input: input({ type: "comparative", filters: { eventId: EVENT_ID, disciplineId: DISCIPLINE_ID } }), requesterUid: "uid", origin: "adhoc" });
+
+    expect(mocks.disciplineExists).toHaveBeenCalledWith(expect.objectContaining({ _id: DISCIPLINE_ID, isDeleted: false }));
+    expect(mocks.createReport).toHaveBeenCalledWith(expect.objectContaining({ filters: expect.objectContaining({ disciplineId: expect.anything() }) }));
+  });
+
+  it("sem filtro de disciplina nem consulta o banco", async () => {
+    await generateReportService({ input: input(), requesterUid: "uid", origin: "adhoc" });
+    expect(mocks.disciplineExists).not.toHaveBeenCalled();
   });
 });
 

@@ -8,16 +8,26 @@ import {
   findUserByUsernameLean,
   updateUserByUidLean,
 } from "@domains/users/repositories/user.repository";
-import { EditProfileValues } from "@app-types/profile/profile.types";
+import { EditProfileValues, ProfileAbout } from "@app-types/profile/profile.types";
 import { extractUpdatedFields } from "@utils/helpers/extract/extractUpdatedFields";
 import { objectStorageService } from "@resources/storage/services/objectStorage.service";
 import { TEMP_FOLDER } from "@app-types/storage/storagePaths.types";
 import { recordUserActivity } from "@domains/activities/services/userActivity.service";
+import { resolveProfileAccess } from "../helpers/profileAccess.helper";
 import {
   ResponseDeleteProfilePictureDto,
   ResponsePublicProfileDto,
   ResponseUpdateProfileDto,
 } from "../dtos/response/profile.dto";
+
+const toProfileAbout = (about: Partial<ProfileAbout> | undefined): ProfileAbout => ({
+  bio: about?.bio ?? "",
+  institution: about?.institution ?? "",
+  position: about?.position ?? "",
+  lattesUrl: about?.lattesUrl ?? "",
+  linkedinUrl: about?.linkedinUrl ?? "",
+  websiteUrl: about?.websiteUrl ?? "",
+});
 
 export const profileService = {
   updateProfile: async (
@@ -44,7 +54,12 @@ export const profileService = {
     }
 
     try {
-      const updatedUser = await updateUserByUidLean(uid, values);
+      // `about` entra campo a campo (`about.bio`…): mandar só um campo nunca apaga os outros.
+      const { about, ...rest } = values;
+      const aboutUpdates = Object.fromEntries(
+        Object.entries(about ?? {}).map(([key, value]) => [`about.${key}`, value]),
+      );
+      const updatedUser = await updateUserByUidLean(uid, { ...rest, ...aboutUpdates });
 
       if (!updatedUser) {
         throw new BadRequestError("Houve um erro ao atualizar perfil");
@@ -112,13 +127,12 @@ export const profileService = {
 
       return { avatar: "", avatarId: null };
     } catch (err) {
-      const error = err as Error;
-      console.error(error);
-      throw new InternalServerError(error.message);
+      console.error(err);
+      throw new InternalServerError("Erro ao remover o avatar.");
     }
   },
 
-  getPublicProfile: async (username?: string): Promise<ResponsePublicProfileDto> => {
+  getPublicProfile: async (username?: string, viewerUid?: string): Promise<ResponsePublicProfileDto> => {
     if (!username) {
       throw new BadRequestError("Username não informado.");
     }
@@ -129,12 +143,22 @@ export const profileService = {
       throw new NotFoundError("Perfil não encontrado.");
     }
 
-    return {
+    const access = await resolveProfileAccess(viewerUid, user);
+    const base = {
       name: user.name,
       username: user.username,
       avatar: user.avatar || null,
-      createdAt: user.createdAt,
+      isPrivate: Boolean(user.isProfilePrivate),
+      isOwner: access.isOwner,
+    };
+    if (access.level === "restricted") return base;
+
+    return {
+      ...base,
+      id: viewerUid ? String(user.id) : undefined,
       role: user.role,
+      createdAt: user.createdAt,
+      about: toProfileAbout(user.about),
     };
   },
 };

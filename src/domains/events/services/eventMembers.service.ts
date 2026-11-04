@@ -13,6 +13,8 @@ import { userCanBeEventOrganizer } from "../helpers/userCanBeEventOrganizer.help
 import { FindEventMembersOpts } from "../repositories/eventMembers.repository";
 import { checkAndNotifyMainTaskProgress } from "./eventMainTasks.service";
 import { releaseEvaluationsOfRemovedEvaluator } from "@domains/evaluations/services/evaluatorRemoval.service";
+import { isEventClosedStatus } from "@domains/projects/helpers/projectStatus.helper";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 /**
  * Lista paginada de membros — diferente do array eager populado pelo
@@ -131,8 +133,8 @@ const notifyMemberRemoved = async (
     kind: "manage-user-removed",
     scope: "manage-user",
     message: actor
-      ? `${actor.name} removeu um membro do evento "${event.name}".`
-      : `Um membro foi removido do evento "${event.name}".`,
+      ? `${actor.name} removeu um membro do evento ${bold(event.name)}.`
+      : `Um membro foi removido do evento ${bold(event.name)}.`,
     entity: { type: "manage-user", label: event.name, avatarUrl: event.image?.url ?? null },
     actor,
   });
@@ -247,15 +249,15 @@ const ORGANIZER_CHANGE_META = {
     kind: "organizer-assigned" as const,
     message: (actorName: string | undefined, eventName: string) =>
       actorName
-        ? `${actorName} promoveu um membro a organizador do evento "${eventName}".`
-        : `Um membro foi promovido a organizador do evento "${eventName}".`,
+        ? `${actorName} promoveu um membro a organizador do evento ${bold(eventName)}.`
+        : `Um membro foi promovido a organizador do evento ${bold(eventName)}.`,
   },
   organizer_unassigned: {
     kind: "organizer-unassigned" as const,
     message: (actorName: string | undefined, eventName: string) =>
       actorName
-        ? `${actorName} removeu um organizador do evento "${eventName}".`
-        : `Um organizador foi removido do evento "${eventName}".`,
+        ? `${actorName} removeu um organizador do evento ${bold(eventName)}.`
+        : `Um organizador foi removido do evento ${bold(eventName)}.`,
   },
 };
 
@@ -306,7 +308,8 @@ export const leaveEvent = async (event: AcademicEvent, userId: string) => {
   const updated = await eventMembersRepo.removeMemberFromEvent(event.id, userObjectId);
   if (!updated) throw new NotFoundError("Evento não encontrado.");
   await eventMembersRepo.deleteEventMembership(event.id, userObjectId);
-  await releaseEvaluationsOfRemovedEvaluator(event.id, String(userObjectId));
+  // Depois do fim as avaliações são histórico: sair do evento não pode apagá-las nem tirar o avaliador do vínculo.
+  if (!isEventClosedStatus(event.status)) await releaseEvaluationsOfRemovedEvaluator(event.id, String(userObjectId));
 
   // Notifica os organizers que um membro saiu
   const organizers = event.organizers ?? [];
@@ -417,7 +420,7 @@ export const addMembersDirect = async (
   return { added, skipped, warnings };
 };
 
-const notifyMembersAdded = async (
+export const notifyMembersAdded = async (
   event: AcademicEvent,
   actingUserId: string,
   addedUserIds: string[],
@@ -444,8 +447,8 @@ const notifyMembersAdded = async (
     kind: "manage-user-added",
     scope: "manage-user",
     message: actor
-      ? `${actor.name} adicionou ${addedUserIds.length} membro(s) ao evento "${event.name}".`
-      : `${addedUserIds.length} membro(s) foram adicionados ao evento "${event.name}".`,
+      ? `${actor.name} adicionou ${addedUserIds.length} membro(s) ao evento ${bold(event.name)}.`
+      : `${addedUserIds.length} membro(s) foram adicionados ao evento ${bold(event.name)}.`,
     entity: { type: "manage-user", label: addedLabel, avatarUrl: event.image?.url ?? null },
     actor,
   });

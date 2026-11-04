@@ -20,6 +20,7 @@ vi.mock("@domains/evaluations/repositories/evaluations.repository", () => ({
   EvaluationsRepository: {
     aggregateStatusByProjectForEvent: vi.fn(async () => state.statusRows),
     countDistinctEvaluatorsForEvent: vi.fn(async () => state.evaluators),
+    aggregateNotStartedByAssignmentForEvent: vi.fn(async () => []),
     aggregateCompletedByProjectForEvaluator: vi.fn(async (_eventId: string, evaluatorId: string) => {
       state.userQueries.push(evaluatorId);
       return state.userRows;
@@ -36,6 +37,10 @@ vi.mock("@resources/socket/presence/eventPresence", () => ({
       return state.presence;
     }),
   },
+}));
+vi.mock("../helpers/eventViewResources.helper", () => ({
+  buildProjectsBucket: vi.fn(async () => ({ items: [], total: 2 })),
+  buildDisciplinesBucket: vi.fn(async () => ({ items: [], total: 0 })),
 }));
 vi.mock("./eventTransition.service", () => ({
   getEventLifecycleInfo: vi.fn(async () => {
@@ -157,6 +162,6 @@ describe("getEventLive", () => {
     const live = await getEventLive(event, "uid-eval");
     expect(live.occurrences).toEqual([]);
     expect(live.dashboard.totalScheduledEvaluations).toBe(0);
-    expect(live).toMatchObject({ extendedEndAt: null, startedAt: null, publishedAt: null, projectCount: 0 });
+    expect(live).toMatchObject({ extendedEndAt: null, startedAt: null, publishedAt: null, projectCount: 2 });
   });
 });

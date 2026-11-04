@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { FormService } from "../services/form.services";
+import { getFormVideoPlayback } from "../services/formVideoPlayback.service";
 import { FormTemplateService } from "@domains/templates/form/services/form-template.service";
 import { BulkFormIdsDto, CreateFormDto, DuplicateFormDto, FromOwnFormDto, UpdateFormDto } from "../dtos/form.dto";
 import { ApplyFormTemplateDto, UseFormTemplateDto } from "@domains/templates/form/dtos/form-template.dto";
@@ -65,6 +66,13 @@ export const formEventController = {
       meta: { page: result.page, limit: result.limit, total: result.total, totalPages: result.totalPages },
       type: "form",
     });
+  }),
+
+  // URL assinada de um vídeo do form (exige o form do evento; mesma leitura de `retrieveFormById`).
+  getVideoUrl: asyncHandler(async (req: Request, res: Response) => {
+    const form = await FormService.assertEventFormOwnership(req.params.id, req.params.eventId);
+    const result = await getFormVideoPlayback(form.sections, req.params.videoFile);
+    return handleSuccess({ res, data: result });
   }),
 
   retrieveFormById: asyncHandler(async (req: Request, res: Response) => {

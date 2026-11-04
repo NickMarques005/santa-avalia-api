@@ -2,6 +2,7 @@ import express from "express";
 import { isAuthenticatedMiddleware } from "../../../../middlewares/authenticateUser.middleware";
 import { userController } from "../../controllers/user.controller";
 import { staticPopupsController } from "../../controllers/staticPopups.controller";
+import { legalController } from "../../controllers/legal.controller";
 import { apiRateLimitMiddleware } from "../../../../middlewares/rateLimit.middleware";
 import collaboratorRouter from "./collaborator.routes";
 import profileRouter from "./profile.routes";
@@ -31,6 +32,9 @@ userRouter.patch(
   isAuthenticatedMiddleware,
   staticPopupsController.completeWelcome
 );
+
+// Registra o aceite dos Termos de Uso e da Política de Privacidade (versão vigente)
+userRouter.post("/me/legal/accept", isAuthenticatedMiddleware, legalController.accept);
 
 userRouter.use("/profile", profileRouter);
 

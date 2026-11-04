@@ -9,14 +9,14 @@ import {
   initializeStaticPopupsByUid,
   completeWelcomePopupByUid,
 } from "../repositories/user.repository";
-import { InternalServerError, NotFoundError } from "@utils/errors";
+import { InternalServerError, NotFoundError, UnauthorizedError } from "@utils/errors";
 import { UserResponseDto } from "../dtos/response/user.dto";
 import { AppUser } from "@app-types/user/user.types";
 
 const session = {
   getUserFromSession: async (sessionCookie: string): Promise<UserResponseDto> => {
     if (!sessionCookie) {
-      throw { statusCode: 401, message: "Sessão inválida ou expirada." };
+      throw new UnauthorizedError("Sessão inválida ou expirada.");
     }
 
     try {

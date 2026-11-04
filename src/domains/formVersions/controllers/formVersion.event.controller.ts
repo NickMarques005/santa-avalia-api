@@ -19,7 +19,12 @@ export const formVersionEventController = {
     const { id } = req.params;
     const uid = req.user!.uid;
     await FormService.assertEventFormOwnership(id, req.params.eventId);
-    const { item, created } = await FormVersionService.createFormVersionService(id, dto, uid);
+    const { item, created } = await FormVersionService.createFormVersionService(
+      id,
+      dto,
+      uid,
+      req.event?.settings?.formBuilder?.autoVersioningEnabled,
+    );
     return handleSuccess({
       res,
       status: created ? 201 : 200,

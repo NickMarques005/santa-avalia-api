@@ -16,6 +16,7 @@ import {
   LiveProjectGroup,
   LiveTemporalState,
 } from "../dtos/eventLiveEvaluations.dto";
+import type { LiveProjectGroupMember } from "../dtos/eventLiveProjects.dto";
 import { toLiveOccurrence } from "./eventLive.helper";
 
 export const UNASSIGNED_GROUP_ID = "unassigned";
@@ -43,11 +44,13 @@ export interface LiveProjectCard {
   id: string;
   name: string;
   imageUrl: string | null;
+  description: string | null;
+  groupMembers: LiveProjectGroupMember[];
   disciplineIds: string[];
 }
 
 /** "Mais precisa de atenção" → "menos" — resolve o status agregado de um vínculo com vários avaliadores. */
-const STATUS_PRIORITY: EvaluationStatus[] = ["in_progress", "available", "scheduled", "not_evaluated", "no_show", "completed"];
+const STATUS_PRIORITY: EvaluationStatus[] = ["in_progress", "available", "overdue", "scheduled", "not_evaluated", "no_show", "completed"];
 
 export const pickAggregateStatus = (statuses: EvaluationStatus[]): EvaluationStatus => {
   if (statuses.length === 0) return "scheduled";
@@ -191,6 +194,8 @@ export const buildLiveEvaluationGroups = (input: LiveGroupsInput): LiveEvaluatio
         projectId: id,
         projectName: card.name,
         projectImageUrl: card.imageUrl,
+        projectDescription: card.description,
+        groupMembers: card.groupMembers,
         disciplines: card.disciplineIds.map((disciplineId) => input.disciplines.get(disciplineId)).filter((item): item is LiveDisciplineItem => Boolean(item)),
         formAssignments,
       };

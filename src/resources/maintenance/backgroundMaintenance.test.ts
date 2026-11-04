@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const fakes = vi.hoisted(() => ({
   lifecycle: vi.fn(async () => undefined),
   tasks: vi.fn(async () => undefined),
+  sessionActivity: vi.fn(async () => undefined),
   evaluationNotices: vi.fn(async () => undefined),
+  projectResults: vi.fn(async () => undefined),
   reports: vi.fn(async () => undefined),
   presence: vi.fn(async (_io?: unknown) => undefined),
   ensure: vi.fn(async (_opts?: unknown) => 9),
@@ -30,8 +32,10 @@ vi.mock("@resources/queues/repeatableSchedulers", () => ({
   removeLegacyEventLifecycleReconciler: fakes.removeLegacy,
 }));
 vi.mock("@domains/events/services/eventLifecycleReconciler.service", () => ({ runEventLifecycleReconciler: fakes.lifecycle }));
+vi.mock("@domains/events/services/eventSessionActivity.service", () => ({ runSessionActivitySweep: fakes.sessionActivity }));
 vi.mock("@domains/tasks/services/taskReminder.service", () => ({ runTaskReminderSweep: fakes.tasks }));
 vi.mock("@domains/evaluations/services/evaluationReminders.service", () => ({ runEvaluationNotificationSweeps: fakes.evaluationNotices }));
+vi.mock("@domains/evaluations/services/consolidation.service", () => ({ runProjectResultsSweep: fakes.projectResults }));
 vi.mock("@domains/reports/services/reportRecovery.service", () => ({ runStuckReportSweep: fakes.reports }));
 vi.mock("@resources/socket", () => ({ getSocketIO: () => ({ io: true }) }));
 vi.mock("@resources/socket/handlers/event.handler", () => ({ runEventPresenceHeartbeat: fakes.presence }));
@@ -122,8 +126,10 @@ describe("agenda das tarefas", () => {
     expect(every).toEqual({
       "event-presence": 30 * SEC,
       "event-lifecycle": 1 * MIN,
+      "session-activity": 1 * MIN,
       "task-reminders": 1 * MIN,
       "evaluation-notices": 1 * MIN,
+      "project-results": 15 * SEC,
       "stuck-reports": 2 * MIN,
       "ensure-schedulers": 10 * MIN,
       "queue-clean": 6 * HOUR,
@@ -160,6 +166,16 @@ describe("robustez", () => {
     expect(fakes.lifecycle).toHaveBeenCalledTimes(6); // e as outras seguem normais
     expect(fakes.reports).toHaveBeenCalledTimes(2);
     expect(fakes.evaluationNotices).toHaveBeenCalledTimes(5);
+  });
+
+  it("o recálculo dos resultados roda a cada 15 s (não no boot) e, se quebrar, é tentado de novo sem derrubar o resto", async () => {
+    fakes.projectResults.mockRejectedValueOnce(new Error("mongo oscilou"));
+    await startBackgroundMaintenance();
+    expect(fakes.projectResults).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(MIN);
+    expect(fakes.projectResults).toHaveBeenCalledTimes(4);
+    expect(fakes.lifecycle).toHaveBeenCalledTimes(2);
   });
 
   it("os avisos de avaliação quebrarem (ex.: Mongo oscilou) não derruba o resto e a varredura é tentada de novo", async () => {

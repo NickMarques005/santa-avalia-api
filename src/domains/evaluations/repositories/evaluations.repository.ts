@@ -53,12 +53,23 @@ export interface FindEvaluationsPagedOpts {
     status?: EvaluationStatus;
     /** Vários status de uma vez (ex.: "ativas" = available + in_progress); vence `status` quando as duas vierem. */
     statuses?: EvaluationStatus[];
+    /**
+     * Filtro que inclui status DERIVADOS (`scheduled`/`available`/`overdue` dependem do relógio × janela da sessão):
+     * o service resolve quais ids casam; aqui vira "status gravado em `statuses` OU _id em `ids`". Vence `status`/`statuses`.
+     */
+    derivedMatch?: { statuses: EvaluationStatus[]; ids: string[] };
     round?: number;
     page: number;
     limit: number;
 }
 
-export const findEvaluationsPaged = async (opts: FindEvaluationsPagedOpts) => {
+/** Filtros de escopo (tudo menos status/paginação) — compartilhado pela listagem e pela resolução do filtro derivado. */
+export type EvaluationScopeFilter = Pick<
+    FindEvaluationsPagedOpts,
+    "eventId" | "presentationId" | "evaluatorId" | "projectId" | "formAssignmentId" | "contextType" | "round"
+>;
+
+const buildScopeQuery = (opts: EvaluationScopeFilter): Record<string, unknown> => {
     const query: Record<string, unknown> = {};
     if (opts.eventId) query.eventId = opts.eventId;
     if (opts.presentationId) query.presentationId = opts.presentationId;
@@ -66,9 +77,34 @@ export const findEvaluationsPaged = async (opts: FindEvaluationsPagedOpts) => {
     if (opts.projectId) query.projectId = opts.projectId;
     if (opts.formAssignmentId) query.formAssignmentId = opts.formAssignmentId;
     if (opts.contextType) query.contextType = opts.contextType;
-    if (opts.statuses?.length) query.status = { $in: opts.statuses };
-    else if (opts.status) query.status = opts.status;
     if (opts.round) query.round = opts.round;
+    return query;
+};
+
+/** Avaliações ainda NÃO iniciadas (gravadas `scheduled`/`available`) do escopo — base para derivar `scheduled`/`available`/`overdue`. */
+export const findNotStartedForFilter = (opts: EvaluationScopeFilter) =>
+    EvaluationModel.find({ ...buildScopeQuery(opts), status: { $in: ["scheduled", "available"] } })
+        .select("_id formAssignmentId status")
+        .lean()
+        .exec();
+
+/** Não iniciadas (não descartadas) do evento agrupadas por vínculo × status gravado — base da contagem de atrasadas do painel. */
+export const aggregateNotStartedByAssignmentForEvent = async (
+    eventId: string,
+): Promise<{ formAssignmentId: string; status: EvaluationStatus; count: number }[]> => {
+    const rows = await EvaluationModel.aggregate<{ _id: { formAssignmentId: Types.ObjectId; status: EvaluationStatus }; count: number }>([
+        { $match: { eventId: new Types.ObjectId(eventId), discarded: { $ne: true }, status: { $in: ["scheduled", "available"] } } },
+        { $group: { _id: { formAssignmentId: "$formAssignmentId", status: "$status" }, count: { $sum: 1 } } },
+    ]);
+    return rows.map((row) => ({ formAssignmentId: String(row._id.formAssignmentId), status: row._id.status, count: row.count }));
+};
+
+export const findEvaluationsPaged = async (opts: FindEvaluationsPagedOpts) => {
+    const query = buildScopeQuery(opts);
+    if (opts.derivedMatch) {
+        query.$or = [{ status: { $in: opts.derivedMatch.statuses } }, { _id: { $in: opts.derivedMatch.ids } }];
+    } else if (opts.statuses?.length) query.status = { $in: opts.statuses };
+    else if (opts.status) query.status = opts.status;
 
     const skip = (opts.page - 1) * opts.limit;
     const [items, total] = await Promise.all([
@@ -76,6 +112,27 @@ export const findEvaluationsPaged = async (opts: FindEvaluationsPagedOpts) => {
         EvaluationModel.countDocuments(query).exec(),
     ]);
     return { items, total, page: opts.page, limit: opts.limit, totalPages: Math.ceil(total / opts.limit) };
+};
+
+/**
+ * Avaliações (não descartadas) mais recentes do evento + total — alimenta o
+ * resumo de recursos do `GET /events/:id/view` e a listagem paginada dele
+ * (`/view/resources/evaluations`, via `skip`). Só as colunas que o resumo
+ * usa; `_id` desempata porque o bulk-create grava o mesmo `createdAt`.
+ */
+export const findEventEvaluationsForSummary = async (eventId: string, limit: number, skip = 0) => {
+    const query = { eventId: new Types.ObjectId(eventId), discarded: { $ne: true } };
+    const [items, total] = await Promise.all([
+        EvaluationModel.find(query)
+            .sort({ createdAt: -1, _id: -1 })
+            .skip(skip)
+            .limit(limit)
+            .select("projectId formId status finalGrade")
+            .lean()
+            .exec(),
+        EvaluationModel.countDocuments(query).exec(),
+    ]);
+    return { items, total };
 };
 
 /**
@@ -102,7 +159,7 @@ export const getEvaluationsOverviewCounts = async (evaluatorId: string) => {
 
 export const updateEvaluationAnswers = (
     id: string,
-    updates: { answers?: IEvaluationAnswer[]; generalFeedback?: string; status?: EvaluationStatus },
+    updates: { answers?: IEvaluationAnswer[]; generalFeedback?: string; status?: EvaluationStatus; startedLate?: boolean },
 ) => EvaluationModel.findByIdAndUpdate(id, { $set: updates }, { new: true });
 
 /** `finalGrade/finalPercentage/gradeSource` saem juntos e `null` = sem nota (nunca 0 por ausência). */
@@ -111,6 +168,7 @@ export const submitEvaluation = (
     updates: {
         answers: IEvaluationAnswer[];
         generalFeedback?: string;
+        startedLate?: boolean;
         finalGrade: number | null;
         finalPercentage: number | null;
         gradeSource: EvaluationGradeSource | null;
@@ -118,7 +176,7 @@ export const submitEvaluation = (
 ) =>
     EvaluationModel.findByIdAndUpdate(
         id,
-        { $set: { ...updates, status: "completed" as EvaluationStatus } },
+        { $set: { ...updates, status: "completed" as EvaluationStatus, submittedAt: new Date() } },
         { new: true },
     );
 
@@ -154,7 +212,7 @@ export const unlockEvaluation = (id: string, reopenTo?: EvaluationStatus) =>
             $set: {
                 lockedAt: null,
                 lockedById: null,
-                ...(reopenTo ? { status: reopenTo, finalGrade: null, finalPercentage: null, gradeSource: null } : {}),
+                ...(reopenTo ? { status: reopenTo, submittedAt: null, finalGrade: null, finalPercentage: null, gradeSource: null } : {}),
             },
         },
         { new: true },
@@ -176,6 +234,15 @@ export const countNonTerminalByFormAssignmentAndRound = (formAssignmentId: strin
         round,
         status: { $nin: ["completed", "not_evaluated", "no_show"] },
     });
+
+/** O avaliador já ENVIOU alguma avaliação deste projeto no evento (base de "ver o resultado do projeto que avaliei"). */
+export const hasCompletedEvaluationOnProject = async (eventId: string, projectId: string, evaluatorId: string): Promise<boolean> =>
+    !!(await EvaluationModel.exists({
+        eventId: new Types.ObjectId(eventId),
+        projectId: new Types.ObjectId(projectId),
+        evaluatorId: new Types.ObjectId(evaluatorId),
+        status: "completed",
+    }));
 
 export const findLatestRoundByFormAssignment = async (formAssignmentId: string): Promise<number> => {
     const latest = await EvaluationModel.findOne({ formAssignmentId }).sort({ round: -1 }).select("round").lean();
@@ -249,6 +316,17 @@ export const findFormAssignmentIdsWithEvaluationStatuses = async (
     return new Set(ids.map((id) => String(id)));
 };
 
+/** ids (string) dos projetos do evento com ao menos 1 avaliação concluída, não descartada, com comentário geral (Fase 6 — aviso #21). */
+export const findProjectIdsWithFeedback = async (eventId: string): Promise<string[]> => {
+    const ids = await EvaluationModel.distinct("projectId", {
+        eventId: new Types.ObjectId(eventId),
+        status: "completed",
+        discarded: { $ne: true },
+        generalFeedback: { $regex: /\S/ },
+    }).exec();
+    return ids.map((id) => String(id));
+};
+
 /** ids (string) dos avaliadores com ao menos 1 avaliação (não descartada) no evento — destinatários dos avisos de ciclo de vida. */
 export const findEvaluatorIdsByEvent = async (eventId: string): Promise<string[]> => {
     const ids = await EvaluationModel.distinct("evaluatorId", {
@@ -304,6 +382,101 @@ export const countDistinctEvaluatorsForEvent = async (eventId: string): Promise<
     return rows[0]?.n ?? 0;
 };
 
+/**
+ * Avaliações CONCLUÍDAS (não descartadas) por formulário, num lote de forms — 1 aggregate pra página inteira.
+ * É a "quantidade de respostas" que a gestão mostra: avaliação enviada, não rascunho/ausência.
+ * Formulário sem nenhuma concluída simplesmente não aparece no mapa (quem consome assume 0).
+ */
+export const countCompletedEvaluationsByForms = async (formIds: string[]): Promise<Map<string, number>> => {
+    if (formIds.length === 0) return new Map();
+    const rows = await EvaluationModel.aggregate<{ _id: Types.ObjectId; count: number }>([
+        {
+            $match: {
+                formId: { $in: formIds.map((id) => new Types.ObjectId(id)) },
+                status: "completed",
+                discarded: { $ne: true },
+            },
+        },
+        { $group: { _id: "$formId", count: { $sum: 1 } } },
+    ]);
+    return new Map(rows.map((row) => [String(row._id), row.count]));
+};
+
+/**
+ * Resumo de respostas de um conjunto de formulários para o painel de "Formulários" — 1 aggregate ($facet):
+ * - `totals`: concluídas e "elegíveis" (tudo que já abriu: exclui `scheduled`) — base da taxa de resposta;
+ * - `current`/`previous`: o mesmo par nas janelas `updatedAt >= currentStart` e `[previousStart, currentStart)`;
+ * - `daily`: concluídas por dia (YYYY-MM-DD no `timezone`) desde `currentStart`;
+ * - `completedFormIds`: formulários com ao menos uma resposta concluída.
+ * A data de referência é `submittedAt` nas concluídas (legadas sem o campo: `updatedAt`) e `updatedAt` nas demais.
+ * Descartadas ficam de fora, como em `countCompletedEvaluationsByForms`.
+ */
+export interface FormsResponsesSummary {
+    totals: { completed: number; eligible: number };
+    current: { completed: number; eligible: number };
+    previous: { completed: number; eligible: number };
+    daily: { day: string; count: number }[];
+    completedFormIds: string[];
+}
+
+export const aggregateResponsesSummaryByForms = async (
+    formIds: string[],
+    currentStart: Date,
+    previousStart: Date,
+    timezone: string,
+): Promise<FormsResponsesSummary> => {
+    const empty = { completed: 0, eligible: 0 };
+    if (formIds.length === 0) {
+        return { totals: empty, current: empty, previous: empty, daily: [], completedFormIds: [] };
+    }
+    const sums = { completed: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } }, eligible: { $sum: 1 } };
+    const [row] = await EvaluationModel.aggregate<{
+        totals: { completed: number; eligible: number }[];
+        windows: { _id: "current" | "previous"; completed: number; eligible: number }[];
+        daily: { _id: string; count: number }[];
+        completedFormIds: { _id: Types.ObjectId }[];
+    }>([
+        {
+            $match: {
+                formId: { $in: formIds.map((id) => new Types.ObjectId(id)) },
+                discarded: { $ne: true },
+                status: { $ne: "scheduled" },
+            },
+        },
+        {
+            $addFields: {
+                refAt: { $cond: [{ $eq: ["$status", "completed"] }, { $ifNull: ["$submittedAt", "$updatedAt"] }, "$updatedAt"] },
+            },
+        },
+        {
+            $facet: {
+                totals: [{ $group: { _id: null, ...sums } }],
+                windows: [
+                    { $match: { refAt: { $gte: previousStart } } },
+                    { $group: { _id: { $cond: [{ $gte: ["$refAt", currentStart] }, "current", "previous"] }, ...sums } },
+                ],
+                daily: [
+                    { $match: { status: "completed", refAt: { $gte: currentStart } } },
+                    { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$refAt", timezone } }, count: { $sum: 1 } } },
+                ],
+                completedFormIds: [{ $match: { status: "completed" } }, { $group: { _id: "$formId" } }],
+            },
+        },
+    ]);
+    const pick = (key: "current" | "previous") => {
+        const hit = row.windows.find((w) => w._id === key);
+        return hit ? { completed: hit.completed, eligible: hit.eligible } : empty;
+    };
+    const total = row.totals[0];
+    return {
+        totals: total ? { completed: total.completed, eligible: total.eligible } : empty,
+        current: pick("current"),
+        previous: pick("previous"),
+        daily: row.daily.map((d) => ({ day: d._id, count: d.count })),
+        completedFormIds: row.completedFormIds.map((f) => String(f._id)),
+    };
+};
+
 /** Avaliações CONCLUÍDAS de 1 avaliador no evento, por projeto — estatísticas pessoais do live. */
 export const aggregateCompletedByProjectForEvaluator = async (
     eventId: string,
@@ -332,7 +505,7 @@ export const findEvaluationSummariesByEvent = (eventId: string, opts: { evaluato
     if (opts.evaluatorId) query.evaluatorId = new Types.ObjectId(opts.evaluatorId);
     if (opts.statuses?.length) query.status = { $in: opts.statuses };
     return EvaluationModel.find(query)
-        .select("contextType eventId formId projectId formAssignmentId evaluatorId round status scheduledAt lockedAt lockedById createdAt updatedAt")
+        .select("contextType eventId formId projectId formAssignmentId evaluatorId round status scheduledAt lockedAt lockedById startedLate createdAt updatedAt")
         .lean()
         .exec();
 };
@@ -383,6 +556,56 @@ export const deleteNonStartedEvaluationsByFormAssignments = async (
     return result.deletedCount ?? 0;
 };
 
+/** ids (string) dos avaliadores, dentre os dados, com avaliação (não descartada) já iniciada/concluída neste vínculo. */
+export const findStartedEvaluatorIdsByFormAssignment = async (
+    formAssignmentId: string,
+    evaluatorIds: string[],
+    startedStatuses: EvaluationStatus[],
+): Promise<string[]> => {
+    if (evaluatorIds.length === 0) return [];
+    const ids = await EvaluationModel.distinct("evaluatorId", {
+        formAssignmentId: new Types.ObjectId(formAssignmentId),
+        evaluatorId: { $in: evaluatorIds.map((id) => new Types.ObjectId(id)) },
+        status: { $in: startedStatuses },
+        discarded: { $ne: true },
+    }).exec();
+    return ids.map(String);
+};
+
+/** Tira o avaliador do vínculo: apaga só o que não tem trabalho (mesmo critério de `deleteNonStartedEvaluationsByFormAssignments`). */
+export const deleteNonStartedEvaluationsByFormAssignmentAndEvaluators = async (
+    formAssignmentId: string,
+    evaluatorIds: string[],
+    startedStatuses: EvaluationStatus[],
+) => {
+    if (evaluatorIds.length === 0) return 0;
+    const result = await EvaluationModel.deleteMany({
+        formAssignmentId: new Types.ObjectId(formAssignmentId),
+        evaluatorId: { $in: evaluatorIds.map((id) => new Types.ObjectId(id)) },
+        $or: [{ status: { $nin: startedStatuses } }, { discarded: true }],
+    }).exec();
+    return result.deletedCount ?? 0;
+};
+
+/**
+ * Horário do avaliador mudou no vínculo: o `scheduledAt` da Evaluation é snapshot, então acompanha — mas só nas que
+ * ainda não terminaram (a concluída guarda o horário em que de fato valia). Devolve as avaliações atualizadas.
+ */
+export const updateScheduledAtByFormAssignmentAndEvaluator = async (
+    formAssignmentId: string,
+    evaluatorId: string,
+    scheduledAt: Date | null,
+    terminalStatuses: EvaluationStatus[],
+) => {
+    const filter = {
+        formAssignmentId: new Types.ObjectId(formAssignmentId),
+        evaluatorId: new Types.ObjectId(evaluatorId),
+        status: { $nin: terminalStatuses },
+    };
+    await EvaluationModel.updateMany(filter, { $set: { scheduledAt } }).exec();
+    return EvaluationModel.find(filter).lean().exec();
+};
+
 /** O avaliador saiu do evento: apaga as avaliações dele que ainda não começaram (`scheduled`/`available`) — sem trabalho a perder. */
 export const deletePendingEvaluationsByEvaluatorForEvent = async (eventId: string, evaluatorId: string, pendingStatuses: EvaluationStatus[]) => {
     const result = await EvaluationModel.deleteMany({
@@ -409,6 +632,7 @@ export const EvaluationsRepository = {
     countByFormAssignmentsAndStatuses: countEvaluationsByFormAssignmentsAndStatuses,
     countByFormAndStatuses: countEvaluationsByFormAndStatuses,
     findEvaluatorIdsByEvent,
+    findProjectIdsWithFeedback,
     countByEvaluatorAndStatusForEvent: countEvaluationsByEvaluatorAndStatusForEvent,
     aggregateStatusByProjectForEvent: aggregateEvaluationStatusByProjectForEvent,
     countDistinctEvaluatorsForEvent,
@@ -418,6 +642,9 @@ export const EvaluationsRepository = {
     deleteByProjectAndStatuses: deleteEvaluationsByProjectAndStatuses,
     deleteByEventAndStatuses: deleteEvaluationsByEventAndStatuses,
     deleteNonStartedByFormAssignments: deleteNonStartedEvaluationsByFormAssignments,
+    findStartedEvaluatorIdsByFormAssignment,
+    deleteNonStartedByFormAssignmentAndEvaluators: deleteNonStartedEvaluationsByFormAssignmentAndEvaluators,
+    updateScheduledAtByFormAssignmentAndEvaluator,
     deletePendingByEvaluatorForEvent: deletePendingEvaluationsByEvaluatorForEvent,
     closeInProgressByEvaluatorForEvent: closeInProgressEvaluationsByEvaluatorForEvent,
     countByEventAndStatuses: countEvaluationsByEventAndStatuses,
@@ -428,6 +655,11 @@ export const EvaluationsRepository = {
     findEvaluationById,
     findEvaluationByIdForEvent,
     findEvaluationsPaged,
+    findNotStartedForFilter,
+    aggregateNotStartedByAssignmentForEvent,
+    findEventEvaluationsForSummary,
+    countCompletedByForms: countCompletedEvaluationsByForms,
+    aggregateResponsesSummaryByForms,
     getEvaluationsOverviewCounts,
     updateEvaluationAnswers,
     submitEvaluation,
@@ -440,5 +672,6 @@ export const EvaluationsRepository = {
     findStatusesByFormAssignmentAndRound: findEvaluationStatusesByFormAssignmentAndRound,
     countNonTerminalByFormAssignmentAndRound,
     findLatestRoundByFormAssignment,
+    hasCompletedOnProject: hasCompletedEvaluationOnProject,
     aggregateRoundsSummaryByFormAssignment,
 };

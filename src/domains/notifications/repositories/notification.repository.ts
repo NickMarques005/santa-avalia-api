@@ -6,7 +6,27 @@ import { InviteResolutionStatus, NotificationType } from "@app-types/features/no
 export interface NotificationListFilter {
   types?: NotificationType[];
   isRead?: boolean;
+  /** Painel do evento: só os avisos DESTE evento (inclui os `liveOnly`). Sem ele, a lista global exclui os `liveOnly`. */
+  eventId?: string;
 }
+
+/**
+ * Lista global = tudo menos os avisos do andamento (`liveOnly`). Painel do evento = os avisos `event` do evento, sem os
+ * marcos/fases do checklist (`progressKey`) — exceto o "evento começou", que também usa esse fluxo.
+ */
+export const buildUserQuery = (userId: Types.ObjectId, filter?: NotificationListFilter): FilterQuery<NotificationDocument> => {
+  const query: FilterQuery<NotificationDocument> = { userId };
+  if (filter?.isRead !== undefined) query.read = filter.isRead;
+  if (filter?.eventId) {
+    query.type = "event";
+    query["content.eventId"] = filter.eventId;
+    query.$or = [{ "content.metadata.progressKey": { $exists: false } }, { "content.metadata.kind": "event_started" }];
+    return query;
+  }
+  query.liveOnly = { $ne: true };
+  if (filter?.types?.length) query.type = { $in: filter.types };
+  return query;
+};
 
 export const NotificationRepository = {
   async create(notification: Omit<INotification, "createdAt" | "updatedAt">) {
@@ -14,10 +34,7 @@ export const NotificationRepository = {
   },
 
   async findByUser(userId: Types.ObjectId, skip = 0, limit = 20, filter?: NotificationListFilter) {
-    const query: FilterQuery<NotificationDocument> = { userId };
-    if (filter?.types?.length) query.type = { $in: filter.types };
-    if (filter?.isRead !== undefined) query.read = filter.isRead;
-    return NotificationModel.find(query)
+    return NotificationModel.find(buildUserQuery(userId, filter))
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -25,14 +42,11 @@ export const NotificationRepository = {
   },
 
   async countByUser(userId: Types.ObjectId, filter?: NotificationListFilter): Promise<number> {
-    const query: FilterQuery<NotificationDocument> = { userId };
-    if (filter?.types?.length) query.type = { $in: filter.types };
-    if (filter?.isRead !== undefined) query.read = filter.isRead;
-    return NotificationModel.countDocuments(query);
+    return NotificationModel.countDocuments(buildUserQuery(userId, filter));
   },
 
-  async countUnread(userId: Types.ObjectId): Promise<number> {
-    return NotificationModel.countDocuments({ userId, read: false });
+  async countUnread(userId: Types.ObjectId, eventId?: string): Promise<number> {
+    return NotificationModel.countDocuments(buildUserQuery(userId, { isRead: false, eventId }));
   },
 
   /** Só devolve se a notificação for do usuário (o `userId` no filtro impede leitura de terceiros). */
@@ -41,9 +55,9 @@ export const NotificationRepository = {
     return NotificationModel.findOne({ _id: new Types.ObjectId(notificationId), userId }).lean();
   },
 
-  async markAllAsRead(userId: Types.ObjectId) {
+  async markAllAsRead(userId: Types.ObjectId, eventId?: string) {
     return NotificationModel.updateMany(
-      { userId, read: false },
+      buildUserQuery(userId, { isRead: false, eventId }),
       { $set: { read: true, readAt: new Date() } },
     );
   },
@@ -59,6 +73,33 @@ export const NotificationRepository = {
   async markBatchAsRead(ids: string[], userId: Types.ObjectId) {
     return NotificationModel.updateMany(
       { _id: { $in: ids }, userId, read: false },
+      { $set: { read: true, readAt: new Date() } },
+    );
+  },
+
+  /** Avisos de marco/fase do evento (`content.metadata.progressKey`) ainda não vistos, mais antigos primeiro. */
+  async findUnseenEventProgress(userId: Types.ObjectId, since: Date) {
+    return NotificationModel.find({
+      userId,
+      type: "event",
+      read: false,
+      createdAt: { $gte: since },
+      "content.metadata.progressKey": { $exists: true },
+    })
+      .sort({ createdAt: 1 })
+      .limit(100)
+      .lean();
+  },
+
+  async markEventProgressSeen(userId: Types.ObjectId, eventId: string, progressKeys: string[]) {
+    return NotificationModel.updateMany(
+      {
+        userId,
+        type: "event",
+        read: false,
+        "content.eventId": eventId,
+        "content.metadata.progressKey": { $in: progressKeys },
+      },
       { $set: { read: true, readAt: new Date() } },
     );
   },

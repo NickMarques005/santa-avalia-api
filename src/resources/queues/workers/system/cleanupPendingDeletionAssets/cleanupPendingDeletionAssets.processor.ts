@@ -12,6 +12,12 @@ import { AssetModel } from "@domains/assets/models/asset.model";
  * referência.
  */
 const GRACE_PERIOD_DAYS = 7;
+/**
+ * Vídeo pesa até 150 MB e não tem "restaurar versão" sem referência (versões, templates e cópias já contam no
+ * `reference_count`): a janela só cobre o desfazer do builder, então é curta e o arquivo sai do R2 logo.
+ */
+const VIDEO_GRACE_PERIOD_HOURS = 1;
+const VIDEO_CONTEXT = "form-video";
 const BATCH_SIZE = 100;
 
 type Candidate = { _id: Types.ObjectId; public_id: string };
@@ -76,10 +82,14 @@ export const cleanupPendingDeletionAssetsProcessor = async (_job: Job) => {
   console.log("🧹 (cleanup) Iniciando limpeza de assets pending_deletion...");
 
   const cutoff = new Date(Date.now() - GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000);
+  const videoCutoff = new Date(Date.now() - VIDEO_GRACE_PERIOD_HOURS * 60 * 60 * 1000);
 
   const candidates = await AssetModel.find({
     status: "pending_deletion",
-    pending_deletion_at: { $lte: cutoff },
+    $or: [
+      { context: { $ne: VIDEO_CONTEXT }, pending_deletion_at: { $lte: cutoff } },
+      { context: VIDEO_CONTEXT, pending_deletion_at: { $lte: videoCutoff } },
+    ],
   })
     .select("_id public_id")
     .lean();

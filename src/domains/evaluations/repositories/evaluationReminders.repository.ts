@@ -4,6 +4,7 @@ import { AcademicEventModel } from "@domains/events/models/event.model";
 import { EventSessionModel } from "@domains/eventSessions/models/eventSession.model";
 import { ProjectSessionAssignmentModel } from "@domains/eventSessions/models/projectSessionAssignment.model";
 import { FormAssignmentModel } from "@domains/formAssignments/models/formAssignment.model";
+import type { EventSettings } from "@app-types/features/event/event.settings.types";
 
 /**
  * Consultas dos avisos de avaliação ao avaliador (Fase 4a-7). Arquivo próprio porque são varreduras do loop de
@@ -16,15 +17,20 @@ const oid = (id: string) => new Types.ObjectId(id);
 export interface LiveEventRow {
     id: string;
     name: string;
+    settings?: EventSettings;
 }
 
 /** Eventos em andamento (publicados, vivos, não arquivados) — o único estado em que há avaliação a lembrar/liberar. */
 export const findLiveEvents = async (): Promise<LiveEventRow[]> => {
     const events = await AcademicEventModel.find({ status: "in_progress", isDeleted: { $ne: true }, isArchived: { $ne: true } })
-        .select("name")
+        .select("name settings.notifications")
         .lean()
         .exec();
-    return events.map((event) => ({ id: String(event._id), name: (event as { name?: string }).name ?? "" }));
+    return events.map((event) => ({
+        id: String(event._id),
+        name: (event as { name?: string }).name ?? "",
+        settings: (event as { settings?: EventSettings }).settings,
+    }));
 };
 
 export interface ActiveSessionRow {
@@ -122,6 +128,14 @@ export const releaseAvailableNotice = async (evaluationIds: string[], now: Date)
     await EvaluationModel.updateMany({ _id: { $in: evaluationIds.map(oid) }, availableNotifiedAt: now }, { $set: { availableNotifiedAt: null } }).exec();
 };
 
+/**
+ * Avaliação ABERTA para o lembrete #16: `available`/`in_progress` gravados OU `scheduled` que já abriu (o varredor #15
+ * marcou `availableNotifiedAt` — o status gravado só muda no 1º autosave). Cobre também as atrasadas, até o evento acabar.
+ */
+const OPEN_FOR_REMINDER = {
+    $or: [{ status: { $in: ["available", "in_progress"] } }, { status: "scheduled", availableNotifiedAt: { $ne: null } }],
+};
+
 export interface PendingReminderGroup {
     eventId: string;
     evaluatorId: string;
@@ -143,7 +157,7 @@ export const findPendingReminderGroups = async (
         {
             $match: {
                 eventId: { $in: eventIds.map(oid) },
-                status: { $in: ["available", "in_progress"] },
+                ...OPEN_FOR_REMINDER,
                 discarded: { $ne: true },
                 createdAt: { $lte: cutoffs.createdBefore },
             },
@@ -171,8 +185,7 @@ export const claimPendingReminder = async (evaluationIds: string[], now: Date, r
     const result = await EvaluationModel.updateMany(
         {
             _id: { $in: evaluationIds.map(oid) },
-            status: { $in: ["available", "in_progress"] },
-            $or: [{ pendingReminderSentAt: null }, { pendingReminderSentAt: { $lte: remindedBefore } }],
+            $and: [OPEN_FOR_REMINDER, { $or: [{ pendingReminderSentAt: null }, { pendingReminderSentAt: { $lte: remindedBefore } }] }],
         },
         { $set: { pendingReminderSentAt: now } },
     ).exec();

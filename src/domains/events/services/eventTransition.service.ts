@@ -1,23 +1,26 @@
-import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
+import { BadRequestError, ConflictError, NotFoundError, userSafeMessage } from "@utils/errors";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import * as userRepo from "@domains/users/repositories/user.repository";
 import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 import { bulkCreateEvaluationsForEvent, finalizeEventEvaluations } from "@domains/evaluations/services/evaluation.service";
-import { archivePublishedEventFormsService } from "@domains/forms/services/form.services";
+import { freezeEventResults, getEventResultsService } from "@domains/evaluations/services/consolidation.service";
+import { closePublishedEventFormsService } from "@domains/forms/services/form.services";
 import { triggerOnEventCompleteSchedulesService } from "@domains/reports/services/reportSchedule.service";
 import {
   cancelEventLifecycleJobs,
   syncEventLifecycleJobs,
 } from "@resources/queues/workers/system/eventScheduleLifecycle/eventScheduleLifecycle.job";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
+import { isEventFinished } from "@app-types/features/event/event.structure.types";
 import type { EventActivityKind } from "@app-types/features/activity/activity.types";
 import type { EventLifecycleSubType } from "@app-types/features/event/event.socket.types";
 import * as eventLifecycleRepo from "../repositories/eventLifecycle.repository";
 import * as eventCoreRepo from "../repositories/eventCore.repository";
 import { emitEventLifecycleSocket } from "../helpers/emitEventLifecycleSocket.helper";
 import { scheduleEventProgress } from "./eventProgress.service";
+import { checkAndNotifyMainTaskProgress } from "./eventMainTasks.service";
 import { DEFAULT_EVENT_TIMEZONE } from "../helpers/effectiveEventDates.helper";
 import { formatEventDateTime } from "../helpers/eventDateFormat.helper";
 import {
@@ -35,6 +38,7 @@ import {
   LifecycleActor,
   PendingEvaluationsSummary,
 } from "./eventLifecycleNotifications.service";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 /**
  * Serviço ÚNICO de transições do ciclo de vida do evento (Fase 2). O job do BullMQ, o reconciliador e os
@@ -69,6 +73,13 @@ export interface TransitionResult {
 
 /** Código do 409 quando encerrar manualmente exige ciência das avaliações ainda abertas. */
 export const EVENT_HAS_PENDING_EVALUATIONS_CODE = "EVENT_HAS_PENDING_EVALUATIONS";
+/** Publicar os resultados exige evento encerrado (409 com este código no `code`). */
+export const EVENT_NOT_COMPLETED_CODE = "EVENT_NOT_COMPLETED";
+/** O evento encerrou sem congelar os resultados (encerrado antes da Fase 5) — não há o que publicar. */
+export const RESULTS_NOT_FROZEN_CODE = "RESULTS_NOT_FROZEN";
+export const RESULTS_ALREADY_PUBLISHED_CODE = "RESULTS_ALREADY_PUBLISHED";
+/** Nenhum projeto ranqueado (evento sem nota) — publicar mostraria um resultado vazio. */
+export const NO_RESULTS_TO_PUBLISH_CODE = "NO_RESULTS_TO_PUBLISH";
 /** Prorrogar mais que isso de uma vez é quase certamente erro de digitação (ex.: ano trocado). */
 export const MAX_EXTENSION_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -123,7 +134,7 @@ const recordLifecycleActivity = (
   });
 
 /** Iniciar/encerrar/cancelar mexem nos contadores das avaliações (criam, finalizam ou anulam) — o painel recalcula. */
-const PROGRESS_SUBTYPES: EventLifecycleSubType[] = ["started", "completed", "cancelled"];
+const PROGRESS_SUBTYPES: EventLifecycleSubType[] = ["started", "closed", "cancelled"];
 
 const emitSocket = (event: AcademicEvent, subType: EventLifecycleSubType, actor?: ResolvedActor["actor"]) => {
   emitEventLifecycleSocket(event, subType, actor?.id ?? "system");
@@ -154,8 +165,8 @@ const runStartEffects = async (eventId: string, opts: TransitionOptions) => {
       event,
       "event-started",
       manual && actor
-        ? `${actor.name} iniciou o evento "${event.name}" antes do horário previsto.`
-        : `O evento "${event.name}" começou.`,
+        ? `${actor.name} iniciou o evento ${bold(event.name)} antes do horário previsto.`
+        : `O evento ${bold(event.name)} começou.`,
       actor,
     ),
   );
@@ -224,13 +235,15 @@ export const startEvent = async (eventId: string, opts: TransitionOptions): Prom
 // ─── Encerramento ──────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Passos que rodam ANTES de marcar `completed`, em ordem, todos idempotentes — para que qualquer relatório
- * `on_event_complete` já leia dado em estado terminal. A Fase 5 acrescenta aqui (travar avaliações, resultados
- * finais, congelar ranking).
+ * Passos que rodam ANTES de marcar `completed`, em ordem, todos idempotentes. Os resultados NÃO entram aqui: com
+ * o evento ainda `in_progress` um envio de última hora (entre o passo e a virada) escaparia — o congelamento é o
+ * passo pós-virada `freezeEventResults` (abaixo). "Travar" as avaliações é a guarda do evento (`completed` ⇒ 409 em
+ * autosave/envio/lock — `getEvaluationEventBlock`) + o `not_evaluated` do primeiro passo; `lockedAt` é só do bloqueio
+ * manual do organizador.
  */
 const COMPLETE_PRE_STEPS: { name: string; run: (eventId: string) => Promise<unknown> }[] = [
   { name: "finalizar avaliações", run: (eventId) => finalizeEventEvaluations(eventId) },
-  { name: "arquivar formulários", run: (eventId) => archivePublishedEventFormsService(eventId, null) },
+  { name: "encerrar formulários", run: (eventId) => closePublishedEventFormsService(eventId) },
 ];
 
 /** Efeitos finais: só quem reivindica o marcador dispara relatórios (`on_event_complete`), activity, socket e avisos. */
@@ -247,20 +260,22 @@ const runEndEffects = async (eventId: string, opts: TransitionOptions) => {
       event,
       "event-completed",
       manual && actor
-        ? `${actor.name} encerrou o evento "${event.name}" antes do horário previsto.`
-        : `O evento "${event.name}" foi encerrado.`,
+        ? `${actor.name} encerrou o evento ${bold(event.name)} antes do horário previsto.`
+        : `O evento ${bold(event.name)} foi encerrado.`,
       actor,
     ),
   );
-  await safely("socket de encerramento", () => emitSocket(event, "completed", actor));
+  await safely("socket de encerramento", () => emitSocket(event, "closed", actor));
   await safely("avisos de encerramento", () =>
     EventLifecycleNotifications.notifyEventCompleted(event, { manual, actor: notifyActor, excludeUserId }),
   );
   await safely("relatórios on_event_complete", () => triggerOnEventCompleteSchedulesService(eventId));
+  // Tarefa principal "closed" (a conquista/fase do checklist do evento); nunca lança.
+  await safely("conquista 'encerrado'", () => checkAndNotifyMainTaskProgress(eventId, manual ? opts.actorUid : null));
 };
 
 /**
- * `in_progress → completed`. Automático: encadeia o início quando o fim venceu antes de o evento chegar a
+ * `in_progress → closed` (encerrado). Automático: encadeia o início quando o fim venceu antes de o evento chegar a
  * iniciar (publicado com datas passadas, downtime). Manual: só de `in_progress`; se houver avaliações abertas
  * exige `acknowledgePending` (409 `EVENT_HAS_PENDING_EVALUATIONS` com o resumo em `details`).
  */
@@ -294,12 +309,12 @@ export const completeEvent = async (
     if (
       !snapshot ||
       !isLive(snapshot) ||
-      (snapshot.status !== "upcoming" && snapshot.status !== "in_progress" && snapshot.status !== "completed")
+      (snapshot.status !== "upcoming" && snapshot.status !== "in_progress" && !isEventFinished(snapshot.status))
     ) {
       return { transitioned: false, skipped: "not_applicable" };
     }
-    // Idem início: com o evento já `completed` (ex.: encerrado antes pelo organizador) só restam efeitos pendentes.
-    if (snapshot.status !== "completed") {
+    // Idem início: com o evento já encerrado (ex.: pelo organizador) só restam efeitos pendentes.
+    if (!isEventFinished(snapshot.status)) {
       if (opts.scheduledFor && isJobStale("event-end", opts.scheduledFor, snapshot)) {
         return { transitioned: false, skipped: "stale" };
       }
@@ -325,7 +340,7 @@ export const completeEvent = async (
     for (const step of COMPLETE_PRE_STEPS) {
       await step.run(eventId);
     }
-    const flipped = await eventLifecycleRepo.transitionToCompleted(eventId, now);
+    const flipped = await eventLifecycleRepo.transitionToClosed(eventId, now);
     transitioned = !!flipped;
     if (!flipped && manual) {
       throw new ConflictError("O evento mudou de estado enquanto você o encerrava — atualize e tente de novo.");
@@ -333,7 +348,12 @@ export const completeEvent = async (
     snapshot = await eventLifecycleRepo.findLifecycleSnapshotById(eventId);
   }
 
-  if (snapshot?.status === "completed" && snapshot.actualEndAt && !snapshot.lifecycle?.endEffectsDoneAt) {
+  if (isEventFinished(snapshot?.status) && snapshot?.actualEndAt && !snapshot.lifecycle?.endEffectsDoneAt) {
+    // Congelar ANTES dos efeitos: relatórios `on_event_complete`/avisos leem o resultado definitivo. Sem `try`:
+    // falha propaga (retry do job; o reconciliador retoma o encerrado sem `endEffectsDoneAt`) e o marcador só
+    // entra no fim do congelamento, então refazer é seguro. Evento encerrado antes da Fase 5 (sem marcador, com
+    // efeitos já feitos) não passa por aqui.
+    if (!snapshot.lifecycle?.rankFrozenAt) await freezeEventResults(eventId, now);
     await runEndEffects(eventId, opts);
   }
 
@@ -373,7 +393,7 @@ export const cancelEvent = async (
     recordLifecycleActivity(
       event,
       "event-cancelled",
-      `${actor?.name ?? "Um organizador"} cancelou o evento "${event.name}". Motivo: ${opts.reason}`,
+      `${actor?.name ?? "Um organizador"} cancelou o evento ${bold(event.name)}. Motivo: ${opts.reason}`,
       actor,
     ),
   );
@@ -438,7 +458,7 @@ export const extendEvent = async (
     recordLifecycleActivity(
       event,
       "event-extended",
-      `${actor?.name ?? "Um organizador"} estendeu o evento "${event.name}" até ${formatEventDateTime(opts.newEndAt)}. Motivo: ${opts.reason}`,
+      `${actor?.name ?? "Um organizador"} estendeu o evento ${bold(event.name)} até ${formatEventDateTime(opts.newEndAt)}. Motivo: ${opts.reason}`,
       actor,
     ),
   );
@@ -466,7 +486,8 @@ const truncate = (value: string, max: number) => (value.length > max ? `${value.
 export const recordTransitionFailure = async (eventId: string, kind: "start" | "complete", error: unknown) => {
   const snapshot = await eventLifecycleRepo.findLifecycleSnapshotById(eventId);
   if (!snapshot) return;
-  const message = truncate(error instanceof Error ? error.message : String(error), 500);
+  // Vai para a atividade, o aviso e o DTO do evento — nunca o erro cru (o detalhe técnico fica no log).
+  const message = truncate(userSafeMessage(error, "Erro inesperado na transição automática."), 500);
   const previous = snapshot.lifecycle?.lastTransitionError;
   const attempts = (previous && previous.kind === kind ? (previous.attempts ?? 0) : 0) + 1;
 
@@ -479,10 +500,91 @@ export const recordTransitionFailure = async (eventId: string, kind: "start" | "
     recordLifecycleActivity(
       event,
       "event-lifecycle-failed",
-      `Falha ao ${kind === "start" ? "iniciar" : "encerrar"} automaticamente o evento "${event.name}": ${message}`,
+      `Falha ao ${kind === "start" ? "iniciar" : "encerrar"} automaticamente o evento ${bold(event.name)}: ${message}`,
     ),
   );
   await safely("aviso de falha", () => EventLifecycleNotifications.notifyLifecycleFailure(event, { kind, message }));
+};
+
+// ─── Publicação dos resultados (Fase 6) ────────────────────────────────────────────────────────────────
+
+/**
+ * Libera os resultados do evento encerrado ao público/participantes (`lifecycle.resultsPublishedAt`). É uma decisão
+ * do organizador, separada do encerramento: só com o evento encerrado (`closed`/`completed`), resultados congelados (Fase 5) e ao menos um
+ * projeto ranqueado. Enquanto publicado, descartar/restaurar avaliação é barrado (`RESULTS_PUBLISHED`) — para revisar,
+ * retire a publicação. Os avisos #19/#21 saem só na 1ª publicação do evento (marcador set-once).
+ */
+export const publishEventResults = async (eventId: string, opts: { actorUid: string }): Promise<AcademicEvent> => {
+  const snapshot = await eventLifecycleRepo.findLifecycleSnapshotById(eventId);
+  if (!snapshot || snapshot.isDeleted) throw new NotFoundError("Evento não encontrado.");
+  if (snapshot.isArchived) throw new ConflictError("Evento arquivado — desarquive para publicar os resultados.", "EVENT_ARCHIVED");
+  if (!isEventFinished(snapshot.status)) {
+    throw new ConflictError("Os resultados só podem ser publicados depois que o evento for encerrado.", EVENT_NOT_COMPLETED_CODE);
+  }
+  if (snapshot.lifecycle?.resultsPublishedAt) {
+    throw new ConflictError("Os resultados deste evento já estão publicados.", RESULTS_ALREADY_PUBLISHED_CODE);
+  }
+  if (!snapshot.lifecycle?.rankFrozenAt) {
+    throw new ConflictError(
+      "Os resultados deste evento não foram congelados no encerramento, então não podem ser publicados.",
+      RESULTS_NOT_FROZEN_CODE,
+    );
+  }
+  const results = await getEventResultsService(eventId);
+  if (results.summary.rankedCount === 0) {
+    throw new ConflictError("Nenhum projeto recebeu nota — não há resultado para publicar.", NO_RESULTS_TO_PUBLISH_CODE);
+  }
+
+  const now = new Date();
+  const actorOid = await resolveUserObjectId(opts.actorUid);
+  const claimed = await eventLifecycleRepo.claimResultsPublication(eventId, now, actorOid ?? null);
+  if (!claimed) {
+    throw new ConflictError("O evento mudou de estado enquanto você publicava os resultados — atualize e tente de novo.");
+  }
+
+  const event = mapEvent(claimed);
+  const { actor, notifyActor, excludeUserId } = await resolveActor(opts.actorUid);
+
+  await safely("activity de publicação dos resultados", () =>
+    recordLifecycleActivity(
+      event,
+      "event-results-published",
+      `${actor?.name ?? "Um organizador"} publicou os resultados do evento ${bold(event.name)}.`,
+      actor,
+    ),
+  );
+  await safely("socket de publicação dos resultados", () => emitSocket(event, "results_published", actor));
+  await safely("avisos de resultados publicados", async () => {
+    if (await eventLifecycleRepo.claimResultsNotice(eventId, now)) {
+      await EventLifecycleNotifications.notifyResultsPublished(event, { actor: notifyActor, excludeUserId });
+    }
+  });
+  return event;
+};
+
+/** Retira os resultados do público (reversível: dá para publicar de novo). Sem aviso — só a 1ª publicação notifica. */
+export const unpublishEventResults = async (eventId: string, opts: { actorUid: string }): Promise<AcademicEvent> => {
+  const snapshot = await eventLifecycleRepo.findLifecycleSnapshotById(eventId);
+  if (!snapshot || snapshot.isDeleted) throw new NotFoundError("Evento não encontrado.");
+  if (!snapshot.lifecycle?.resultsPublishedAt) {
+    throw new ConflictError("Os resultados deste evento não estão publicados.", "RESULTS_NOT_PUBLISHED");
+  }
+
+  const cleared = await eventLifecycleRepo.clearResultsPublication(eventId);
+  if (!cleared) throw new ConflictError("Os resultados já foram retirados — atualize e tente de novo.", "RESULTS_NOT_PUBLISHED");
+
+  const event = mapEvent(cleared);
+  const { actor } = await resolveActor(opts.actorUid);
+  await safely("activity de retirada dos resultados", () =>
+    recordLifecycleActivity(
+      event,
+      "event-results-unpublished",
+      `${actor?.name ?? "Um organizador"} retirou a publicação dos resultados do evento ${bold(event.name)}.`,
+      actor,
+    ),
+  );
+  await safely("socket de retirada dos resultados", () => emitSocket(event, "results_unpublished", actor));
+  return event;
 };
 
 // ─── Leitura ───────────────────────────────────────────────────────────────────────────────────────────
@@ -502,6 +604,10 @@ export interface EventLifecycleInfo {
   actualEndAt: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
+  /** Resultados congelados no encerramento (Fase 5) — pré-condição para publicar. */
+  rankFrozenAt: string | null;
+  /** Resultados liberados ao público/participantes (Fase 6); `null` = não publicados. */
+  resultsPublishedAt: string | null;
   lastExtension: { previousEndAt: string; newEndAt: string; reason: string; at: string } | null;
   lastTransitionError: { kind: "start" | "complete"; message: string; at: string; attempts: number } | null;
   jobsSyncedAt: string | null;
@@ -535,6 +641,8 @@ export const getEventLifecycleInfo = async (eventId: string): Promise<EventLifec
     actualEndAt: iso(snapshot.actualEndAt),
     cancelledAt: iso(lifecycle?.cancelledAt),
     cancelReason: lifecycle?.cancelReason ?? null,
+    rankFrozenAt: iso(lifecycle?.rankFrozenAt),
+    resultsPublishedAt: iso(lifecycle?.resultsPublishedAt),
     lastExtension: extension
       ? {
           previousEndAt: iso(extension.previousEndAt)!,
@@ -587,6 +695,8 @@ export const EventTransitionService = {
   completeEvent,
   cancelEvent,
   extendEvent,
+  publishEventResults,
+  unpublishEventResults,
   recordTransitionFailure,
   sendEventReminder,
   sendEndingSoonAlert,

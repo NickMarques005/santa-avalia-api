@@ -29,6 +29,9 @@ export interface IEventSession {
    * projeto designado (ver eventSessionGeneration.service.ts).
    */
   orphaned: boolean;
+  /** Quando a atividade "sessão começou" / "sessão concluída" foi registrada (idempotência da varredura). */
+  startedActivityAt?: Date | null;
+  completedActivityAt?: Date | null;
 }
 
 export type EventSessionDocument = WithDocument<IEventSession>;

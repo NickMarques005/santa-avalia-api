@@ -1,8 +1,9 @@
 import { Types } from "mongoose";
-import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
+import { BadRequestError, ConflictError, NotFoundError, userSafeMessage } from "@utils/errors";
 import { IProjectGroupMember } from "@app-types/models/project.model.types";
-import { CompactDisciplineLink, Project, ProjectStatus } from "@app-types/features/project/project.types";
+import { CompactDisciplineLink, Project } from "@app-types/features/project/project.types";
 import { ProjectRepository } from "../repositories/project.repository";
+import { loadProjectStatusResolver } from "./projectStatus.service";
 import { CreateProjectInput, UpdateProjectInput } from "../dtos/project.dto";
 import * as userRepo from "@domains/users/repositories/user.repository";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
@@ -24,7 +25,10 @@ import { EVALUATION_PENDING_STATUSES, EVALUATION_STARTED_STATUSES } from "@app-t
 import { createEvaluationsForProject } from "@domains/evaluations/services/evaluation.service";
 import { DisciplineRepository } from "@domains/discipline/repositories/discipline.repository";
 import { withAvatarUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
+import { generateProjectSlug } from "@utils/helpers/generate/generateResourceSlug.helper";
+import { resolveSlugOnRename } from "@utils/helpers/generate/slugLifecycle.helper";
 import { createEntityFormatter } from "@utils/helpers/format/entityFormatter.helper";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 const fmt = createEntityFormatter<Project>(withAvatarUrl);
 
@@ -72,20 +76,31 @@ const notifyProjectChange = async (
   }
 };
 
-/**
- * Calcula o status derivado do projeto a partir do agregado de Evaluation
- * vinculadas. `Evaluation` ainda não existe de verdade no backend (model
- * quase vazio, sem status/link a FormAssignment) — a Tarefa 4 implementa a
- * agregação real. Até lá, retorna sempre "scheduled" (mesmo valor default do
- * schema), deixando o encaixe pronto sem bloquear esta fase.
- */
-export const computeProjectStatus = async (_projectId: string): Promise<ProjectStatus> => {
-  return "scheduled";
-};
-
 type CreateOpts = CreateProjectInput & {
   eventId: string;
   createdBy?: string | null;
+};
+
+/** Violação do índice único do slug (E11000). Raríssima com hash de 8 hex, mas barata de tratar. */
+const isDuplicateSlugError = (err: unknown): boolean => {
+  const e = err as { code?: number; keyPattern?: Record<string, unknown>; message?: string };
+  return e?.code === 11000 && (Boolean(e.keyPattern?.slug) || /slug/i.test(e.message ?? ""));
+};
+
+/** Slug nasce com o projeto (RDN de slugs §2.4); em colisão do hash, tenta de novo com outro. */
+const createWithUniqueSlug = async (data: Parameters<typeof ProjectRepository.create>[0]) => {
+  const MAX_ATTEMPTS = 3;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await ProjectRepository.create({
+        ...data,
+        slug: generateProjectSlug(data.name as string),
+        slugHistorico: [],
+      });
+    } catch (err) {
+      if (attempt >= MAX_ATTEMPTS || !isDuplicateSlugError(err)) throw err;
+    }
+  }
 };
 
 export const createProjectService = async (opts: CreateOpts): Promise<Project> => {
@@ -125,7 +140,7 @@ export const createProjectService = async (opts: CreateOpts): Promise<Project> =
     }),
   );
 
-  const created = await ProjectRepository.create({
+  const created = await createWithUniqueSlug({
     name,
     description: description ?? "",
     image: projectImage ?? undefined,
@@ -134,13 +149,12 @@ export const createProjectService = async (opts: CreateOpts): Promise<Project> =
     disciplineIds: disciplineOids,
     formIds: [],
     evaluationIds: [],
-    // status não é setado aqui — sempre derivado (default "scheduled" do schema).
     isPublished: false,
     createdBy: createdByOid,
   });
 
   const projectOut = fmt<Project>(created);
-  notifyProjectChange(projectOut, createdBy, "project_created", "project-created", `Projeto "${projectOut.name}" foi criado.`);
+  notifyProjectChange(projectOut, createdBy, "project_created", "project-created", `Projeto ${bold(projectOut.name)} foi criado.`);
   // resources (EventMainTask) pode ter virado true com essa criação.
   checkAndNotifyMainTaskProgress(projectOut.eventId, createdBy);
   return projectOut;
@@ -151,8 +165,11 @@ export const getProjectByIdService = async (id: string): Promise<Project> => {
   const project = await ProjectRepository.findById(id);
   if (!project) throw new NotFoundError("Projeto não encontrado.");
   const out = fmt<Project>(project);
-  const isScheduled = out.isPublished && (await FormAssignmentRepository.isProjectScheduled(id));
-  return { ...out, isScheduled };
+  const [isScheduled, resolveStatus] = await Promise.all([
+    out.isPublished && FormAssignmentRepository.isProjectScheduled(id),
+    loadProjectStatusResolver(out.eventId),
+  ]);
+  return { ...out, isScheduled, status: resolveStatus(id) };
 };
 
 /**
@@ -225,7 +242,6 @@ const attachCompactDisciplines = async (items: Project[], eventId?: string | nul
 export const listProjectsService = async (opts: {
   eventId?: string | null;
   search?: string;
-  status?: string | null;
   disciplineId?: string | null;
   sort?: string | null;
   needsAttention?: boolean | null;
@@ -256,6 +272,9 @@ export const listProjectsService = async (opts: {
     ? new Set(await FormAssignmentRepository.findScheduledProjectIdsByEvent(opts.eventId))
     : null;
 
+  // Situação (avaliado/incompleto/…) de todos os projetos do evento numa carga só.
+  const resolveStatus = opts.eventId ? await loadProjectStatusResolver(opts.eventId) : null;
+
   // Idem: 1 query pro evento inteiro pra anotar `hasStartedEvaluations` (bloqueia excluir no front).
   const startedProjectIds = opts.eventId
     ? new Set(await EvaluationsRepository.findProjectIdsWithStatusesByEvent(opts.eventId, EVALUATION_STARTED_STATUSES))
@@ -272,7 +291,6 @@ export const listProjectsService = async (opts: {
   const result = await ProjectRepository.findPaged({
     eventId: opts.eventId ?? undefined,
     search: opts.search,
-    status: opts.status,
     disciplineId: opts.disciplineId,
     sort: opts.sort,
     isPublished: needsAttention ? false : opts.isPublished,
@@ -285,6 +303,7 @@ export const listProjectsService = async (opts: {
   items = items.map((p) => ({
     ...p,
     isScheduled: Boolean(p.isPublished && scheduledProjectIds?.has(p.id)),
+    status: resolveStatus?.(p.id),
     hasStartedEvaluations: Boolean(startedProjectIds?.has(p.id)),
   }));
   if (opts.includeCompactDisciplines) {
@@ -304,6 +323,30 @@ export const updateProjectService = async (
   if (!Types.ObjectId.isValid(id)) throw new BadRequestError("ID inválido.");
 
   const payload: Record<string, unknown> = { ...updates };
+
+  // Renomear regenera a parte do nome do slug (hash preservado) e, se o projeto já estava
+  // publicado, arquiva o slug anterior para o link compartilhado continuar resolvendo.
+  if (updates.name !== undefined) {
+    const current = await ProjectRepository.findByIdLean(id);
+    if (current && updates.name !== current.name) {
+      if (current.slug) {
+        const renamed = resolveSlugOnRename({
+          currentSlug: current.slug,
+          history: current.slugHistorico ?? [],
+          newName: updates.name,
+          wasPublished: current.isPublished === true,
+          generate: generateProjectSlug,
+        });
+        if (renamed.changed) {
+          payload.slug = renamed.slug;
+          payload.slugHistorico = renamed.slugHistorico;
+        }
+      } else {
+        // Projeto anterior à feature e ainda sem backfill: nasce com slug novo (sem histórico).
+        payload.slug = generateProjectSlug(updates.name);
+      }
+    }
+  }
 
   // Mover imagem de capa de temp para permanente
   if (updates.image !== undefined) {
@@ -354,7 +397,7 @@ export const updateProjectService = async (
   const updated = await ProjectRepository.updateById(id, payload as any);
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
   const projectOut = fmt<Project>(updated);
-  notifyProjectChange(projectOut, updatedBy, "project_updated", "project-updated", `Projeto "${projectOut.name}" foi atualizado.`);
+  notifyProjectChange(projectOut, updatedBy, "project_updated", "project-updated", `Projeto ${bold(projectOut.name)} foi atualizado.`);
   return projectOut;
 };
 
@@ -431,7 +474,7 @@ export const publishProjectService = async (
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
   await materializeEvaluationsOnPublish(String(updated.eventId), id);
   const projectOut = fmt<Project>(updated);
-  notifyProjectChange(projectOut, actorId, "project_published", "project-published", `Projeto "${projectOut.name}" foi publicado.`, opts);
+  notifyProjectChange(projectOut, actorId, "project_published", "project-published", `Projeto ${bold(projectOut.name)} foi publicado.`, opts);
   return projectOut;
 };
 
@@ -459,7 +502,7 @@ export const publishManyProjectsService = async (
       await publishProjectService(id, actorId, { skipActivity: true });
       published.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao publicar projeto" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao publicar projeto") });
     }
   }
 
@@ -502,7 +545,7 @@ export const unpublishProjectService = async (id: string, actorId?: string | nul
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
   await discardPendingEvaluationsOnUnpublish(id);
   const projectOut = fmt<Project>(updated);
-  notifyProjectChange(projectOut, actorId, "project_unpublished", "project-unpublished", `Projeto "${projectOut.name}" foi despublicado.`);
+  notifyProjectChange(projectOut, actorId, "project_unpublished", "project-unpublished", `Projeto ${bold(projectOut.name)} foi despublicado.`);
   return projectOut;
 };
 
@@ -525,7 +568,7 @@ export const emergencyUnpublishProjectService = async (id: string, actorId?: str
     actorId,
     "project_unpublished",
     "project-emergency-unpublished",
-    `Projeto "${projectOut.name}" foi despublicado via override de emergência.`,
+    `Projeto ${bold(projectOut.name)} foi despublicado via override de emergência.`,
   );
   return projectOut;
 };
@@ -546,7 +589,7 @@ export const archiveProjectService = async (
   const archived = await ProjectRepository.setArchived(id, true, archivedByOid);
   if (!archived) throw new NotFoundError("Projeto não encontrado.");
   const projectOut = fmt<Project>(archived);
-  notifyProjectChange(projectOut, archivedBy, "project_archived", "project-archived", `Projeto "${projectOut.name}" foi arquivado.`, opts);
+  notifyProjectChange(projectOut, archivedBy, "project_archived", "project-archived", `Projeto ${bold(projectOut.name)} foi arquivado.`, opts);
   return projectOut;
 };
 
@@ -559,7 +602,7 @@ export const unarchiveProjectService = async (
   const unarchived = await ProjectRepository.setArchived(id, false, archivedByOid);
   if (!unarchived) throw new NotFoundError("Projeto não encontrado.");
   const projectOut = fmt<Project>(unarchived);
-  notifyProjectChange(projectOut, archivedBy, "project_unarchived", "project-unarchived", `Projeto "${projectOut.name}" foi desarquivado.`, opts);
+  notifyProjectChange(projectOut, archivedBy, "project_unarchived", "project-unarchived", `Projeto ${bold(projectOut.name)} foi desarquivado.`, opts);
   return projectOut;
 };
 
@@ -599,7 +642,7 @@ export const deleteProjectService = async (
       try { await objectStorageService.deleteImage(imageId); } catch {}
     }
     const projectOut = fmt<Project>(d);
-    notifyProjectChange(projectOut, deletedBy, "project_deleted", "project-deleted", `Projeto "${projectOut.name}" foi removido.`, opts);
+    notifyProjectChange(projectOut, deletedBy, "project_deleted", "project-deleted", `Projeto ${bold(projectOut.name)} foi removido.`, opts);
     return projectOut;
   }
 
@@ -622,7 +665,7 @@ export const deleteProjectService = async (
   }
 
   const projectOut = fmt<Project>(d);
-  notifyProjectChange(projectOut, deletedBy, "project_deleted", "project-deleted", `Projeto "${projectOut.name}" foi removido.`, opts);
+  notifyProjectChange(projectOut, deletedBy, "project_deleted", "project-deleted", `Projeto ${bold(projectOut.name)} foi removido.`, opts);
   return projectOut;
 };
 
@@ -652,7 +695,7 @@ export const deleteManyProjectsService = async (
       await deleteProjectService(id, deletedBy, hard, { skipActivity: true });
       deleted.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao remover projeto" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao remover projeto") });
     }
   }
 
@@ -689,7 +732,7 @@ export const archiveManyProjectsService = async (
       await archiveProjectService(id, archivedBy, { skipActivity: true });
       archived.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao arquivar projeto" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao arquivar projeto") });
     }
   }
 
@@ -722,14 +765,13 @@ export const linkDisciplineService = async (
     null,
     "project_updated",
     "project-updated",
-    `Disciplina "${discipline?.name ?? ""}" vinculada ao projeto "${projectOut.name}".`,
+    `Disciplina ${bold(discipline?.name ?? "")} vinculada ao projeto ${bold(projectOut.name)}.`,
   );
   return projectOut;
 };
 
 export const ProjectService = {
   createProjectService,
-  computeProjectStatus,
   getProjectByIdService,
   assertProjectBelongsToEvent,
   getProjectDetailService,

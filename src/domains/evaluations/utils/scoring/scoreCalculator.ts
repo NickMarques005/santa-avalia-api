@@ -20,8 +20,11 @@ import {
     calculateLinearScalePoints,
     calculateMultipleChoicePoints,
     calculateRatingPoints,
+    withOtherOption,
 } from "./autoScoring.calculations";
 import { DEFAULT_MAX_SCORE, roundGrade } from "./gradeMode.helper";
+import { getAnswerValidationError, isEmptyAnswer, toOptionId } from "../answerValidation.helper";
+import { resolveFormFlow, toAnswersByQuestionId } from "../formFlow.helper";
 
 export const isFormQuestion = (content: IFormContent): content is IFormQuestion => content.type === "question";
 
@@ -132,17 +135,28 @@ export function calculateQuestionScore(
                     break;
                 case "multiple_choice":
                     if (typeof answer === "string" && question.options) {
-                        earnedPoints = calculateMultipleChoicePoints(answer, question.options);
+                        earnedPoints = calculateMultipleChoicePoints(
+                            toOptionId(answer),
+                            withOtherOption(question.options, question.optionsConfig),
+                        );
                     }
                     break;
                 case "checkboxes":
                     if (Array.isArray(answer) && question.options) {
-                        earnedPoints = calculateCheckboxesPoints(answer as string[], question.options, maxPoints, "capped");
+                        earnedPoints = calculateCheckboxesPoints(
+                            (answer as string[]).map(toOptionId),
+                            withOtherOption(question.options, question.optionsConfig),
+                            maxPoints,
+                            "capped",
+                        );
                     }
                     break;
                 case "dropdown":
                     if (typeof answer === "string" && question.options) {
-                        earnedPoints = calculateDropdownPoints(answer, question.options);
+                        earnedPoints = calculateDropdownPoints(
+                            toOptionId(answer),
+                            withOtherOption(question.options, question.optionsConfig),
+                        );
                     }
                     break;
                 case "multiple_choice_grid":
@@ -196,9 +210,16 @@ export function calculateQuestionScore(
     return { questionId, sectionId, scoringType, earnedPoints, maxPoints, percentage, isAnswered, requiresManualReview };
 }
 
+/**
+ * Pontos da seção. Só as questões ATIVAS (`activeQuestionIds`; sem ele, todas) entram, e os pontos ganhos são
+ * reescalados para o peso da seção: o peso de uma questão oculta é redistribuído proporcionalmente às visíveis, então
+ * nota máxima nas questões vistas = nota máxima da seção. Sem nenhuma questão ativa pontuável, a seção sai do cálculo
+ * (`maxPoints: 0`) e o formulário renormaliza entre as demais.
+ */
 export function calculateSectionScore(
     section: IFormSection,
     answersByQuestionId: Map<string, IEvaluationAnswer>,
+    activeQuestionIds?: ReadonlySet<string>,
 ): SectionScoreResult {
     if (!section.weight?.enabled) {
         return {
@@ -218,6 +239,7 @@ export function calculateSectionScore(
 
     for (const question of questions) {
         if (!question.weight?.enabled) continue;
+        if (activeQuestionIds && !activeQuestionIds.has(question.id)) continue;
 
         const evaluationAnswer = answersByQuestionId.get(question.id);
         const score = calculateQuestionScore(question, section.id, evaluationAnswer?.answer, evaluationAnswer?.scoringData);
@@ -228,11 +250,12 @@ export function calculateSectionScore(
     }
 
     const percentage = totalMax > 0 ? (totalEarned / totalMax) * 100 : 0;
+    const maxPoints = totalMax > 0 ? section.weight.maxPoints : 0;
     return {
         sectionId: section.id,
         sectionTitle: section.title,
-        earnedPoints: totalEarned,
-        maxPoints: section.weight.maxPoints,
+        earnedPoints: totalMax > 0 ? (totalEarned / totalMax) * maxPoints : 0,
+        maxPoints,
         percentage,
         questionsScore,
     };
@@ -248,6 +271,7 @@ export function calculateFormScore(
     maxScore: number = DEFAULT_MAX_SCORE,
 ): FormScoreResult {
     const answersByQuestionId = new Map(answers.map((a) => [a.questionId, a]));
+    const { reachableSectionIds, activeQuestionIds } = resolveFormFlow(sections, toAnswersByQuestionId(answers));
 
     const sectionsScore: SectionScoreResult[] = [];
     let totalEarned = 0;
@@ -258,9 +282,9 @@ export function calculateFormScore(
     const pendingManualScore: string[] = [];
 
     for (const section of sections) {
-        if (!section.weight?.enabled) continue;
+        if (!section.weight?.enabled || !reachableSectionIds.has(section.id)) continue;
 
-        const sectionScore = calculateSectionScore(section, answersByQuestionId);
+        const sectionScore = calculateSectionScore(section, answersByQuestionId, activeQuestionIds);
         sectionsScore.push(sectionScore);
         totalEarned += sectionScore.earnedPoints;
         totalMax += sectionScore.maxPoints;
@@ -293,23 +317,51 @@ export function calculateFormScore(
     };
 }
 
-/** Toda questão obrigatória (`isRequired`) do form precisa ter resposta pro submit ser aceito. */
+/**
+ * Toda questão obrigatória (`isRequired`) do form precisa ter resposta pro submit ser aceito. Aqui "resposta" é mais
+ * estrita que `isAnsweredValue` (pontuação/contagem): checkboxes sem nenhuma opção e grid sem linha respondida não
+ * cumprem a obrigatoriedade.
+ */
 export function findMissingRequiredQuestions(
     sections: IFormSection[],
     answers: IEvaluationAnswer[],
 ): { questionId: string; sectionId: string; question: string }[] {
     const answersByQuestionId = new Map(answers.map((a) => [a.questionId, a]));
+    const { activeQuestionIds } = resolveFormFlow(sections, toAnswersByQuestionId(answers));
     const missing: { questionId: string; sectionId: string; question: string }[] = [];
 
     for (const section of sections) {
         for (const content of section.content) {
-            if (!isFormQuestion(content) || !content.isRequired) continue;
+            if (!isFormQuestion(content) || !content.isRequired || !activeQuestionIds.has(content.id)) continue;
             const answer = answersByQuestionId.get(content.id)?.answer;
-            if (!isAnsweredValue(answer)) {
+            if (isEmptyAnswer(answer)) {
                 missing.push({ questionId: content.id, sectionId: section.id, question: content.question });
             }
         }
     }
 
     return missing;
+}
+
+/**
+ * Respostas que violam a configuração da questão (limites, formato, opções, grids). Questão sem resposta não entra
+ * aqui — a obrigatoriedade é `findMissingRequiredQuestions`.
+ */
+export function findInvalidAnswers(
+    sections: IFormSection[],
+    answers: IEvaluationAnswer[],
+): { questionId: string; sectionId: string; question: string; message: string }[] {
+    const answersByQuestionId = new Map(answers.map((a) => [a.questionId, a]));
+    const { activeQuestionIds } = resolveFormFlow(sections, toAnswersByQuestionId(answers));
+    const invalid: { questionId: string; sectionId: string; question: string; message: string }[] = [];
+
+    for (const section of sections) {
+        for (const content of section.content) {
+            if (!isFormQuestion(content) || !activeQuestionIds.has(content.id)) continue;
+            const message = getAnswerValidationError(content, answersByQuestionId.get(content.id)?.answer);
+            if (message) invalid.push({ questionId: content.id, sectionId: section.id, question: content.question, message });
+        }
+    }
+
+    return invalid;
 }

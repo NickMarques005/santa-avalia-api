@@ -2,6 +2,7 @@ import { Router } from "express";
 import { formAssignmentEventController } from "../controllers/formAssignment.event.controller";
 import { loadEvent } from "@middlewares/loadEvent.middleware";
 import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
+import { requireEventNotFinished } from "@middlewares/requireEventPhase.middleware";
 
 /** Mounted em /events/:eventId/form-assignments. */
 const formAssignmentEventRouter = Router({ mergeParams: true });
@@ -15,6 +16,7 @@ formAssignmentEventRouter.patch(
   "/:id",
   loadEvent,
   requireEventPermission("canManageResources"),
+  requireEventNotFinished("alterar os vínculos"),
   formAssignmentEventController.updateFormAssignment,
 );
 
@@ -24,6 +26,7 @@ formAssignmentEventRouter.delete(
   "/batch",
   loadEvent,
   requireEventPermission("canManageResources"),
+  requireEventNotFinished("alterar os vínculos"),
   formAssignmentEventController.bulkDeleteFormAssignments,
 );
 
@@ -31,6 +34,7 @@ formAssignmentEventRouter.post(
   "/batch",
   loadEvent,
   requireEventPermission("canManageResources"),
+  requireEventNotFinished("alterar os vínculos"),
   formAssignmentEventController.bulkCreateFormAssignments,
 );
 
@@ -38,6 +42,7 @@ formAssignmentEventRouter.delete(
   "/:id",
   loadEvent,
   requireEventPermission("canManageResources"),
+  requireEventNotFinished("alterar os vínculos"),
   formAssignmentEventController.deleteFormAssignment,
 );
 

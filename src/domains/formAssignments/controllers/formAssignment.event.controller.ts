@@ -61,6 +61,7 @@ export const formAssignmentEventController = {
       dto,
       req.event?.members ?? [],
       uid,
+      req.event,
     );
     return handleSuccess({ res, message: "Vínculo atualizado", data: updated, type: "form-assignment" });
   }),
@@ -95,6 +96,7 @@ export const formAssignmentEventController = {
       eventId,
       req.event?.members ?? [],
       uid,
+      req.event,
     );
     return handleSuccess({
       res,

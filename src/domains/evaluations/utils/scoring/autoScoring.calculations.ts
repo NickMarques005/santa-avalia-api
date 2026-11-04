@@ -6,6 +6,19 @@
  * replicada manualmente nos dois lados até que exista um pacote compartilhado.
  */
 import { FormQuestionType, IChoiceOptionItem } from "@app-types/models/form.model.types";
+import { OTHER_OPTION_ID } from "../answerValidation.helper";
+
+/**
+ * Opções pontuáveis da questão: as reais + a virtual "Outro" (id reservado) quando habilitada e com peso. A resposta
+ * "Outro" deve ser convertida com `toOptionId` antes de casar com estas opções.
+ */
+export function withOtherOption(
+    options: IChoiceOptionItem[],
+    optionsConfig?: { allowOther?: boolean; otherWeight?: IChoiceOptionItem["weight"] },
+): Pick<IChoiceOptionItem, "id" | "weight">[] {
+    if (!optionsConfig?.allowOther || !optionsConfig.otherWeight) return options;
+    return [...options, { id: OTHER_OPTION_ID, weight: optionsConfig.otherWeight }];
+}
 
 /** Linear Scale — normaliza a resposta (0-1) e multiplica pelos pontos máximos. */
 export function calculateLinearScalePoints(

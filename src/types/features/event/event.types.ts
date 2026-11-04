@@ -39,6 +39,10 @@ export interface AcademicEventBase {
     lastTransitionError?: { kind: "start" | "complete"; message: string; at: string; attempts: number } | null;
     cancelledAt?: string | null;
     cancelReason?: string | null;
+    /** Resultados congelados no encerramento (Fase 5). */
+    rankFrozenAt?: string | null;
+    /** Resultados liberados ao público/participantes (Fase 6); ausente/`null` = não publicados. */
+    resultsPublishedAt?: string | null;
     lastExtension?: { previousEndAt: string; newEndAt: string; reason: string; at: string } | null;
   };
   location?: EventLocation | null;

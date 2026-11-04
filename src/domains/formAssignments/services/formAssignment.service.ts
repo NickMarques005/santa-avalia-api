@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
+import { BadRequestError, ConflictError, NotFoundError, userSafeMessage } from "@utils/errors";
 import { FormAssignmentRepository } from "../repositories/formAssignment.repository";
 import { ProjectSessionAssignmentRepository } from "@domains/eventSessions/repositories/projectSessionAssignment.repository";
 import { FormAssignment, SessionFormAssignmentItem } from "@app-types/features/formAssignment/formAssignment.types";
@@ -18,6 +18,18 @@ import { EventResourceSubType } from "@app-types/features/event/event.socket.typ
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { assertEvaluatorsNotInProjectGroup } from "@domains/evaluations/services/evaluatorConflict.service";
 import { EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
+import { syncEvaluationsAfterAssignmentEdit } from "@domains/evaluations/services/evaluation.service";
+import { EventSessionRepository } from "@domains/eventSessions/repositories/eventSession.repository";
+import { findEvaluatorScheduleViolations, formatScheduleMoment } from "@domains/events/helpers/evaluatorScheduleWindow.helper";
+import {
+  AssignmentEditEvent,
+  EvaluatorsDiff,
+  describeAssignmentChanges,
+  diffAssignedEvaluators,
+  getPublishedAssignmentEventBlock,
+} from "../helpers/assignmentEdit.helper";
+import { assertEvaluatorsCanGrade, type GradeCheckEventLike } from "../helpers/evaluatorGrade.helper";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 /**
  * Um vínculo não pode sumir levando junto avaliação já iniciada/concluída (trabalho do avaliador): só chega aqui
@@ -46,14 +58,14 @@ const fmt = <T = FormAssignment>(doc: unknown): T =>
 
 const ASSIGNMENT_ACTIVITY_MESSAGE: Record<
   "form-assignment-created" | "form-assignment-updated" | "form-assignment-deleted",
-  (formTitle: string, projectName: string) => string
+  (formTitle: string, projectName: string, detail?: string) => string
 > = {
   "form-assignment-created": (formTitle, projectName) =>
-    `Formulário "${formTitle}" vinculado ao projeto "${projectName}".`,
-  "form-assignment-updated": (formTitle, projectName) =>
-    `Vínculo entre "${formTitle}" e "${projectName}" foi atualizado.`,
+    `Formulário ${bold(formTitle)} vinculado ao projeto ${bold(projectName)}.`,
+  "form-assignment-updated": (formTitle, projectName, detail) =>
+    `Vínculo entre ${bold(formTitle)} e ${bold(projectName)} foi atualizado${detail ? `: ${detail}` : ""}.`,
   "form-assignment-deleted": (formTitle, projectName) =>
-    `Vínculo entre "${formTitle}" e "${projectName}" foi removido.`,
+    `Vínculo entre ${bold(formTitle)} e ${bold(projectName)} foi removido.`,
 };
 
 const notifyFormAssignmentChange = async (
@@ -63,6 +75,7 @@ const notifyFormAssignmentChange = async (
   userId: string | null | undefined,
   subType: EventResourceSubType,
   kind: keyof typeof ASSIGNMENT_ACTIVITY_MESSAGE,
+  detail?: string,
 ) => {
   try {
     const actingUser = userId ? await userRepo.findUserByUid(userId) : null;
@@ -72,7 +85,7 @@ const notifyFormAssignmentChange = async (
       eventId: assignment.eventId,
       kind,
       scope: "form",
-      message: ASSIGNMENT_ACTIVITY_MESSAGE[kind](formTitle, projectName),
+      message: ASSIGNMENT_ACTIVITY_MESSAGE[kind](formTitle, projectName, detail),
       entity: { type: "form", label: formTitle },
       actor,
       resources: { formId: assignment.formId, projectId: assignment.projectId },
@@ -124,7 +137,91 @@ const assertNoConflictOfInterest = (
 ) => assertEvaluatorsNotInProjectGroup(project, snapshots.map((s) => ({ userId: String(s.userId), name: s.name })));
 
 /**
- * Bloqueia edição/remoção de FormAssignment de projeto publicado. O RDN
+ * Edição de vínculo de projeto PUBLICADO (`updateFormAssignmentService`): agenda, modo de acesso e avaliadores seguem
+ * editáveis com o evento aberto; o que muda a estrutura/nota do projeto (`relativeWeight`) exige despublicar. Comparar
+ * com o valor atual importa — o front manda o formulário inteiro e um valor igual não pode bloquear.
+ */
+const assertPublishedAssignmentEditAllowed = (
+  existing: { relativeWeight?: number | null; accessMode?: string | null; gradedEvaluators?: unknown[] },
+  updates: { gradedEvaluators?: unknown[]; accessMode?: string; relativeWeight?: number | null },
+  event: AssignmentEditEvent | null | undefined,
+): void => {
+  const eventBlock = getPublishedAssignmentEventBlock(event);
+  if (eventBlock) throw new ConflictError(eventBlock, "EVENT_CLOSED_FOR_ASSIGNMENT_EDIT");
+
+  if (updates.relativeWeight !== undefined && (updates.relativeWeight ?? null) !== (existing.relativeWeight ?? null)) {
+    throw new ConflictError("O peso relativo só pode ser alterado com o projeto despublicado.", "ASSIGNMENT_STRUCTURE_LOCKED");
+  }
+
+  if (updates.accessMode !== undefined || updates.gradedEvaluators !== undefined) {
+    const mode = updates.accessMode ?? existing.accessMode ?? "restricted";
+    const count = updates.gradedEvaluators?.length ?? existing.gradedEvaluators?.length ?? 0;
+    if (mode === "restricted" && count === 0) {
+      throw new BadRequestError("Um vínculo restrito precisa de ao menos um avaliador.", "RESTRICTED_ASSIGNMENT_NEEDS_EVALUATOR");
+    }
+  }
+};
+
+/** Quem já iniciou/concluiu a avaliação deste vínculo não sai dele — apagaria o trabalho do avaliador. */
+const assertRemovedEvaluatorsHaveNoStartedEvaluations = async (
+  assignmentId: string,
+  removed: readonly IFormAssignedEvaluator[],
+): Promise<void> => {
+  if (removed.length === 0) return;
+  const startedIds = new Set(
+    await EvaluationsRepository.findStartedEvaluatorIdsByFormAssignment(assignmentId, removed.map((e) => String(e.userId)), EVALUATION_STARTED_STATUSES),
+  );
+  if (startedIds.size === 0) return;
+  const names = removed.filter((e) => startedIds.has(String(e.userId))).map((e) => e.name);
+  throw new ConflictError(
+    `Não é possível remover ${names.join(", ")}: ${names.length === 1 ? "já iniciou" : "já iniciaram"} a avaliação deste vínculo.`,
+    "EVALUATOR_HAS_STARTED_EVALUATION",
+    { evaluatorIds: Array.from(startedIds) },
+  );
+};
+
+/**
+ * Horário novo (de quem mudou ou entrou) precisa caber na janela do vínculo. Só olha esses avaliadores: um horário que
+ * já ficou fora da janela por mudança de sessão/período não impede editar o resto — o alerta do live é quem avisa.
+ */
+const assertChangedSchedulesWithinWindow = async (
+  assignmentId: string,
+  existing: { projectId: unknown; restrictedToSessionPeriod?: boolean | null },
+  diff: EvaluatorsDiff<IFormAssignedEvaluator>,
+  restrictedToSessionPeriod: boolean | undefined,
+  event: AssignmentEditEvent | null | undefined,
+): Promise<void> => {
+  const changed = [...diff.added, ...diff.rescheduled.map((r) => r.evaluator)].filter((e) => e.scheduledAt);
+  if (changed.length === 0) return;
+
+  const sessionAssignment = await ProjectSessionAssignmentRepository.findByFormAssignmentId(assignmentId);
+  const session = sessionAssignment ? await EventSessionRepository.findById(String(sessionAssignment.eventSessionId)) : null;
+  const violations = findEvaluatorScheduleViolations({
+    assignments: [
+      {
+        id: assignmentId,
+        projectId: String(existing.projectId),
+        restrictedToSessionPeriod: restrictedToSessionPeriod ?? existing.restrictedToSessionPeriod ?? true,
+        evaluators: changed.map((e) => ({ userId: String(e.userId), name: e.name, scheduledAt: e.scheduledAt })),
+      },
+    ],
+    sessionByAssignmentId: new Map(session ? [[assignmentId, session]] : []),
+    period: event?.period ?? null,
+  });
+  if (violations.length === 0) return;
+
+  const zone = event?.period?.timezone || undefined;
+  const lines = violations.map((v) => {
+    const at = formatScheduleMoment(v.scheduledAt, zone);
+    return v.session
+      ? `${v.name}: ${at} está fora da sessão (${formatScheduleMoment(v.session.startsAt, zone)} a ${formatScheduleMoment(v.session.endsAt, zone)})`
+      : `${v.name}: ${at} está fora do período do evento`;
+  });
+  throw new BadRequestError(`Horário fora da janela — ${lines.join("; ")}.`, "SCHEDULE_OUTSIDE_WINDOW");
+};
+
+/**
+ * Bloqueia criação/remoção de FormAssignment de projeto publicado (a edição tem regra própria, acima). O RDN
  * pede exceção quando não há Evaluation "completed" vinculada a este
  * assignment específico, mas `Evaluation` ainda não tem `status`/link a
  * FormAssignment (Tarefa 4) — até lá, bloqueia sempre que publicado, exceto
@@ -143,14 +240,17 @@ type CreateOpts = {
   formId: string;
   gradedEvaluators: { userId: string; scheduledAt?: string | null; consolidationWeight?: number | null }[];
   accessMode: "restricted" | "open";
+  openEvaluatorsLimit?: number;
   restrictedToSessionPeriod: boolean;
   relativeWeight?: number | null;
   eventMembers: EventMember[];
+  /** Evento carregado (`req.event`) — habilita a checagem de `canGrade` dos avaliadores designados. */
+  event?: GradeCheckEventLike | null;
   createdBy?: string | null;
 };
 
 export const createFormAssignmentService = async (opts: CreateOpts): Promise<FormAssignment> => {
-  const { eventId, projectId, formId, accessMode, restrictedToSessionPeriod, relativeWeight, eventMembers, createdBy } = opts;
+  const { eventId, projectId, formId, accessMode, openEvaluatorsLimit, restrictedToSessionPeriod, relativeWeight, eventMembers, createdBy } = opts;
 
   const [form, project] = await Promise.all([
     FormModel.findOne({ _id: formId, isDeleted: false }).lean(),
@@ -169,6 +269,7 @@ export const createFormAssignmentService = async (opts: CreateOpts): Promise<For
   }
 
   const gradedEvaluators = resolveEvaluatorSnapshots(eventMembers, opts.gradedEvaluators);
+  assertEvaluatorsCanGrade(opts.event, opts.gradedEvaluators.map((e) => e.userId));
   await assertNoConflictOfInterest(project, gradedEvaluators);
   const createdByOid = await resolveUserObjectId(createdBy);
 
@@ -180,6 +281,7 @@ export const createFormAssignmentService = async (opts: CreateOpts): Promise<For
       eventId: new Types.ObjectId(eventId),
       gradedEvaluators,
       accessMode,
+      ...(openEvaluatorsLimit !== undefined ? { openEvaluatorsLimit } : {}),
       restrictedToSessionPeriod,
       relativeWeight: relativeWeight ?? null,
       createdBy: createdByOid,
@@ -213,6 +315,7 @@ export interface BulkCreateFormAssignmentItem {
   formId: string;
   gradedEvaluators: { userId: string; scheduledAt?: string | null; consolidationWeight?: number | null }[];
   accessMode: "restricted" | "open";
+  openEvaluatorsLimit?: number;
   restrictedToSessionPeriod: boolean;
   relativeWeight?: number | null;
 }
@@ -237,6 +340,7 @@ export const bulkCreateFormAssignmentsService = async (
   eventId: string,
   eventMembers: EventMember[],
   createdBy?: string | null,
+  event?: GradeCheckEventLike | null,
 ): Promise<BulkCreateFormAssignmentsResult> => {
   const projectIds = Array.from(new Set(items.map((i) => i.projectId)));
   const formIds = Array.from(new Set(items.map((i) => i.formId)));
@@ -276,6 +380,7 @@ export const bulkCreateFormAssignmentsService = async (
 
     try {
       const gradedEvaluators = resolveEvaluatorSnapshots(eventMembers, item.gradedEvaluators);
+      assertEvaluatorsCanGrade(event, item.gradedEvaluators.map((e) => e.userId));
       await assertNoConflictOfInterest(project, gradedEvaluators);
       const doc = await FormAssignmentRepository.create({
         formId: new Types.ObjectId(item.formId),
@@ -283,6 +388,7 @@ export const bulkCreateFormAssignmentsService = async (
         eventId: new Types.ObjectId(eventId),
         gradedEvaluators,
         accessMode: item.accessMode,
+        ...(item.openEvaluatorsLimit !== undefined ? { openEvaluatorsLimit: item.openEvaluatorsLimit } : {}),
         restrictedToSessionPeriod: item.restrictedToSessionPeriod,
         relativeWeight: item.relativeWeight ?? null,
         createdBy: createdByOid,
@@ -292,7 +398,7 @@ export const bulkCreateFormAssignmentsService = async (
       const reason =
         err?.code === 11000
           ? "Este formulário já está vinculado a este projeto."
-          : err.message || "Erro ao criar vínculo.";
+          : userSafeMessage(err, "Erro ao criar vínculo.");
       failed.push({ projectId: item.projectId, formId: item.formId, reason });
     }
   }
@@ -347,6 +453,7 @@ const mapSessionFormAssignmentRow = (row: Record<string, unknown>): SessionFormA
   formStatus: row.formStatus as string | undefined,
   formSnapshotUrl: (row.formSnapshotUrl as string | null | undefined) ?? undefined,
   accessMode: row.accessMode as SessionFormAssignmentItem["accessMode"],
+  openEvaluatorsLimit: (row.openEvaluatorsLimit as number | null | undefined) ?? null,
   restrictedToSessionPeriod: (row.restrictedToSessionPeriod as boolean | undefined) ?? true,
   relativeWeight: (row.relativeWeight as number | null | undefined) ?? null,
   gradedEvaluators: ((row.gradedEvaluators as any[]) ?? []).map((ge) => ({
@@ -389,7 +496,14 @@ export const getFormAssignmentDetailService = async (
   if (!Types.ObjectId.isValid(eventId)) throw new BadRequestError("eventId inválido.");
   const row = await FormAssignmentRepository.findByIdDenormalized(id, eventId);
   if (!row) throw new NotFoundError("Vínculo formulário×projeto não encontrado neste evento.");
-  return mapSessionFormAssignmentRow(row);
+  const item = mapSessionFormAssignmentRow(row);
+  // Quem já iniciou/concluiu não pode sair do vínculo — o front desabilita o "remover" desses avaliadores.
+  const startedEvaluatorIds = await EvaluationsRepository.findStartedEvaluatorIdsByFormAssignment(
+    id,
+    item.gradedEvaluators.map((e) => e.userId),
+    EVALUATION_STARTED_STATUSES,
+  );
+  return { ...item, startedEvaluatorIds };
 };
 
 export const listFormAssignmentsByProjectService = async (projectId: string): Promise<FormAssignment[]> => {
@@ -414,26 +528,48 @@ export const updateFormAssignmentService = async (
   updates: {
     gradedEvaluators?: { userId: string; scheduledAt?: string | null; consolidationWeight?: number | null }[];
     accessMode?: "restricted" | "open";
+    openEvaluatorsLimit?: number;
     restrictedToSessionPeriod?: boolean;
     relativeWeight?: number | null;
   },
   eventMembers: EventMember[],
   updatedBy?: string | null,
+  /** Estado do evento (`req.event`) — projeto publicado só aceita edição com o evento ainda aberto (ver assignmentEdit.helper). */
+  event?: (AssignmentEditEvent & Partial<GradeCheckEventLike>) | null,
 ): Promise<FormAssignment> => {
   const existing = await FormAssignmentRepository.findById(id);
   if (!existing || String(existing.eventId) !== eventId) {
     throw new NotFoundError("Vínculo formulário×projeto não encontrado neste evento.");
   }
-  await assertProjectNotPublishedForAssignmentChange(String(existing.projectId));
+  const project = await ProjectModel.findOne({ _id: existing.projectId, isDeleted: false }).select("name groupMembers isPublished").lean();
+  const published = project?.isPublished === true;
+  if (published) assertPublishedAssignmentEditAllowed(existing, updates, event);
 
   const payload: Record<string, unknown> = {};
+  let diff: EvaluatorsDiff<IFormAssignedEvaluator> | null = null;
   if (updates.gradedEvaluators) {
     const snapshots = resolveEvaluatorSnapshots(eventMembers, updates.gradedEvaluators);
-    const project = await ProjectModel.findOne({ _id: existing.projectId, isDeleted: false }).select("name groupMembers").lean();
     if (project) await assertNoConflictOfInterest(project, snapshots);
+    diff = diffAssignedEvaluators<IFormAssignedEvaluator>(existing.gradedEvaluators ?? [], snapshots);
+    // Só quem está sendo ADICIONADO: um designado antigo cujo cargo perdeu `canGrade` não trava a edição do resto.
+    assertEvaluatorsCanGrade(event?.members ? (event as GradeCheckEventLike) : null, diff.added.map((e) => String(e.userId)));
+    await assertRemovedEvaluatorsHaveNoStartedEvaluations(id, diff.removed);
+    if (published) {
+      await assertChangedSchedulesWithinWindow(id, existing, diff, updates.restrictedToSessionPeriod, event);
+    }
     payload.gradedEvaluators = snapshots;
   }
   if (updates.accessMode) payload.accessMode = updates.accessMode;
+  if (updates.openEvaluatorsLimit !== undefined) {
+    const evaluatorCount = (payload.gradedEvaluators as unknown[] | undefined)?.length ?? existing.gradedEvaluators?.length ?? 0;
+    if ((updates.accessMode ?? existing.accessMode) === "open" && updates.openEvaluatorsLimit < evaluatorCount) {
+      throw new BadRequestError(
+        `O limite (${updates.openEvaluatorsLimit}) não pode ser menor que os ${evaluatorCount} avaliadores já no vínculo.`,
+        "OPEN_LIMIT_BELOW_EVALUATORS",
+      );
+    }
+    payload.openEvaluatorsLimit = updates.openEvaluatorsLimit;
+  }
   if (updates.restrictedToSessionPeriod !== undefined) {
     payload.restrictedToSessionPeriod = updates.restrictedToSessionPeriod;
   }
@@ -444,10 +580,13 @@ export const updateFormAssignmentService = async (
   if (!updated) throw new NotFoundError("Vínculo formulário×projeto não encontrado.");
 
   const assignmentOut = fmt<FormAssignment>(updated);
-  const [form, project] = await Promise.all([
-    FormModel.findById(assignmentOut.formId).select("title").lean(),
-    ProjectModel.findById(assignmentOut.projectId).select("name").lean(),
-  ]);
+  const form = await FormModel.findById(assignmentOut.formId).select("title").lean();
+  const changes = describeAssignmentChanges({
+    diff: diff ?? { added: [], removed: [], rescheduled: [] },
+    accessMode: { from: existing.accessMode, to: updates.accessMode },
+    restrictedToSessionPeriod: { from: existing.restrictedToSessionPeriod ?? true, to: updates.restrictedToSessionPeriod },
+    timezone: event?.period?.timezone,
+  });
   notifyFormAssignmentChange(
     assignmentOut,
     form?.title ?? "",
@@ -455,7 +594,19 @@ export const updateFormAssignmentService = async (
     updatedBy,
     "form_assignment_updated",
     "form-assignment-updated",
+    changes.join("; "),
   );
+
+  if (published && diff && event) {
+    await syncEvaluationsAfterAssignmentEdit({
+      event: { id: eventId, name: event.name ?? "", status: event.status, timezone: event.period?.timezone },
+      projectId: String(existing.projectId),
+      assignmentId: id,
+      hasAddedEvaluators: diff.added.length > 0,
+      removedEvaluatorIds: diff.removed.map((e) => String(e.userId)),
+      rescheduled: diff.rescheduled.map((r) => ({ evaluatorId: String(r.evaluator.userId), scheduledAt: r.to })),
+    });
+  }
   return assignmentOut;
 };
 

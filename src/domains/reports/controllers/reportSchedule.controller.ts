@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { Types } from "mongoose";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { CreateReportScheduleDto, UpdateReportScheduleDto } from "../dtos/reportSchedule.dto";
@@ -18,7 +19,8 @@ export const reportScheduleController = {
     }),
 
     list: asyncHandler(async (req: Request, res: Response) => {
-        const result = await listMyReportSchedulesService(req.user!.uid);
+        const eventId = typeof req.query.eventId === "string" && Types.ObjectId.isValid(req.query.eventId) ? req.query.eventId : undefined;
+        const result = await listMyReportSchedulesService(req.user!.uid, eventId);
         return handleSuccess({ res, data: result, type: "report-schedule" });
     }),
 

@@ -38,3 +38,19 @@ export interface AppEventItemResponse {
 export interface MyEventItemResponse extends AppEventItemResponse {
   alertType?: "upcoming_soon" | null;
 }
+
+
+/** Retornado por GET /events/me/live — item enxuto do widget global de "eventos em andamento" */
+export interface LiveEventCompactResponse {
+  id: string;
+  slug: string;
+  name: string;
+  status: "in_progress";
+  description?: string | null;
+  imageUrl?: string | null;
+  /** fim vigente do evento (ISO, considera a prorrogação); null se o evento não tem fim definido */
+  endsAt?: string | null;
+  memberCount: number;
+  /** quantos membros estão online no evento agora (presença); ausente se a presença falhou */
+  activeCount?: number;
+}

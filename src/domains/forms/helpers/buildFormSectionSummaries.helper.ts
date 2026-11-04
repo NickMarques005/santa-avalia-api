@@ -2,7 +2,7 @@ import { FormContent, FormQuestionType, FormSection } from "@app-types/features/
 
 export interface FormFieldSummaryDto {
   id: string;
-  contentType: "question" | "title-description" | "image";
+  contentType: "question" | "title-description" | "image" | "video";
   questionType?: FormQuestionType;
   title: string;
   isRequired: boolean;

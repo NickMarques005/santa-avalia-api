@@ -3,6 +3,7 @@ import {
   countCollaboratorsMatching,
   findSuggestedCollaboratorsLean,
 } from "../repositories/user.repository";
+import { findRecentCollaboratorsLean } from "../repositories/recentCollaborators.repository";
 import { CompactAppUser } from "@app-types/user/user.types";
 
 type ListOpts = {
@@ -61,7 +62,10 @@ const getSuggestedCollaborators = async ({
   return { users, total, page, limit };
 };
 
+const getRecentCollaborators = (opts: { limit: number; viewerUid?: string }) => findRecentCollaboratorsLean(opts);
+
 export const collaboratorService = {
+  getRecentCollaborators,
   listCollaborators,
   getSuggestedCollaborators,
 };

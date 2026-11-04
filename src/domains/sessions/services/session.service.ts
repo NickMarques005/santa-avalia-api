@@ -1,5 +1,5 @@
 import * as sessionRepository from "../repositories/session.repository";
-import { UnauthorizedError } from "@utils/errors";
+import { ForbiddenError, UnauthorizedError } from "@utils/errors";
 import { formatUserSession } from "@utils/helpers/format/formatUserSession.helper";
 
 export const sessionService = {
@@ -15,29 +15,13 @@ export const sessionService = {
     );
   },
 
-  async revokeSession(uid: string, sessionId: string) {
-    const session = await sessionRepository.findUserSessionBySessionId(
-      sessionId
-    );
-    if (!session || session.uid !== uid) {
-      throw new UnauthorizedError(
-        "Você não tem permissão para revogar essa sessão."
-      );
+  // A sessão atual só termina pelo logout: encerrá-la aqui deixaria o próprio dispositivo deslogado sem aviso.
+  async revokeSession(uid: string, sessionId: string, currentSessionId?: string) {
+    if (sessionId === currentSessionId) {
+      throw new ForbiddenError("A sessão atual não pode ser encerrada por aqui. Use Sair.");
     }
-
-    const sessions = await sessionRepository.revokeUserSessionById(sessionId);
-
-    if(!sessions) {
-      return null;
-    }
-
-    return formatUserSession(session);
+    await sessionRepository.deleteUserSession(uid, sessionId);
   },
 
-  async revokeAllOtherSessions(uid: string, currentSessionId: string) {
-    return await sessionRepository.revokeAllOtherSessions(
-      uid,
-      currentSessionId
-    );
-  },
+  revokeAllOtherSessions: sessionRepository.deleteAllOtherSessions,
 };

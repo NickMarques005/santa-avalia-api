@@ -17,6 +17,7 @@ import {
   handleFormBuilderPresenceDisconnect,
 } from "./events/formBuilderPresence.events";
 import { registerReportSocketEvents } from "./events/report.events";
+import { registerLiveEventsSocketEvents } from "./events/liveEvents.events";
 
 let io: IOServer | undefined;
 let adapterClients: Redis[] = [];
@@ -77,6 +78,7 @@ export const initializeSocket = (server: HttpServer | HttpsServer) => {
     registerCollaborationPresenceEvents(getSocketIO(), socket);
     registerFormBuilderPresenceEvents(getSocketIO(), socket);
     registerReportSocketEvents(getSocketIO(), socket);
+    registerLiveEventsSocketEvents(getSocketIO(), socket);
 
     socket.on("disconnect", () => {
       const afterDisconnect = getSocketIO().of("/").sockets.size;

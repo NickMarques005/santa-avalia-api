@@ -1,5 +1,5 @@
 import { FormAssignmentModel } from "../models/formAssignment.model";
-import { IFormAssignment } from "@app-types/models/formAssignment.model.types";
+import { IFormAssignedEvaluator, IFormAssignment } from "@app-types/models/formAssignment.model.types";
 import type { FormLinkedProjectSummary } from "@app-types/features/form/form.types";
 import { PipelineStage, Types } from "mongoose";
 import { FormModel } from "@domains/forms/models/form.model";
@@ -70,10 +70,8 @@ export const findProjectIdsWithAssignmentByEvent = async (eventId: string): Prom
 
 /**
  * IDs (string) de projetos do evento que têm ao menos 1 FormAssignment com
- * sessão designada (ProjectSessionAssignment) — é a base real do "Agendado"
- * de Project hoje (ver `computeProjectStatus`, que é stub até `Evaluation`
- * existir: `status` do schema não reflete nada de verdade ainda). Usado pelo
- * filtro/badge `isScheduled` em `listProjectsService`.
+ * sessão designada (ProjectSessionAssignment) — é a base do "Agendado" de
+ * Project. Usado pelo filtro/badge `isScheduled` em `listProjectsService`.
  */
 export const isProjectScheduled = async (projectId: string): Promise<boolean> => {
   const rows = await FormAssignmentModel.aggregate([
@@ -168,6 +166,24 @@ export const pullEvaluatorFromFormAssignments = async (assignmentIds: string[], 
   return result.modifiedCount;
 };
 
+/**
+ * Acrescenta o avaliador a um vínculo ABERTO de forma atômica: só se ele ainda não consta e o teto não foi atingido.
+ * `null` = nada mudou (já estava na lista, vínculo deixou de ser aberto ou lotou) — o chamador relê para dizer qual.
+ */
+export const pushEvaluatorIfRoom = (assignmentId: string, evaluator: IFormAssignedEvaluator, limit: number) =>
+  FormAssignmentModel.findOneAndUpdate(
+    {
+      _id: assignmentId,
+      accessMode: "open",
+      "gradedEvaluators.userId": { $ne: evaluator.userId },
+      $expr: { $lt: [{ $size: "$gradedEvaluators" }, limit] },
+    },
+    { $push: { gradedEvaluators: evaluator } },
+    { new: true },
+  )
+    .lean()
+    .exec();
+
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export interface FindFormAssignmentsForEventOpts {
@@ -238,6 +254,7 @@ export const findFormAssignmentsForEventPaged = async (opts: FindFormAssignments
             formStatus: "$form.status",
             formSnapshotUrl: "$form.formSnapshot.url",
             accessMode: 1,
+            openEvaluatorsLimit: 1,
             restrictedToSessionPeriod: 1,
             relativeWeight: 1,
             gradedEvaluators: 1,
@@ -297,6 +314,7 @@ export const findFormAssignmentByIdDenormalized = async (
         formStatus: "$form.status",
         formSnapshotUrl: "$form.formSnapshot.url",
         accessMode: 1,
+        openEvaluatorsLimit: 1,
         restrictedToSessionPeriod: 1,
         relativeWeight: 1,
         gradedEvaluators: 1,
@@ -333,4 +351,5 @@ export const FormAssignmentRepository = {
   deleteManyByIds: deleteFormAssignmentsByIds,
   findIdsByEvaluator: findFormAssignmentIdsByEvaluator,
   pullEvaluator: pullEvaluatorFromFormAssignments,
+  pushEvaluatorIfRoom,
 };

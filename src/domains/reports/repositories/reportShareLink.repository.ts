@@ -12,6 +12,9 @@ export const findReportShareLinkById = (id: string) => ReportShareLinkModel.find
 export const findActiveShareLinksByReportId = (reportId: string) =>
     ReportShareLinkModel.find({ reportId, status: "active" }).lean().exec();
 
+export const findShareLinksByReportId = (reportId: string) =>
+    ReportShareLinkModel.find({ reportId }).sort({ createdAt: -1 }).lean().exec();
+
 export const incrementShareLinkAccess = (id: Types.ObjectId, nowUsed: boolean) =>
     ReportShareLinkModel.findByIdAndUpdate(
         id,

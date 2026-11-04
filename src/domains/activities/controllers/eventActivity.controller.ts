@@ -4,6 +4,7 @@ import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
 import {
   parseActivityDateParam,
+  parseActivityFeed,
   parseActivityScope,
   parseActivitySearch,
   parseActivitySort,
@@ -24,6 +25,7 @@ export const eventActivityController = {
       page,
       limit,
       scope: parseActivityScope(req),
+      feed: parseActivityFeed(req),
       search: parseActivitySearch(req),
       sort: parseActivitySort(req),
       unreadOnly: parseActivityUnreadOnly(req),

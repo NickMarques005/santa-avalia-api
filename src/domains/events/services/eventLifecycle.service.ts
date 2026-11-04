@@ -1,3 +1,4 @@
+import { claimReportLogo } from "@domains/reports/helpers/reportLogoAssets.helper";
 import * as eventLifecycleRepo from "../repositories/eventLifecycle.repository";
 import * as eventCoreRepo from "../repositories/eventCore.repository";
 import * as eventMembersRepo from "../repositories/eventMembers.repository";
@@ -7,6 +8,7 @@ import { objectStorageService } from "@resources/storage/services/objectStorage.
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
 import { AcademicEvent } from "@app-types/features/event/event.types";
+import { isEventFinished } from "@app-types/features/event/event.structure.types";
 import { AcademicEventDocument } from "@app-types/models/event.model.types";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import generateEventSlug from "@utils/helpers/generate/generateResourceSlug.helper";
@@ -33,6 +35,7 @@ import { EVALUATION_PENDING_STATUSES, EVALUATION_STARTED_STATUSES } from "@app-t
 import type { EventReadinessIssue } from "@app-types/features/event/event.readiness.types";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { HttpError, UnprocessableEntityError } from "@utils/errors";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 /** Código devolvido quando publicar é recusado por pendências (o front abre o diálogo de pendências). */
 export const EVENT_NOT_READY_CODE = "EVENT_NOT_READY";
@@ -52,32 +55,32 @@ const EVENT_LIFECYCLE_ACTIVITY: Partial<
   archived: {
     kind: "event-archived",
     actorMessage: (actorName, eventName) =>
-      `${actorName} arquivou o evento "${eventName}".`,
-    fallbackMessage: (eventName) => `O evento "${eventName}" foi arquivado.`,
+      `${actorName} arquivou o evento ${bold(eventName)}.`,
+    fallbackMessage: (eventName) => `O evento ${bold(eventName)} foi arquivado.`,
   },
   unarchived: {
     kind: "event-unarchived",
     actorMessage: (actorName, eventName) =>
-      `${actorName} desarquivou o evento "${eventName}".`,
-    fallbackMessage: (eventName) => `O evento "${eventName}" foi desarquivado.`,
+      `${actorName} desarquivou o evento ${bold(eventName)}.`,
+    fallbackMessage: (eventName) => `O evento ${bold(eventName)} foi desarquivado.`,
   },
   deleted: {
     kind: "event-deleted",
     actorMessage: (actorName, eventName) =>
-      `${actorName} excluiu o evento "${eventName}".`,
-    fallbackMessage: (eventName) => `O evento "${eventName}" foi excluído.`,
+      `${actorName} excluiu o evento ${bold(eventName)}.`,
+    fallbackMessage: (eventName) => `O evento ${bold(eventName)} foi excluído.`,
   },
   published: {
     kind: "event-published",
     actorMessage: (actorName, eventName) =>
-      `${actorName} publicou o evento "${eventName}".`,
-    fallbackMessage: (eventName) => `O evento "${eventName}" foi publicado.`,
+      `${actorName} publicou o evento ${bold(eventName)}.`,
+    fallbackMessage: (eventName) => `O evento ${bold(eventName)} foi publicado.`,
   },
   unpublished: {
     kind: "event-unpublished",
     actorMessage: (actorName, eventName) =>
-      `${actorName} despublicou o evento "${eventName}".`,
-    fallbackMessage: (eventName) => `O evento "${eventName}" foi despublicado.`,
+      `${actorName} despublicou o evento ${bold(eventName)}.`,
+    fallbackMessage: (eventName) => `O evento ${bold(eventName)} foi despublicado.`,
   },
 };
 
@@ -385,11 +388,19 @@ const unpublishEventInternal = async (
   userId: string,
   opts: { override: boolean; kindOverride?: EventActivityKind },
 ) => {
-  // Evento que já terminou não volta a rascunho (ressuscitaria um encerrado/cancelado e o reagendaria).
+  // Só dá para despublicar antes de começar. Em andamento já há avaliadores trabalhando (e avaliações a apagar);
+  // terminado, voltar a rascunho ressuscitaria um encerrado/cancelado e o reagendaria. Vale também para o override
+  // de emergência — ele só contorna a guarda de avaliações, não o estado do evento.
   const current = await eventCoreRepo.findEventById(eventId);
-  if (current?.isPublished && (current.status === "completed" || current.status === "cancelled")) {
+  if (current?.isPublished && current.status === "in_progress") {
     throw new ConflictError(
-      `Evento ${current.status === "completed" ? "encerrado" : "cancelado"} não pode ser despublicado.`,
+      "Evento em andamento não pode ser despublicado — encerre ou cancele o evento.",
+      "EVENT_IN_PROGRESS",
+    );
+  }
+  if (current?.isPublished && (isEventFinished(current.status) || current.status === "cancelled")) {
+    throw new ConflictError(
+      `Evento ${isEventFinished(current.status) ? "encerrado" : "cancelado"} não pode ser despublicado.`,
       "EVENT_ALREADY_FINISHED",
     );
   }
@@ -461,6 +472,22 @@ export const deleteEvent = async (eventId: string, userId: string) => {
   if (!Types.ObjectId.isValid(eventId))
     throw new BadRequestError("ID inválido.");
 
+  // Excluir um evento em andamento derrubaria avaliações em curso; e resultados já publicados sumiriam da área
+  // pública — quem excluiu precisa antes encerrar o evento / despublicar os resultados (decisão explícita).
+  const current = await eventCoreRepo.findEventById(eventId);
+  if (current?.status === "in_progress") {
+    throw new ConflictError(
+      "Evento em andamento não pode ser excluído — encerre ou cancele o evento antes.",
+      "EVENT_IN_PROGRESS",
+    );
+  }
+  if (current && isEventFinished(current.status) && current.lifecycle?.resultsPublishedAt) {
+    throw new ConflictError(
+      "Os resultados deste evento estão publicados — despublique os resultados antes de excluir o evento.",
+      "EVENT_RESULTS_PUBLISHED",
+    );
+  }
+
   const user = await userRepo.findUserByUid(userId);
   const deleted = await eventLifecycleRepo.softDeleteEvent(
     eventId,
@@ -495,6 +522,21 @@ export const deleteEvent = async (eventId: string, userId: string) => {
  * Evento novo sempre nasce em "draft", sem period, só com o autor como
  * organizer/membro.
  */
+/** Copia as configurações; a cópia é dona da própria referência da logo dos relatórios (sem ela, soltar a do original apagaria a logo da cópia). */
+const copySettingsWithOwnLogo = async (source: any) => {
+  const settings = JSON.parse(JSON.stringify(source ?? {}));
+  const appearance = settings.reports?.appearance;
+  if (!appearance?.logoImageId) return settings;
+  try {
+    settings.reports.appearance = await claimReportLogo(appearance);
+  } catch (error) {
+    console.warn("(duplicateEvent) Logo dos relatórios não copiada:", error);
+    delete appearance.logoImageId;
+    delete appearance.logoUrl;
+  }
+  return settings;
+};
+
 export const duplicateEvent = async (
   eventId: string,
   userId: string,
@@ -545,7 +587,7 @@ export const duplicateEvent = async (
     memberIds: [user._id],
     disciplineIds: [],
     projectIds: [],
-    settings: JSON.parse(JSON.stringify(sourceAny.settings ?? {})),
+    settings: await copySettingsWithOwnLogo(sourceAny.settings),
     isPublished: false,
     isFeatured: false,
     status: "draft",

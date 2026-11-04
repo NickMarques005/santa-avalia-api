@@ -1,9 +1,9 @@
 import { IFormSection } from "@app-types/models/form.model.types";
-import { TEMP_FOLDER, UploadContext } from "@app-types/storage/storagePaths.types";
+import { TEMP_FOLDER, UploadContext, VideoContext } from "@app-types/storage/storagePaths.types";
 
 export interface ExtractedImageRef {
     imageId: string;
-    context: UploadContext;
+    context: UploadContext | VideoContext;
 }
 
 interface ExtractableDocument {
@@ -20,7 +20,7 @@ const TEMP_PREFIX = `${TEMP_FOLDER}/`;
 const pushIfPermanent = (
     refs: ExtractedImageRef[],
     imageId: string | null | undefined,
-    context: UploadContext,
+    context: UploadContext | VideoContext,
 ) => {
     // Ids ainda em temp/ nunca são "referência" pra fins de contagem — são
     // geridos só pelo job cleanupOrphanTempImages, nunca por este sistema.
@@ -48,6 +48,10 @@ export const extractImageIdsFromDocument = (doc: ExtractableDocument): Extracted
         for (const content of section.content ?? []) {
             if (content.type === "image") {
                 pushIfPermanent(refs, content.image?.imageId, "form-inline");
+            }
+            if (content.type === "video") {
+                // O `videoId` é a key do objeto no R2; entra na mesma contagem de referências das imagens.
+                pushIfPermanent(refs, content.video?.videoId, "form-video");
             }
             if (content.type === "question") {
                 pushIfPermanent(refs, content.inlineImage?.imageId, "form-inline");

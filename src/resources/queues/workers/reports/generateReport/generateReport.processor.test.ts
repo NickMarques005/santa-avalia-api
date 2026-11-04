@@ -14,15 +14,21 @@ vi.mock("@domains/reports/models/report.model", () => ({
 vi.mock("@domains/reports/services/reportAggregation.service", () => ({ aggregateReportData: vi.fn(async () => ({ rows: [] })) }));
 vi.mock("@domains/reports/services/reportFileRenderer.service", () => ({ renderReportFile: vi.fn(async () => Buffer.from("conteudo-do-pdf")) }));
 vi.mock("@resources/storage/services/reportStorage.service", () => ({
-  reportStorageService: { uploadReportFile: vi.fn(async () => undefined) },
+  reportStorageService: { uploadReportFile: vi.fn(async () => undefined), uploadReportPreview: vi.fn(async () => undefined) },
   buildReportStorageKey: vi.fn(() => "reports/r1.pdf"),
 }));
 vi.mock("@domains/events/helpers/loadEventWithMembers.helper", () => ({ getEventWithMembers: vi.fn(async () => null) }));
 vi.mock("@domains/reports/helpers/emitReportUpdate.helper", () => ({ emitReportUpdate: vi.fn() }));
+vi.mock("@domains/reports/services/reportReady.service", () => ({ announceReportReady: vi.fn(async () => undefined) }));
+vi.mock("@domains/assets/services/asset.service", () => ({ AssetService: { incrementAssetReference: vi.fn(async () => undefined) } }));
+vi.mock("@domains/events/services/eventMainTasks.service", () => ({ checkMainTaskProgressIfPending: vi.fn(async () => undefined) }));
 
 import { aggregateReportData } from "@domains/reports/services/reportAggregation.service";
 import { reportStorageService } from "@resources/storage/services/reportStorage.service";
 import { emitReportUpdate } from "@domains/reports/helpers/emitReportUpdate.helper";
+import { announceReportReady } from "@domains/reports/services/reportReady.service";
+import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
+import { AssetService } from "@domains/assets/services/asset.service";
 import { generateReportProcessor } from "./generateReport.processor";
 
 const makeReport = (over: FakeReport = {}): FakeReport => {
@@ -71,6 +77,50 @@ describe("idempotência", () => {
   });
 });
 
+describe("aparência (campo a campo)", () => {
+  const eventWith = (appearance: Record<string, unknown>) =>
+    vi.mocked(getEventWithMembers).mockResolvedValue({ settings: { reports: { appearance } } } as never);
+  const EVENT_LOGO = { logoImageId: "santaavalia/reports/logos/evento.png", logoUrl: "https://cdn.exemplo.com/evento.png" };
+  const OWN_LOGO = { logoImageId: "santaavalia/reports/logos/outra.png", logoUrl: "https://cdn.exemplo.com/outra.png" };
+
+  beforeEach(() => vi.mocked(AssetService.incrementAssetReference).mockClear());
+
+  it("override só da cor mantém a logo do evento e conta a referência do relatório", async () => {
+    eventWith({ primaryColor: "#111111", ...EVENT_LOGO });
+    state.report = makeReport({ eventId: "e1", appearance: { primaryColor: "#abcdef" } });
+
+    await generateReportProcessor(job({ reportId: "r1", persist: true }));
+
+    expect(state.report!.appearance).toEqual({ primaryColor: "#abcdef", ...EVENT_LOGO, showLogo: undefined, tableTheme: undefined });
+    expect(AssetService.incrementAssetReference).toHaveBeenCalledWith(EVENT_LOGO.logoImageId, "report-logo");
+  });
+
+  it("sem override usa o default do evento; logo própria vence a do evento (e não conta de novo — já foi contada no pedido)", async () => {
+    eventWith({ primaryColor: "#111111", ...EVENT_LOGO });
+    state.report = makeReport({ eventId: "e1", appearance: null });
+    await generateReportProcessor(job({ reportId: "r1", persist: true }));
+    expect(state.report!.appearance).toMatchObject({ primaryColor: "#111111", ...EVENT_LOGO });
+
+    vi.mocked(AssetService.incrementAssetReference).mockClear();
+    state.report = makeReport({ eventId: "e1", appearance: { ...OWN_LOGO, tableTheme: "ocean" } });
+    await generateReportProcessor(job({ reportId: "r1", persist: true }));
+    expect(state.report!.appearance).toMatchObject({ primaryColor: "#111111", ...OWN_LOGO, tableTheme: "ocean" });
+    expect(AssetService.incrementAssetReference).not.toHaveBeenCalled();
+  });
+
+  it("\"sem logo\" no evento vale para os relatórios dele; a geração pode sobrescrever", async () => {
+    eventWith({ ...EVENT_LOGO, showLogo: false });
+    state.report = makeReport({ eventId: "e1", appearance: null });
+    await generateReportProcessor(job({ reportId: "r1", persist: true }));
+    expect(state.report!.appearance).toMatchObject({ showLogo: false, logoImageId: undefined });
+    expect(AssetService.incrementAssetReference).not.toHaveBeenCalled();
+
+    state.report = makeReport({ eventId: "e1", appearance: { ...OWN_LOGO, showLogo: true } });
+    await generateReportProcessor(job({ reportId: "r1", persist: true }));
+    expect(state.report!.appearance).toMatchObject({ showLogo: true, ...OWN_LOGO });
+  });
+});
+
 describe("geração", () => {
   it("requested → generating (tentativa 1) → persisted, e avisa a room a cada mudança", async () => {
     await generateReportProcessor(job({ reportId: "r1", persist: true }));
@@ -109,19 +159,49 @@ describe("geração", () => {
     expect(state.report!.status).toBe("persisted");
   });
 
-  it("falha na geração: marca `failed` com a mensagem e ainda conta a tentativa (o job não quebra)", async () => {
+  it("falha na geração: marca `failed` com mensagem segura (sem o texto do erro) e ainda conta a tentativa (o job não quebra)", async () => {
     vi.mocked(aggregateReportData).mockRejectedValueOnce(new Error("agregação quebrou"));
 
     await expect(generateReportProcessor(job({ reportId: "r1", persist: true }))).resolves.toBeUndefined();
 
     expect(state.history).toEqual(["generating", "failed"]);
-    expect(state.report).toMatchObject({ status: "failed", errorMessage: "agregação quebrou", generationAttempts: 1 });
+    expect(state.report).toMatchObject({
+      status: "failed",
+      errorMessage: "Não foi possível gerar o relatório. Tente novamente.",
+      generationAttempts: 1,
+    });
+    expect(state.report!.errorMessage).not.toContain("agregação quebrou");
     expect(reportStorageService.uploadReportFile).not.toHaveBeenCalled();
   });
 
-  it("falha desconhecida (não-Error) ganha mensagem padrão", async () => {
+  it("falha desconhecida (não-Error) também ganha a mensagem padrão", async () => {
     vi.mocked(aggregateReportData).mockRejectedValueOnce("string solta");
     await generateReportProcessor(job({ reportId: "r1", persist: true }));
-    expect(state.report!.errorMessage).toBe("Falha desconhecida na geração do relatório.");
+    expect(state.report!.errorMessage).toBe("Não foi possível gerar o relatório. Tente novamente.");
+  });
+});
+
+describe("anúncio do relatório pronto (D7.10)", () => {
+  it("depois de gerar, anuncia com o estado final do documento", async () => {
+    state.report = makeReport({ title: "Relatório do evento", autoGenerated: true, eventId: "ev1", eventName: "Feira", createdBy: "u1" });
+
+    await generateReportProcessor(job({ reportId: "r1", persist: true }));
+
+    expect(announceReportReady).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "r1", status: "persisted", autoGenerated: true, eventId: "ev1", createdBy: "u1", title: "Relatório do evento" }),
+    );
+  });
+
+  it("falha na geração NÃO anuncia", async () => {
+    vi.mocked(aggregateReportData).mockRejectedValueOnce(new Error("quebrou"));
+    await generateReportProcessor(job({ reportId: "r1", persist: true }));
+    expect(announceReportReady).not.toHaveBeenCalled();
+  });
+
+  it("erro ao anunciar nunca derruba nem desfaz o relatório gerado", async () => {
+    vi.mocked(announceReportReady).mockRejectedValueOnce(new Error("redis fora"));
+
+    await expect(generateReportProcessor(job({ reportId: "r1", persist: true }))).resolves.toBeUndefined();
+    expect(state.report!.status).toBe("persisted");
   });
 });

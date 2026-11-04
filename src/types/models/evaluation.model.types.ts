@@ -15,7 +15,9 @@ export const EVALUATION_STATUSES = [
     "not_evaluated",
     "no_show",
 ] as const;
-export type EvaluationStatus = (typeof EVALUATION_STATUSES)[number];
+// `overdue` NUNCA é gravado (fora de EVALUATION_STATUSES/enum do Mongo): é só a visão derivada de uma avaliação não
+// iniciada cuja sessão já terminou — ver `deriveEvaluationStatus`.
+export type EvaluationStatus = (typeof EVALUATION_STATUSES)[number] | "overdue";
 
 /** Status terminais — condição para abrir um novo round (RDN Tarefa 4, 4.2). */
 export const EVALUATION_TERMINAL_STATUSES: EvaluationStatus[] = ["completed", "not_evaluated", "no_show"];
@@ -77,6 +79,21 @@ export interface IEvaluationAnswer {
     notes?: string;
 }
 
+/**
+ * Registro de um arquivo enviado numa questão `file_upload`. A resposta guarda só o `id` (nunca nome/tipo vindos do
+ * cliente); o objeto no storage privado tem chave derivada (`evaluationAttachmentKey`), por isso não há `key` aqui.
+ */
+export interface IEvaluationAttachment {
+    id: string;
+    questionId: string;
+    /** Nome original já sanitizado — só exibição/download, nunca usado em caminho. */
+    name: string;
+    size: number;
+    /** Sempre um tipo da lista fixa (`ATTACHMENT_MIME_TYPES`), conferido pelos magic bytes no upload. */
+    mimeType: string;
+    uploadedAt: Date;
+}
+
 export const EVALUATION_GRADE_SOURCES = ["calculated", "manual"] as const;
 export type EvaluationGradeSource = (typeof EVALUATION_GRADE_SOURCES)[number];
 
@@ -94,6 +111,8 @@ export interface IEvaluation {
     evaluatorId: Types.ObjectId;
     round: number;
     answers: IEvaluationAnswer[];
+    /** Arquivos das questões `file_upload` (as respostas apontam para estes pelo `id`). */
+    attachments?: IEvaluationAttachment[];
     generalFeedback?: string;
     status: EvaluationStatus;
     /** Snapshot de FormAssignedEvaluator.scheduledAt na criação — só contexto Evento. */
@@ -109,6 +128,10 @@ export interface IEvaluation {
     /** Marcadores internos dos avisos ao avaliador (#15 sessão abriu / #16 lembrete de pendências) — ver `evaluationReminders.service`. */
     availableNotifiedAt?: Date | null;
     pendingReminderSentAt?: Date | null;
+    /** O avaliador começou (1º autosave/envio) DEPOIS que a sessão do vínculo terminou — vira "enviada com atraso". */
+    startedLate?: boolean;
+    /** Quando foi enviada (`completed`); `null` se não enviada/reaberta. Legadas sem o campo: usar `updatedAt`. */
+    submittedAt?: Date | null;
     /** Nota final na escala do formulário. `null` = sem nota (formulário sem pontuação nem nota manual) — NUNCA 0 por ausência. */
     finalGrade?: number | null;
     /** Snapshot (0–100) de `finalGrade` na escala vigente no envio — é o que a consolidação lê (a escala do form pode mudar depois). */

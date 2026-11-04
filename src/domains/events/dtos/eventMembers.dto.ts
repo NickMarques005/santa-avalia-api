@@ -49,6 +49,7 @@ export interface EventMemberListItemResponse {
   id: string;
   uid: string;
   name: string;
+  username?: string;
   avatar?: string | null;
   role: string;
   isOrganizer: boolean;

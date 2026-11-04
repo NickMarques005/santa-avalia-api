@@ -12,6 +12,7 @@ import {
 } from "../repositories/evaluationReminders.repository";
 import { notifyEvaluationsAvailable, notifyPendingEvaluations } from "./evaluationNotifications.service";
 import { computeReminderCutoffs, groupByEvaluator } from "../utils/evaluationReminder.helper";
+import { resolveEventSettings } from "@domains/events/helpers/resolveEventSettings";
 
 /**
  * Varreduras do loop de manutenção para os avisos ao avaliador (Fase 4a-7): #15 "a sessão abriu" e #16 "lembrete de
@@ -74,7 +75,8 @@ export const runEvaluationAvailableSweep = async (now: Date = new Date()): Promi
 
 /** #16 — lembrete de pendências: no máximo 1 por avaliador/evento a cada 24 h, só para avaliação com 3 h de existência. */
 export const runPendingReminderSweep = async (now: Date = new Date()): Promise<EvaluationSweepReport> => {
-    const events = await findLiveEvents();
+    // O evento pode desligar a cobrança (`notifications.reminders.pendingEvaluations`); ligada por padrão.
+    const events = (await findLiveEvents()).filter((event) => resolveEventSettings(event.settings).notifications.reminders.pendingEvaluations);
     if (events.length === 0) return { candidates: 0, sent: 0 };
     const eventNameById = new Map(events.map((event) => [event.id, event.name]));
 

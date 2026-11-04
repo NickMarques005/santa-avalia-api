@@ -3,7 +3,7 @@ export interface UserSessionData {
   sessionId: string;
   ipAddress: string;
   userAgent: string;
-  isRevoked: boolean;
+  expiresAt: Date;
   createdAt?: Date;
   updatedAt?: Date;
   lastAccess: Date;
@@ -19,10 +19,13 @@ export interface FormattedUserSession {
   sessionId: string;
   signedIn: Date;
   lastAccess: Date;
+  expiresAt: Date;
   isCurrent: boolean;
-  isRevoked: boolean;
-  deviceType: "desktop" | "mobile";
-  deviceName: string;
+  deviceType: "desktop" | "mobile" | "tablet" | "unknown";
+  browser?: string;
+  browserVersion?: string;
+  os?: string;
+  osVersion?: string;
   deviceLocation?: string;
   ipAddress: string;
 }

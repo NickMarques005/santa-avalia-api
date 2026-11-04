@@ -24,18 +24,19 @@ router.get("/", formController.retrieveAllForms);
 router.post("/from-template/:templateId", formController.useTemplate);
 
 // Segmentos estáticos — precisam vir antes de "/:id", senão Express casa
-// "/me", "/recent", "/stats", "/builder-stats" e "/view/:viewToken" como se
+// "/me", "/recent", "/overview", "/builder-stats" e "/view/:viewToken" como se
 // fossem o parâmetro :id.
 router.get("/me", formController.retrieveMyForms);
 router.get("/recent", formController.retrieveRecentForms);
 router.get("/importable-recent", formController.retrieveImportableRecentForms);
 router.get("/importable-events", formController.retrieveImportableEventFolders);
 router.get("/import-items", formController.retrieveFormItemsForImport);
-router.get("/stats", formController.retrieveFormsStats);
+router.get("/overview", formController.retrieveFormsOverview);
 router.get("/builder-stats", formController.retrieveBuilderStats);
 router.get("/view/:viewToken", formController.retrieveFormByViewToken);
 
 router.get("/:id", formController.retrieveFormById);
+router.get("/:id/videos/:videoFile/url", formController.getVideoUrl);
 router.patch("/:id", formController.updateForm);
 router.delete("/:id", formController.deleteForm);
 router.post("/:id/duplicate", formController.duplicateForm);

@@ -50,7 +50,42 @@ export interface LiveProjectsInput {
   scoped: boolean;
 }
 
-const ONGOING_STATUSES = new Set(["in_progress", "paused"]);
+const ONGOING_STATUSES = new Set(["in_progress"]);
+
+export interface ProjectEvaluationTally {
+  totalEvaluations: number;
+  completedEvaluations: number;
+  hasOngoing: boolean;
+}
+
+/**
+ * Agregado das avaliações de UM projeto a partir dos vínculos dele: cada avaliador de cada vínculo é 1 avaliação
+ * (`total` pela CONFIGURAÇÃO) e `completed`/`ongoing` olham a rodada mais recente (`latest`, ver
+ * `latestEvaluationByKey`). `include` recorta os avaliadores considerados (visão restrita = só os do próprio usuário).
+ * Fonte única do agregado — o live e a aba "Geral" usam esta função + `resolveLiveProjectState`.
+ */
+export const tallyProjectEvaluations = (
+  assignments: LiveRawFormAssignment[],
+  latest: Map<string, Pick<LiveEvaluationSummary, "status">>,
+  include: (evaluator: LiveRawFormAssignment["gradedEvaluators"][number]) => boolean = () => true,
+): ProjectEvaluationTally => {
+  let totalEvaluations = 0;
+  let completedEvaluations = 0;
+  let hasOngoing = false;
+
+  for (const assignment of assignments) {
+    for (const evaluator of assignment.gradedEvaluators) {
+      if (!include(evaluator)) continue;
+
+      totalEvaluations += 1;
+      const status = latest.get(`${assignment.id}:${evaluator.userId}`)?.status;
+      if (status === "completed") completedEvaluations += 1;
+      else if (status && ONGOING_STATUSES.has(status)) hasOngoing = true;
+    }
+  }
+
+  return { totalEvaluations, completedEvaluations, hasOngoing };
+};
 
 const toGroupMember = (member: LiveProjectRecord["groupMembers"][number]): LiveProjectGroupMember => ({
   id: member.id,
@@ -85,23 +120,14 @@ export const buildLiveProjectItems = (input: LiveProjectsInput): LiveProjectItem
   return input.projects.map((project) => {
     const assignments = assignmentsByProject.get(project.id) ?? [];
 
-    let totalEvaluations = 0;
-    let completedEvaluations = 0;
-    let hasOngoing = false;
-    let isAssignedToMe = false;
-
-    for (const assignment of assignments) {
-      for (const evaluator of assignment.gradedEvaluators) {
-        const mine = currentEvaluatorId !== null && evaluator.userId === currentEvaluatorId;
-        if (mine) isAssignedToMe = true;
-        if (scoped && !mine) continue;
-
-        totalEvaluations += 1;
-        const status = latest.get(`${assignment.id}:${evaluator.userId}`)?.status;
-        if (status === "completed") completedEvaluations += 1;
-        else if (status && ONGOING_STATUSES.has(status)) hasOngoing = true;
-      }
-    }
+    const isMine = (evaluator: LiveRawFormAssignment["gradedEvaluators"][number]) =>
+      currentEvaluatorId !== null && evaluator.userId === currentEvaluatorId;
+    const isAssignedToMe = assignments.some((assignment) => assignment.gradedEvaluators.some(isMine));
+    const { totalEvaluations, completedEvaluations, hasOngoing } = tallyProjectEvaluations(
+      assignments,
+      latest,
+      scoped ? isMine : undefined,
+    );
 
     const sessionIds = [...new Set(assignments.flatMap((assignment) => sessionByAssignment.get(assignment.id) ?? []))];
 

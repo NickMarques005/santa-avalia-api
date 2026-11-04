@@ -4,6 +4,7 @@ import * as lastSeenRepo from "../repositories/activityLastSeen.repository";
 import {
   EventActivity,
   EventActivityScope,
+  LIVE_FEED_ACTIVITY_KINDS,
 } from "@app-types/features/activity/activity.types";
 import {
   ResourceActivityAction,
@@ -17,6 +18,7 @@ export interface ActivityFeedFilters {
   page?: number;
   limit?: number;
   scope?: EventActivityScope;
+  feed?: "live";
   search?: string;
   sort?: "recent" | "oldest";
   unreadOnly?: boolean;
@@ -85,6 +87,7 @@ const buildPage = async (
     {
       eventIds,
       scope: filters.scope,
+      kinds: filters.feed === "live" ? LIVE_FEED_ACTIVITY_KINDS : undefined,
       search: filters.search,
       startDate: filters.startDate ? new Date(filters.startDate) : undefined,
       endDate: filters.endDate ? new Date(filters.endDate) : undefined,

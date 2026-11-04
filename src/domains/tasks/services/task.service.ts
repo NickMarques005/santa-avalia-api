@@ -28,6 +28,7 @@ import {
 } from "@resources/queues/workers/system/taskDueReminder/taskDueReminder.job";
 import { createEntityFormatter } from "@utils/helpers/format/entityFormatter.helper";
 import { ForbiddenError, NotFoundError } from "@utils/errors";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 /**
  * Populate (assignees/assignedBy/confirmedBy) chega como {id,name,username,avatar}
@@ -165,7 +166,7 @@ export const createTaskService = async (opts: CreateTaskOpts): Promise<Task> => 
   const populated = await TaskRepository.findByIdLean(String(created._id));
   const taskOut = fmt<Task>(populated);
 
-  notifyTaskChange(taskOut, createdBy, "task_created", "task-created", `Tarefa "${taskOut.title}" foi criada.`);
+  notifyTaskChange(taskOut, createdBy, "task_created", "task-created", `Tarefa ${bold(taskOut.title)} foi criada.`);
   if (assignees.length > 0) {
     notifyNewAssignees(taskOut, assignees, createdBy);
   }
@@ -234,7 +235,7 @@ export const updateTaskService = async (id: string, updates: UpdateTaskInput, ac
   if (!updated) throw new NotFoundError("Tarefa não encontrada.");
   const taskOut = fmt<Task>(updated);
 
-  notifyTaskChange(taskOut, actorUid, "task_updated", "task-updated", `Tarefa "${taskOut.title}" foi atualizada.`);
+  notifyTaskChange(taskOut, actorUid, "task_updated", "task-updated", `Tarefa ${bold(taskOut.title)} foi atualizada.`);
   if (addedAssigneeIds.length > 0) {
     notifyNewAssignees(taskOut, addedAssigneeIds, actorUid);
   }
@@ -278,7 +279,7 @@ export const updateTaskStatusService = async (id: string, status: TaskStatus, ac
     actorUid,
     "task_status_changed",
     kind,
-    `Tarefa "${taskOut.title}" foi ${STATUS_MESSAGE_VERB[status]}.`,
+    `Tarefa ${bold(taskOut.title)} foi ${STATUS_MESSAGE_VERB[status]}.`,
   );
 
   rescheduleDueReminder(taskOut).catch((err) =>
@@ -315,7 +316,7 @@ export const updateTaskChecklistItemService = async (
     actorUid,
     "task_updated",
     "task-updated",
-    `Item "${item.label}" do checklist da tarefa "${taskOut.title}" foi ${done ? "concluído" : "reaberto"}.`,
+    `Item ${bold(item.label)} do checklist da tarefa ${bold(taskOut.title)} foi ${done ? "concluído" : "reaberto"}.`,
   );
 
   return taskOut;
@@ -336,7 +337,7 @@ export const deleteTaskService = async (id: string, actorUid: string): Promise<T
   const taskOut = fmt<Task>(deleted);
 
   cancelTaskDueJob(id).catch((err) => console.error("(deleteTaskService) Falha ao cancelar lembrete de prazo:", err));
-  notifyTaskChange(taskOut, actorUid, "task_deleted", "task-deleted", `Tarefa "${taskOut.title}" foi removida.`);
+  notifyTaskChange(taskOut, actorUid, "task_deleted", "task-deleted", `Tarefa ${bold(taskOut.title)} foi removida.`);
 
   return taskOut;
 };

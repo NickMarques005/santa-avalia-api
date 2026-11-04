@@ -1,10 +1,24 @@
+import { DateTime } from "luxon";
+import { parseDeadlineInstant } from "../helpers/eventDeadline.helper";
 import { Types } from "mongoose";
 import * as eventCoreRepo from "../repositories/eventCore.repository";
 import * as projectRepo from "../../projects/repositories/project.repository";
 import { FormRepository } from "../../forms/repositories/form.repository";
 import { FormAssignmentRepository } from "../../formAssignments/repositories/formAssignment.repository";
 import { ProjectSessionAssignmentRepository } from "../../eventSessions/repositories/projectSessionAssignment.repository";
+import { EventSessionRepository } from "../../eventSessions/repositories/eventSession.repository";
 import { DEFAULT_EVENT_TIMEZONE } from "../helpers/effectiveEventDates.helper";
+import {
+  findEvaluatorScheduleViolations,
+  formatScheduleDay,
+  formatScheduleMoment,
+  type EvaluatorScheduleViolation,
+  type ScheduleCheckPeriod,
+  type ScheduleCheckSession,
+} from "../helpers/evaluatorScheduleWindow.helper";
+import { buildEvaluatorConflictItems } from "../helpers/evaluatorConflictReadiness.helper";
+import { loadConflictedPairs } from "@domains/evaluations/services/evaluatorConflict.service";
+import { resolveGradeMode } from "@domains/evaluations/utils/scoring/gradeMode.helper";
 import { BadRequestError, NotFoundError } from "@utils/errors";
 import type { EventPublishSchedule } from "@app-types/features/event/event.socket.types";
 import type {
@@ -30,7 +44,7 @@ type ReadinessEventSource = {
   memberIds?: Array<Types.ObjectId | string>;
   organizerIds?: Array<Types.ObjectId | string>;
   settings?: {
-    registration?: { enabled?: boolean; registrationDeadline?: string | null };
+    registration?: { enabled?: boolean; registrationDeadline?: string | null; maxParticipants?: number | null };
     evaluation?: { sessionMode?: "assigned" | "free" };
   };
 };
@@ -164,6 +178,19 @@ export const computeEventReadiness = async (
     if (formIds.length > 0) {
       const forms = await FormRepository.findStatusesByIds(formIds);
       const statusByForm = new Map(forms.map((f) => [String(f._id), f.status]));
+      // Informativo (não bloqueia): formulário sem nota não entra no resultado/ranking do evento (Fase 4b-6).
+      const ungradedForms = forms.filter((f) => resolveGradeMode((f as { settings?: Parameters<typeof resolveGradeMode>[0] }).settings) === "none");
+      if (ungradedForms.length > 0) {
+        const allUngraded = ungradedForms.length === forms.length;
+        warning(
+          "forms_without_grade",
+          "forms",
+          allUngraded
+            ? "Nenhum formulário vinculado gera nota — o evento não terá nota final nem ranking (as respostas continuam sendo coletadas)."
+            : `${ungradedForms.length} ${plural(ungradedForms.length, "formulário vinculado não gera nota", "formulários vinculados não geram nota")} — ${plural(ungradedForms.length, "ele não entra", "eles não entram")} no resultado e no ranking do evento.`,
+          { items: ungradedForms.map((f) => ({ id: String(f._id), name: ((f as { title?: string }).title ?? "Formulário") as string })), count: ungradedForms.length },
+        );
+      }
       const unpublishedForms = formIds.filter((id) => statusByForm.get(id) !== "published");
       if (unpublishedForms.length > 0) {
         blocker(
@@ -208,19 +235,91 @@ export const computeEventReadiness = async (
       );
     }
 
-    // Sessões designadas (só quando o modo exige)
-    if ((event.settings?.evaluation?.sessionMode ?? "free") === "assigned" && activeAssignments.length > 0) {
+    // Sessões designadas (só quando o modo exige). Só vínculo restrito ao período da sessão depende dela: sem a
+    // restrição a avaliação roda durante o período do evento e a sessão é apenas informativa (ver evaluateAvailability).
+    const sessionBound = activeAssignments.filter((a) => a.restrictedToSessionPeriod !== false);
+    if ((event.settings?.evaluation?.sessionMode ?? "free") === "assigned" && sessionBound.length > 0) {
       const psa = await ProjectSessionAssignmentRepository.findByFormAssignmentIds(
-        activeAssignments.map((a) => String(a._id)),
+        sessionBound.map((a) => String(a._id)),
       );
       const assigned = new Set(psa.map((s) => String(s.formAssignmentId)));
-      const unassigned = activeAssignments.filter((a) => !assigned.has(String(a._id)));
+      const unassigned = sessionBound.filter((a) => !assigned.has(String(a._id)));
       if (unassigned.length > 0) {
         blocker(
           "sessions_unassigned",
           "sessions",
-          `${unassigned.length} ${plural(unassigned.length, "vínculo formulário×projeto ainda não foi designado a nenhuma sessão", "vínculos formulário×projeto ainda não foram designados a nenhuma sessão")}.`,
+          `${unassigned.length} ${plural(unassigned.length, "vínculo formulário×projeto restrito ao período da sessão ainda não foi designado a nenhuma sessão", "vínculos formulário×projeto restritos ao período da sessão ainda não foram designados a nenhuma sessão")}.`,
           { count: unassigned.length },
+        );
+      }
+    }
+
+    // Horário marcado dos avaliadores dentro da janela do vínculo (sessão designada ou, sem ela, o período do
+    // evento) — a validação client-side só roda ao salvar o vínculo/mover de sessão, então o horário pode ter
+    // ficado incompatível depois (período alterado, sessão sincronizada). Ver evaluatorScheduleWindow.helper.
+    const withSchedule = activeAssignments.filter((a) => a.gradedEvaluators?.some((e) => e.scheduledAt));
+    if (withSchedule.length > 0) {
+      const sessionAssignments = await ProjectSessionAssignmentRepository.findByFormAssignmentIds(
+        withSchedule.map((a) => String(a._id)),
+      );
+      const scheduleSessions = await EventSessionRepository.findByIds(
+        sessionAssignments.map((sa) => String(sa.eventSessionId)),
+      );
+      const sessionById = new Map(scheduleSessions.map((s) => [String(s._id), s]));
+      const sessionByAssignmentId = new Map<string, ScheduleCheckSession>();
+      for (const sa of sessionAssignments) {
+        const found = sessionById.get(String(sa.eventSessionId));
+        if (found) sessionByAssignmentId.set(String(sa.formAssignmentId), found);
+      }
+
+      const schedulePeriod = (event.period ?? null) as ScheduleCheckPeriod | null;
+      const zone = schedulePeriod?.timezone || DEFAULT_EVENT_TIMEZONE;
+      const violations = findEvaluatorScheduleViolations({
+        assignments: withSchedule.map((a) => ({
+          id: String(a._id),
+          projectId: String(a.projectId),
+          restrictedToSessionPeriod: a.restrictedToSessionPeriod,
+          evaluators: (a.gradedEvaluators ?? []).map((e) => ({
+            userId: String(e.userId),
+            name: e.name,
+            scheduledAt: e.scheduledAt,
+          })),
+        })),
+        sessionByAssignmentId,
+        period: schedulePeriod,
+      });
+
+      const toViolationItem = (v: EvaluatorScheduleViolation): EventReadinessItem => {
+        const project = projectName.get(v.projectId) ?? v.projectId;
+        const marked = `marcado para ${formatScheduleMoment(v.scheduledAt, zone)}`;
+        const window = v.session
+          ? `sessão de ${formatScheduleMoment(v.session.startsAt, zone)} a ${formatScheduleMoment(v.session.endsAt, zone)}`
+          : schedulePeriod?.startDate
+            ? `evento de ${formatScheduleDay(schedulePeriod.startDate)} a ${formatScheduleDay(schedulePeriod.endDate || schedulePeriod.startDate)}`
+            : "";
+        return {
+          id: `${v.formAssignmentId}:${v.userId}`,
+          name: v.name,
+          detail: [project, marked, window].filter(Boolean).join(" · "),
+        };
+      };
+
+      const outsideSession = violations.filter((v) => v.kind === "session");
+      if (outsideSession.length > 0) {
+        blocker(
+          "evaluator_schedule_outside_session",
+          "form_assignments",
+          `${outsideSession.length} ${plural(outsideSession.length, "horário de avaliador marcado fora do período da sessão", "horários de avaliadores marcados fora do período da sessão")} — ajuste o horário do avaliador ou mude o formulário de sessão.`,
+          { items: outsideSession.map(toViolationItem), count: outsideSession.length },
+        );
+      }
+      const outsidePeriod = violations.filter((v) => v.kind === "period");
+      if (outsidePeriod.length > 0) {
+        blocker(
+          "evaluator_schedule_outside_period",
+          "form_assignments",
+          `${outsidePeriod.length} ${plural(outsidePeriod.length, "horário de avaliador marcado fora do período do evento", "horários de avaliadores marcados fora do período do evento")} — ajuste o horário do avaliador.`,
+          { items: outsidePeriod.map(toViolationItem), count: outsidePeriod.length },
         );
       }
     }
@@ -252,6 +351,57 @@ export const computeEventReadiness = async (
         }
       }
     }
+
+    // Conflito de interesse: avaliador integrante do grupo do projeto que avaliaria. Criar/editar o vínculo já barra
+    // (formAssignment.service); isto pega dado anterior à regra ou grupo que ganhou o avaliador depois.
+    const conflictItems = buildEvaluatorConflictItems(activeAssignments, await loadConflictedPairs(activeAssignments), projectName);
+    if (conflictItems.length > 0) {
+      blocker(
+        "evaluator_is_project_member",
+        "form_assignments",
+        `${conflictItems.length} ${plural(conflictItems.length, "avaliador é integrante do grupo do projeto que avaliaria", "avaliadores são integrantes do grupo do projeto que avaliariam")} — troque o avaliador do vínculo.`,
+        { items: conflictItems, count: conflictItems.length },
+      );
+    }
+  }
+
+  const sessionCount = await EventSessionRepository.countByEventId(eventId);
+
+  // ── Sessões desatualizadas ──────────────────────────────────────────────
+  // Com itens designados, a janela de avaliação desses itens segue o horário da sessão ANTIGA
+  // (evaluation.service lê a sessão designada, desatualizada ou não) — bloqueia. Sem itens (só dados
+  // próprios como título/local) é lixo a resolver, mas não muda nenhuma avaliação — só avisa.
+  const outdatedSessions = await EventSessionRepository.findOrphanedByEventId(eventId);
+  if (outdatedSessions.length > 0) {
+    const assignedSessionIds = new Set(
+      await ProjectSessionAssignmentRepository.distinctAssignedSessionIdsByEvent(eventId),
+    );
+    const toItem = (s: { _id: unknown; title?: string | null; date?: string }): EventReadinessItem => {
+      const [y, m, d] = (s.date ?? "").split("-");
+      return {
+        id: String(s._id),
+        name: s.title?.trim() || (y && m && d ? `Sessão de ${d}/${m}/${y}` : "Sessão sem nome"),
+      };
+    };
+    const withItems = outdatedSessions.filter((s) => assignedSessionIds.has(String(s._id)));
+    const withoutItems = outdatedSessions.filter((s) => !assignedSessionIds.has(String(s._id)));
+
+    if (withItems.length > 0) {
+      blocker(
+        "sessions_orphaned_assigned",
+        "sessions",
+        `${withItems.length} ${plural(withItems.length, "sessão desatualizada ainda tem itens designados", "sessões desatualizadas ainda têm itens designados")} — sincronize com uma sessão atual ou remova.`,
+        { items: withItems.map(toItem), count: withItems.length },
+      );
+    }
+    if (withoutItems.length > 0) {
+      warning(
+        "sessions_orphaned",
+        "sessions",
+        `${withoutItems.length} ${plural(withoutItems.length, "sessão desatualizada com informações próprias", "sessões desatualizadas com informações próprias")}.`,
+        { items: withoutItems.map(toItem), count: withoutItems.length },
+      );
+    }
   }
 
   // ── Avisos (não bloqueiam) ──────────────────────────────────────────────
@@ -271,12 +421,27 @@ export const computeEventReadiness = async (
     warning(
       "registration_without_deadline",
       "settings",
-      "As inscrições estão abertas mas sem prazo — elas continuarão abertas durante o evento.",
+      "As inscrições estão abertas mas sem prazo — só fecham quando o evento for publicado.",
+    );
+  }
+  const deadlineAt = parseDeadlineInstant(registration?.registrationDeadline);
+  const eventEnd = toDate(event.effectiveEndAt);
+  if (registration?.enabled && deadlineAt && eventEnd && deadlineAt.getTime() > DateTime.fromJSDate(eventEnd, { zone: DEFAULT_EVENT_TIMEZONE }).endOf("day").toMillis()) {
+    warning("registration_deadline_after_event", "settings", "O prazo de inscrição é depois do fim do evento.");
+  }
+  const maxParticipants = registration?.maxParticipants;
+  const memberCount = (event.memberIds ?? []).length;
+  if (registration?.enabled && maxParticipants != null && memberCount > maxParticipants) {
+    warning(
+      "registration_capacity_below_members",
+      "settings",
+      `O limite de vagas (${maxParticipants}) é menor que o número atual de membros (${memberCount}) — novas inscrições ficam bloqueadas.`,
     );
   }
 
   return {
     canPublish: !issues.some((i) => i.severity === "blocker"),
+    facts: { projectCount: projects.length, assignmentCount: activeAssignments.length, sessionCount },
     issues,
     schedule: computePublishSchedule(event, now),
     timezone: DEFAULT_EVENT_TIMEZONE,

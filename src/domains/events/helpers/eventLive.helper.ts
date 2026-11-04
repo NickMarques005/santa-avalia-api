@@ -3,6 +3,7 @@ import { EventSettings } from "@app-types/features/event/event.settings.types";
 import { EventPeriod, SlotMeta } from "@app-types/features/period/period.types";
 import { EventSession } from "@app-types/features/eventSession/eventSession.types";
 import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { SessionWindow, deriveEvaluationStatus, evaluateAvailability } from "@domains/evaluations/utils/evaluationAvailability.helper";
 import { checkEventPermission } from "./checkEventPermission.helper";
 import {
   EventLiveDashboardStats,
@@ -38,6 +39,8 @@ export const buildLivePermissions = (event: AcademicEvent, uid: string): EventLi
     canGenerateReports: can("canGenerateReports"),
     canManageLifecycle: can("canPublish"),
     canViewAlerts: canViewAllLiveEvaluations(event, uid),
+    canViewResults: can("canManageEvaluations"),
+    canManageEvaluations: can("canManageEvaluations"),
   };
 };
 
@@ -48,10 +51,30 @@ export interface EvaluationStatusByProjectRow {
 }
 
 /**
+ * Quantas avaliações NÃO iniciadas (gravadas scheduled/available) estão atrasadas AGORA: a sessão do vínculo já
+ * terminou e o vínculo é restrito ao período. `windows` = restrição + janela por vínculo (`loadAvailabilityContext`).
+ */
+export const countOverdueEvaluations = (
+  rows: { formAssignmentId: string; status: EvaluationStatus; count: number }[],
+  windows: Map<string, { restricted: boolean; window: SessionWindow | null }>,
+  now: Date,
+): number =>
+  rows.reduce((total, row) => {
+    const entry = windows.get(row.formAssignmentId);
+    if (!entry) return total;
+    const status = deriveEvaluationStatus(row.status, evaluateAvailability(entry.restricted, entry.window, now));
+    return status === "overdue" ? total + row.count : total;
+  }, 0);
+
+/**
  * Contadores do painel. Mesma semântica do `computeLiveDashboardStats` do front: pending = scheduled+available,
  * inProgress = in_progress, e projeto "avaliado" = TODAS as avaliações dele concluídas (qualquer sessão).
  */
-export const computeLiveDashboard = (rows: EvaluationStatusByProjectRow[], evaluatorCount: number): EventLiveDashboardStats => {
+export const computeLiveDashboard = (
+  rows: EvaluationStatusByProjectRow[],
+  evaluatorCount: number,
+  overdueCount = 0,
+): EventLiveDashboardStats => {
   const byStatus = (...statuses: EvaluationStatus[]) =>
     rows.filter((row) => statuses.includes(row.status)).reduce((sum, row) => sum + row.count, 0);
 
@@ -64,7 +87,9 @@ export const computeLiveDashboard = (rows: EvaluationStatusByProjectRow[], evalu
   return {
     totalScheduledEvaluations: rows.reduce((sum, row) => sum + row.count, 0),
     completedCount: byStatus("completed"),
-    pendingCount: byStatus("scheduled", "available"),
+    // As atrasadas são um subconjunto das não iniciadas (gravadas scheduled/available): saem de "pendentes".
+    pendingCount: Math.max(0, byStatus("scheduled", "available") - overdueCount),
+    overdueCount,
     inProgressCount: byStatus("in_progress"),
     notEvaluatedCount: byStatus("not_evaluated"),
     noShowCount: byStatus("no_show"),

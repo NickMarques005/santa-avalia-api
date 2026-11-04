@@ -21,21 +21,48 @@ export function generateEventSlug(
     return `event-${suffix}`;
   }
 
-  const normalized = name
-    // normalize to decompose diacritics
-    .normalize("NFD")
-    // remove combining diacritical marks
-    .replace(/[\u0300-\u036f]/g, "")
-    // remove any char that is not letter/number/space/hyphen
-    .replace(/[^0-9A-Za-z\s-]/g, "")
-    // collapse multiple spaces to single
-    .trim()
-    .replace(/\s+/g, "-")
-    // collapse multiple hyphens
-    .replace(/-+/g, "-")
-    .toLowerCase();
+  return `${normalizeSlugBase(name) || "event"}-${suffix}`;
+}
 
-  return `${normalized || "event"}-${suffix}`;
+/** Limite da parte do nome no slug de projeto (RDN de slugs \u00a72.3). */
+const PROJECT_SLUG_MAX_BASE_LENGTH = 60;
+
+/**
+ * Slug de projeto: mesmo formato `{nome-normalizado}-{hash8}` do evento, mas com a
+ * parte do nome truncada em 60 caracteres (RDN \u00a72.3). O hash \u00e9 reaproveitado quando
+ * informado, para a URL continuar parcialmente est\u00e1vel ap\u00f3s um rename.
+ */
+export function generateProjectSlug(
+  name: string,
+  existingHash?: string,
+  uuidLen = 8,
+): string {
+  const suffix = existingHash ?? uuidv4().replace(/-/g, "").slice(0, uuidLen);
+  const base =
+    typeof name === "string"
+      ? normalizeSlugBase(name).slice(0, PROJECT_SLUG_MAX_BASE_LENGTH).replace(/-+$/g, "")
+      : "";
+
+  return `${base || "projeto"}-${suffix}`;
+}
+
+/** Normaliza\u00e7\u00e3o compartilhada: sem acento, s\u00f3 [a-z0-9-], espa\u00e7os viram h\u00edfen. */
+function normalizeSlugBase(name: string): string {
+  return (
+    name
+      // normalize to decompose diacritics
+      .normalize("NFD")
+      // remove combining diacritical marks
+      .replace(/[\u0300-\u036f]/g, "")
+      // remove any char that is not letter/number/space/hyphen
+      .replace(/[^0-9A-Za-z\s-]/g, "")
+      // collapse multiple spaces to single
+      .trim()
+      .replace(/\s+/g, "-")
+      // collapse multiple hyphens
+      .replace(/-+/g, "-")
+      .toLowerCase()
+  );
 }
 
 /**

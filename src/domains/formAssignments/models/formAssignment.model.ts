@@ -28,6 +28,8 @@ const formAssignmentSchema = new Schema<FormAssignmentDocument>(
       enum: ["restricted", "open"],
       default: "restricted",
     },
+    // Teto de avaliadores (designados + auto-adicionados) quando accessMode = "open".
+    openEvaluatorsLimit: { type: Number, default: 10, min: 1 },
     // Quando false, a sessão designada a este vínculo (se houver) é só
     // informativa/visual — avaliação liberada em qualquer momento do
     // período do evento, não só na janela da sessão.

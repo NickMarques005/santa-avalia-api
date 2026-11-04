@@ -27,6 +27,8 @@ const EventMembershipSchema = new Schema<EventMembershipDocument>({
 });
 
 EventMembershipSchema.index({ eventId: 1, userId: 1 }, { unique: true });
+// "Colaboradores recentes": varredura das entradas mais recentes por cursor (joinedAt, _id).
+EventMembershipSchema.index({ joinedAt: -1, _id: -1 });
 
 export const EventMembershipModel: Model<EventMembershipDocument> =
   mongoose.model<EventMembershipDocument>("Event_Membership", EventMembershipSchema);

@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { signInService } from "../services/signIn.service";
-import { revokeSessionInternal } from "@domains/sessions/internal/revokeSession.internal.service";
+import { sessionService } from "@domains/sessions/services/session.service";
 import { BASE_COOKIE_OPTIONS } from "../constants/session.constant";
 import { CheckAccountSchema, CreateSessionSchema } from "../dtos/request/signIn.dto";
 
@@ -27,7 +27,7 @@ export const signInController = {
 
     const userAgent = req.headers["user-agent"] || "User-Agent Desconhecido";
 
-    const sessionParams = await signInService.createSession(idToken, ipAddress, userAgent, sessionOnly);
+    const sessionParams = await signInService.createSession(idToken, ipAddress, userAgent, sessionOnly, req.cookies?.__sessionId);
 
     res.cookie("__session", sessionParams.sessionCookie, sessionParams.options);
     res.cookie("__sessionId", sessionParams.sessionId, sessionParams.options);
@@ -41,14 +41,10 @@ export const signInController = {
   }),
 
   signOut: asyncHandler(async (req: Request, res: Response) => {
-    const currentSessionId = req.currentSession?.sessionId;
-
-    if (currentSessionId) {
-      try {
-        await revokeSessionInternal(currentSessionId);
-      } catch (e) {
-        console.error("Erro ao revogar sessão no logout:", e);
-      }
+    try {
+      await sessionService.revokeSession(req.user!.uid, req.currentSession!.sessionId);
+    } catch (e) {
+      console.error("Erro ao revogar sessão no logout:", e);
     }
 
     res.clearCookie("__session", BASE_COOKIE_OPTIONS);

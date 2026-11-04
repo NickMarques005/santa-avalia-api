@@ -2,6 +2,7 @@ import * as eventCalendarRepo from "../repositories/eventCalendar.repository";
 import * as userRepo from "../../users/repositories/user.repository";
 import { Types } from "mongoose";
 import { mapToCalendarEventItem, mapToMyEventItem } from "../helpers/eventItemMapper.helper";
+import { countProjectsByEventIds } from "../../projects/repositories/project.repository";
 
 /**
  * Eventos do usuário com startDate dentro de um range (sem paginação).
@@ -70,8 +71,9 @@ export const getUserEventsAwaitingDate = async (uid: string) => {
     userObjectId,
   ]);
 
+  const projectCounts = await countProjectsByEventIds(events.map((doc: any) => doc._id));
   const data = events.map((doc) =>
-    mapToMyEventItem(doc, userObjectId, userRole),
+    mapToMyEventItem(doc, userObjectId, userRole, undefined, projectCounts),
   );
   return { data, meta: { total: events.length, draftCount } };
 };

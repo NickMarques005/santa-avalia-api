@@ -1,12 +1,15 @@
 import { Router } from "express";
 import { projectController } from "../controllers/project.controller";
 import { loadEvent } from "@middlewares/loadEvent.middleware";
+import { requireEventOpen } from "@middlewares/requireEventOpen.middleware";
+import { requireProjectEditsOpen } from "@middlewares/requireEventPhase.middleware";
 import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
 import { requireOrganizer } from "@middlewares/requireOrganizer.middleware";
 import { requireOrganizerOrAdmin } from "@middlewares/requireOrganizerOrAdmin.middleware";
 import formAssignmentProjectRouter from "@domains/formAssignments/routes/formAssignment.project.routes";
 import eventSessionProjectRouter from "@domains/eventSessions/routes/eventSession.project.routes";
 import evaluationRoundsRouter from "@domains/evaluations/routes/evaluationRounds.routes";
+import { consolidatedRouter, projectResultRouter } from "@domains/evaluations/routes/consolidation.routes";
 
 const projectEventRouter = Router({ mergeParams: true });
 
@@ -25,6 +28,10 @@ projectEventRouter.use(
   evaluationRoundsRouter,
 );
 
+// Consolidação (Fase 4b): nota consolidada de 1 vínculo e resultado/posição do projeto — só leitura da gestão.
+projectEventRouter.use("/:projectId/form-assignments/:formAssignmentId/consolidated", consolidatedRouter);
+projectEventRouter.use("/:projectId/result", projectResultRouter);
+
 // Sessões do evento designadas a este projeto (RDN Sessões do Evento, seção 3)
 projectEventRouter.use("/:projectId/sessions", eventSessionProjectRouter);
 
@@ -32,7 +39,9 @@ projectEventRouter.use("/:projectId/sessions", eventSessionProjectRouter);
 projectEventRouter.post(
   "/",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireProjectEditsOpen("criar projetos"),
   projectController.createProject,
 );
 
@@ -43,6 +52,7 @@ projectEventRouter.post(
 projectEventRouter.patch(
   "/archive",
   loadEvent,
+  requireEventOpen,
   requireOrganizer,
   projectController.archiveManyProjects,
 );
@@ -50,7 +60,9 @@ projectEventRouter.patch(
 projectEventRouter.patch(
   "/:projectId",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireProjectEditsOpen("editar o projeto"),
   projectController.updateProject,
 );
 
@@ -61,6 +73,7 @@ projectEventRouter.patch(
 projectEventRouter.post(
   "/publish",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
   projectController.publishManyProjects,
 );
@@ -68,6 +81,7 @@ projectEventRouter.post(
 projectEventRouter.post(
   "/:projectId/publish",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
   projectController.publishProject,
 );
@@ -75,6 +89,7 @@ projectEventRouter.post(
 projectEventRouter.post(
   "/:projectId/unpublish",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
   projectController.unpublishProject,
 );
@@ -82,6 +97,7 @@ projectEventRouter.post(
 projectEventRouter.post(
   "/:projectId/unpublish/emergency-override",
   loadEvent,
+  requireEventOpen,
   requireOrganizerOrAdmin,
   projectController.emergencyUnpublishProject,
 );
@@ -89,7 +105,9 @@ projectEventRouter.post(
 projectEventRouter.post(
   "/:projectId/link-discipline/:disciplineId",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireProjectEditsOpen("alterar as disciplinas do projeto"),
   projectController.linkDiscipline,
 );
 
@@ -97,6 +115,7 @@ projectEventRouter.post(
 projectEventRouter.patch(
   "/:projectId/archive",
   loadEvent,
+  requireEventOpen,
   requireOrganizer,
   projectController.archiveProject,
 );
@@ -104,6 +123,7 @@ projectEventRouter.patch(
 projectEventRouter.patch(
   "/:projectId/unarchive",
   loadEvent,
+  requireEventOpen,
   requireOrganizer,
   projectController.unarchiveProject,
 );
@@ -112,6 +132,7 @@ projectEventRouter.patch(
 projectEventRouter.delete(
   "/:projectId",
   loadEvent,
+  requireEventOpen,
   requireOrganizer,
   projectController.deleteProject,
 );
@@ -120,6 +141,7 @@ projectEventRouter.delete(
 projectEventRouter.delete(
   "/",
   loadEvent,
+  requireEventOpen,
   requireOrganizer,
   projectController.deleteManyProjects,
 );

@@ -1,15 +1,15 @@
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
-import { BadRequestError, UnauthorizedError } from "@utils/errors";
+import { UnauthorizedError } from "@utils/errors";
+import { UpdatePasswordSchema } from "../dtos/request/password.dto";
 import { passwordService } from "../services/password.service";
 
 export const passwordController = {
   updatePassword: asyncHandler(async (req, res) => {
     const userId = req.user?.uid;
-    const { newPassword } = req.body;
 
     if (!userId) throw new UnauthorizedError("Sessão expirada. Faça login novamente.");
-    if (!newPassword) throw new BadRequestError("Nova senha não foi especificada.");
+    const { newPassword } = UpdatePasswordSchema.parse(req.body);
 
     await passwordService.updatePassword(userId, newPassword);
 

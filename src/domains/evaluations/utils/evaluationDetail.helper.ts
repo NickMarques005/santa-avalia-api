@@ -23,6 +23,7 @@ export interface DetailEventSource {
     id: string;
     name: string;
     slug?: string | null;
+    status?: string | null;
     image?: { url?: string | null } | null;
     effectiveStartAt?: Date | string | null;
     effectiveEndAt?: Date | string | null;
@@ -34,6 +35,7 @@ export const buildEventSummary = (event: DetailEventSource) => ({
     id: String(event.id),
     name: event.name,
     slug: event.slug ?? null,
+    status: event.status ?? null,
     imageUrl: event.image?.url ?? null,
     startsAt: toIso(event.effectiveStartAt),
     endsAt: toIso(event.effectiveEndAt),
@@ -60,6 +62,9 @@ export interface DetailSessionSource {
     endsAt: Date | string;
     timezone?: string | null;
     title?: string | null;
+    description?: string | null;
+    location?: string | null;
+    isVirtual?: boolean | null;
 }
 
 /** Ocorrência no formato que o front já usa (`Occurrence`) a partir da sessão designada ao vínculo. */
@@ -72,7 +77,12 @@ export const buildOccurrence = (session: DetailSessionSource | null | undefined)
               startsAt: toIso(session.startsAt) as string,
               endsAt: toIso(session.endsAt) as string,
               timezone: session.timezone ?? null,
-              title: session.title ?? null,
+              meta: {
+                  title: session.title ?? undefined,
+                  description: session.description ?? undefined,
+                  location: session.location ?? undefined,
+                  isVirtual: session.isVirtual ?? undefined,
+              },
               status: "scheduled" as const,
           }
         : null;

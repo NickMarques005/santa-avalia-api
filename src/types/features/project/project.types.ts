@@ -2,24 +2,21 @@ import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
 import { WithAudit } from "../../audit/audit.types";
 
 /**
- * Ciclo de vida do projeto no dia do evento — sempre derivado do agregado de
- * Evaluation vinculadas a ele, nunca setado manualmente (nem no
- * create/update de Project). Até a Tarefa 4 (Evaluation) existir de verdade,
- * o valor persistido fica em "scheduled" por padrão — ver
- * `computeProjectStatus` em project.service.ts.
+ * Situação do projeto frente às avaliações — derivada na leitura do agregado de
+ * Evaluation vinculadas a ele (ver `resolveProjectStatus`), nunca persistida.
  *
- *   scheduled     → nenhuma Evaluation iniciada, dentro do prazo
- *   in_progress   → ao menos 1 Evaluation "in_progress" agora
- *   incomplete    → 0 < completed < N
- *   presented     → completed === N
- *   not_presented → prazo passou e nenhuma Evaluation foi iniciada
+ *   scheduled     → nenhuma avaliação iniciada (evento ainda aberto)
+ *   in_progress   → alguma avaliação iniciada ou concluída, faltam outras (evento aberto)
+ *   evaluated     → todas as avaliações esperadas foram concluídas
+ *   incomplete    → evento encerrado com só parte das avaliações concluídas
+ *   not_evaluated → evento encerrado sem nenhuma avaliação concluída
  */
 export type ProjectStatus =
   | "scheduled"
   | "in_progress"
+  | "evaluated"
   | "incomplete"
-  | "presented"
-  | "not_presented";
+  | "not_evaluated";
 
 /**
  * Shape reduzido de Discipline embutido em Project (tags/chip em grid e
@@ -77,8 +74,8 @@ export interface ProjectBase {
   /**
    * Computado na leitura (nunca persistido): `isPublished && tem ao menos 1
    * FormAssignment com sessão designada` (ProjectSessionAssignment). É a
-   * definição real de "Agendado" hoje — independente de `status`, que
-   * continua um stub até `Evaluation` existir (ver `computeProjectStatus`).
+   * definição de "Agendado" — independente de `status`, que acompanha o
+   * andamento das avaliações.
    * Ver `listProjectsService`/`FormAssignmentRepository.findScheduledProjectIdsByEvent`.
    */
   isScheduled?: boolean;

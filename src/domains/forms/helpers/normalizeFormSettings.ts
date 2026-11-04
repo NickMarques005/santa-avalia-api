@@ -1,5 +1,5 @@
 import { IFormSettings } from "@app-types/models/form.model.types";
-import { BadRequestError } from "@utils/errors";
+import { BadRequestError, zodIssuesToFields } from "@utils/errors";
 import { DEFAULT_FORM_SETTINGS } from "./defaultFormSettings";
 import { FormSettingsSchema } from "../validations/form.settings.schema";
 
@@ -52,10 +52,9 @@ export function normalizeFormSettings(
 
   const parsed = FormSettingsSchema.safeParse(raw);
   if (!parsed.success) {
-    const issues = parsed.error.issues
-      .map((e) => `${e.path.length ? e.path.join(".") : "<root>"}: ${e.message}`)
-      .join("; ");
-    throw new BadRequestError(`Configurações de formulário inválidas: ${issues}`);
+    throw new BadRequestError("As configurações do formulário são inválidas.", "VALIDATION_ERROR", {
+      fields: zodIssuesToFields(parsed.error.issues),
+    });
   }
 
   return mergeSettingsWithDefaults(JSON.parse(JSON.stringify(base)), parsed.data) as IFormSettings;

@@ -4,6 +4,7 @@ import * as userRepo from "../../users/repositories/user.repository";
 import { Types } from "mongoose";
 import { AvailableEventsQueryOpts } from "../types/event.query.types";
 import { mapToAppEventItem } from "../helpers/eventItemMapper.helper";
+import { countProjectsByEventIds } from "../../projects/repositories/project.repository";
 
 /**
  * Highlights globais de eventos disponíveis para o header da página.
@@ -46,13 +47,14 @@ export const getAvailableEventsPaginated = async (
     ),
   ]);
 
-  const savedEventIds = await savedEventRepo.findSavedEventIdsForUser(
-    userObjectId,
-    result.events.map((doc: any) => doc._id),
-  );
+  const eventIds = result.events.map((doc: any) => doc._id);
+  const [savedEventIds, projectCounts] = await Promise.all([
+    savedEventRepo.findSavedEventIdsForUser(userObjectId, eventIds),
+    countProjectsByEventIds(eventIds),
+  ]);
 
   const items = result.events.map((doc) =>
-    mapToAppEventItem(doc, userObjectId, userRole, savedEventIds),
+    mapToAppEventItem(doc, userObjectId, userRole, savedEventIds, projectCounts),
   );
 
   return {

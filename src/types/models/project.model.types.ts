@@ -1,7 +1,6 @@
 import { Types } from "mongoose";
 import { AuditableDocument } from "@app-types/models/audit.types";
 import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
-import { ProjectStatus } from "@app-types/features/project/project.types";
 
 /** membro do grupo (persistido) */
 export interface IProjectGroupMember {
@@ -16,6 +15,10 @@ export interface IProjectGroupMember {
 /** Project persistido */
 export interface IProject {
   name: string;
+  /** Identificador público `{nome}-{hash8}` (RDN de slugs). Opcional só até o backfill dos projetos antigos. */
+  slug?: string;
+  /** Slugs anteriores (só após publicação) — a API pública resolve e devolve o `canonicalSlug`. */
+  slugHistorico?: string[];
   description?: string | null;
   image?: { url: string; imageId: string | null } | null;
   groupMembers: IProjectGroupMember[];
@@ -24,7 +27,7 @@ export interface IProject {
   formIds?: (Types.ObjectId | string)[];
   evaluationIds?: (Types.ObjectId | string)[];
   totalGrade?: number | null;
-  status: ProjectStatus;
+  totalGradeUpdatedAt?: Date | null;
   submissionDate?: Date | null;
   isPublished: boolean;
   publishedAt?: Date | null;

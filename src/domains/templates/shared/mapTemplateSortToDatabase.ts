@@ -25,3 +25,7 @@ export function mapTemplateSortToDatabase(sort?: string, nameField: string = "na
       return undefined;
   }
 }
+
+
+/** Sorts canônicos aceitos pelos templates — fonte única para DTOs de listagem. */
+export const TEMPLATE_SORT_VALUES = ["dateDesc", "dateAsc", "nameDesc", "nameAsc", "mostUsed"] as const;

@@ -8,6 +8,7 @@ import {
   EventSubmissionSettings,
 } from "@app-types/features/event/event.settings.types";
 import type { EventLifecycleInfo } from "../services/eventTransition.service";
+import type { EventViewDisciplineItem, EventViewProjectItem, EventViewResourceBucket } from "./eventView.dto";
 
 /** Espelha `EventLiveData` do front (`features/events/types/event.live.types.ts`) — o contrato do `GET /events/:id/live`. */
 
@@ -24,13 +25,19 @@ export interface EventLivePermissions {
   canManageLifecycle: boolean;
   /** Vê o andamento de TODOS os avaliadores (alertas do painel): organizador, `canManageEvaluations` ou `canManageResources`. */
   canViewAlerts: boolean;
+  /** Vê o resultado consolidado (nota, ranking) do evento — o mesmo `canManageEvaluations` que `GET /events/:id/results` exige. */
+  canViewResults: boolean;
+  /** Bloquear/desbloquear, marcar não compareceu e abrir a avaliação de terceiros — o `canManageEvaluations` que `assertCanManageEvaluation` exige. */
+  canManageEvaluations: boolean;
 }
 
 export interface EventLiveDashboardStats {
   totalScheduledEvaluations: number;
   completedCount: number;
-  /** scheduled + available */
+  /** scheduled + available (ainda dentro do prazo da sessão — as atrasadas ficam em `overdueCount`) */
   pendingCount: number;
+  /** Não iniciadas cuja sessão já terminou (`overdue`) — ainda respondíveis até o fim do evento. */
+  overdueCount: number;
   /** in_progress */
   inProgressCount: number;
   notEvaluatedCount: number;
@@ -72,6 +79,12 @@ export interface EventLiveSettings {
   reports?: EventReportsSettings;
 }
 
+/** Prévia de disciplinas e projetos da aba Geral — o resto da lista vem das abas/rotas próprias. */
+export interface EventLiveResources {
+  projects: EventViewResourceBucket<EventViewProjectItem>;
+  disciplines: EventViewResourceBucket<EventViewDisciplineItem>;
+}
+
 export interface EventLiveResponse {
   id: string;
   name: string;
@@ -97,6 +110,8 @@ export interface EventLiveResponse {
   /** Sessões não órfãs, por início. Evento sem sessões gera lista vazia. */
   occurrences: EventLiveOccurrence[];
 
+  resources: EventLiveResources;
+
   settings: EventLiveSettings;
   permissions: EventLivePermissions;
   dashboard: EventLiveDashboardStats;
@@ -106,6 +121,8 @@ export interface EventLiveResponse {
   /** Início/fim REAIS (não os planejados). */
   startedAt: string | null;
   completedAt: string | null;
+  /** Resultados liberados ao público/participantes (Fase 6); `null` = não publicados. Vem para todos os membros. */
+  resultsPublishedAt: string | null;
 
   /** Estado operacional + ações possíveis + pendências. Só para quem pode gerenciar o ciclo de vida (`null` p/ os demais). */
   lifecycle: EventLifecycleInfo | null;

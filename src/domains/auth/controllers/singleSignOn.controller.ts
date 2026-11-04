@@ -21,6 +21,7 @@ export const singleSignOnController = {
       userRole,
       ipAddress,
       userAgent,
+      previousSessionId: req.cookies?.__sessionId,
     });
 
     res.cookie("__session", sessionParams.sessionCookie, sessionParams.options);
@@ -48,6 +49,7 @@ export const singleSignOnController = {
       userRole,
       ipAddress,
       userAgent,
+      previousSessionId: req.cookies?.__sessionId,
     });
 
     res.cookie("__session", sessionParams.sessionCookie, sessionParams.options);

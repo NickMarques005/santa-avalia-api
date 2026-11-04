@@ -34,6 +34,11 @@ export function parseActivityEntityFilter(req: Request): ActivityEntityType | un
   return (ENTITY_TYPE_VALUES as string[]).includes(raw) ? (raw as ActivityEntityType) : undefined;
 }
 
+/** `?feed=live` → só as atividades do evento em andamento (ver `LIVE_FEED_ACTIVITY_KINDS`). */
+export function parseActivityFeed(req: Request): "live" | undefined {
+  return (req.query.feed as string | undefined) === "live" ? "live" : undefined;
+}
+
 export function parseActivitySort(req: Request): "recent" | "oldest" {
   return (req.query.sort as string | undefined) === "oldest" ? "oldest" : "recent";
 }

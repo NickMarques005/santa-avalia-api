@@ -17,9 +17,11 @@ export const formAssignmentProjectController = {
       formId: dto.formId,
       gradedEvaluators: dto.gradedEvaluators,
       accessMode: dto.accessMode,
+      openEvaluatorsLimit: dto.openEvaluatorsLimit,
       restrictedToSessionPeriod: dto.restrictedToSessionPeriod,
       relativeWeight: dto.relativeWeight,
       eventMembers: req.event?.members ?? [],
+      event: req.event,
       createdBy: uid,
     });
     return handleSuccess({

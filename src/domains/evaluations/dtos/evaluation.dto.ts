@@ -52,11 +52,16 @@ export const EvaluationAnswerDto = z.object({
     notes: z.string().optional(),
 });
 
+export const GENERAL_FEEDBACK_MAX_LENGTH = 2000;
+const generalFeedbackField = z
+    .string()
+    .max(GENERAL_FEEDBACK_MAX_LENGTH, `O comentário geral deve ter no máximo ${GENERAL_FEEDBACK_MAX_LENGTH} caracteres.`);
+
 /** Autosave incremental — PATCH /events/:eventId/evaluations/:id. */
 export const UpdateEvaluationAnswersDto = z
     .object({
         answers: z.array(EvaluationAnswerDto).optional(),
-        generalFeedback: z.string().optional(),
+        generalFeedback: generalFeedbackField.optional(),
     })
     .refine((data) => data.answers !== undefined || data.generalFeedback !== undefined, {
         message: "Nenhum campo para atualizar.",
@@ -65,7 +70,7 @@ export const UpdateEvaluationAnswersDto = z
 /** Submit final — reaproveita o mesmo shape do autosave (o cliente sempre manda o snapshot completo). */
 export const SubmitEvaluationDto = z.object({
     answers: z.array(EvaluationAnswerDto).optional().default([]),
-    generalFeedback: z.string().optional(),
+    generalFeedback: generalFeedbackField.optional(),
     // Só vale no modo de nota manual (`requireManualFinalGrade`); nos demais é ignorada pelo servidor.
     // O teto (`maxScore`) é validado no service, que conhece o formulário.
     finalGrade: z.number().finite().min(0).optional(),

@@ -1,10 +1,102 @@
+import { userSafeMessage } from "@utils/errors";
 import { batchUpdateGoogleForm, createGoogleForm, fetchGoogleForm } from "@resources/googleForms/googleFormsClient";
 import { FormService } from "@domains/forms/services/form.services";
 import { FormTemplateService } from "@domains/templates/form/services/form-template.service";
 import { mapFormToGoogleForm, mapGoogleFormToForm } from "../helpers/googleFormsMapper.helper";
-import { GoogleFormExportResult, GoogleFormImportResult } from "../types/googleFormsIntegration.local.types";
+import { IFormContent, IFormSection } from "@app-types/models/form.model.types";
+import {
+  GoogleFormExportResult,
+  GoogleFormImportDraftResult,
+  GoogleFormImportResult,
+} from "../types/googleFormsIntegration.local.types";
+
+const DRAFT_TITLE_MAX = 200;
+const DRAFT_DESCRIPTION_MAX = 2000;
+
+/**
+ * Ajusta o resultado efêmero do mapper pro que pode ser persistido num
+ * rascunho: `contentUri` de imagem do Google expira (a API só garante o link
+ * por tempo limitado), então imagem vira texto em vez de persistir um link
+ * quebrado; a seção implícita inicial vazia (form que já começa com quebra de
+ * página) é descartada.
+ */
+const prepareSectionsForDraft = (sections: IFormSection[]): { sections: IFormSection[]; warnings: string[] } => {
+  const warnings: string[] = [];
+
+  const cleaned = sections.map((section) => ({
+    ...section,
+    content: section.content.map((content): IFormContent => {
+      if (content.type === "image") {
+        warnings.push(`Imagem "${content.title || "sem título"}" não foi importada e virou texto`);
+        return {
+          id: content.id,
+          order: content.order,
+          type: "title-description",
+          title: content.title || "Imagem do Google Forms",
+          description: content.description,
+          activeFeatures: [],
+        };
+      }
+      if (content.type === "question" && content.weight?.enabled) {
+        warnings.push(`Pontuação da pergunta "${content.question}" foi importada como pontos manuais`);
+      }
+      return content;
+    }),
+  }));
+
+  const kept = cleaned.length > 1 && cleaned[0].content.length === 0 ? cleaned.slice(1) : cleaned;
+  return { sections: kept.map((section, index) => ({ ...section, order: index })), warnings };
+};
 
 export const GoogleFormsIntegrationService = {
+  /**
+   * Importa N Google Forms como rascunhos próprios (`type:"single"`). Tolerante
+   * por form, no mesmo molde da exportação: 1 falha não derruba o lote. O
+   * rascunho é criado vazio e só então recebe as seções (o DTO de criação não
+   * aceita estrutura); se gravar a estrutura falhar, o rascunho vazio é
+   * removido pra não deixar lixo na biblioteca do usuário.
+   */
+  importFormsAsDrafts: async (
+    googleFormIds: string[],
+    uid: string,
+    googleAccessToken: string,
+  ): Promise<GoogleFormImportDraftResult[]> => {
+    const results: GoogleFormImportDraftResult[] = [];
+
+    for (const googleFormId of googleFormIds) {
+      let createdId: string | null = null;
+      try {
+        const mapped = mapGoogleFormToForm(await fetchGoogleForm(googleFormId, googleAccessToken));
+        const { sections, warnings } = prepareSectionsForDraft(mapped.sections);
+
+        const created = await FormService.createFormService({
+          title: mapped.title.slice(0, DRAFT_TITLE_MAX),
+          description: mapped.description?.slice(0, DRAFT_DESCRIPTION_MAX),
+          type: "single",
+          ownerId: uid,
+          createdBy: uid,
+        });
+        createdId = created.id;
+
+        await FormService.updateFormService(created.id, { sections: sections as unknown as Record<string, unknown>[] }, uid);
+        results.push({ googleFormId, title: created.title, success: true, formId: created.id, warnings });
+      } catch (err: any) {
+        console.error("[GoogleFormsIntegration] Erro ao importar formulário como rascunho", {
+          googleFormId,
+          message: err.message,
+        });
+        if (createdId) {
+          await FormService.deleteFormService(createdId, uid, true).catch((cleanupErr) =>
+            console.error("[GoogleFormsIntegration] Falha ao remover rascunho incompleto", { formId: createdId, cleanupErr }),
+          );
+        }
+        results.push({ googleFormId, title: googleFormId, success: false, error: userSafeMessage(err, "Erro ao importar") });
+      }
+    }
+
+    return results;
+  },
+
   // Não persiste no Mongo — objeto efêmero só pra alimentar a seleção no frontend.
   importFormById: async (formId: string, googleAccessToken: string): Promise<GoogleFormImportResult> => {
     const raw = await fetchGoogleForm(formId, googleAccessToken);
@@ -50,7 +142,7 @@ export const GoogleFormsIntegrationService = {
           formId: item.id,
           message: err.message,
         });
-        results.push({ formId: item.id, title: item.title, success: false, error: err.message || "Erro ao exportar" });
+        results.push({ formId: item.id, title: item.title, success: false, error: userSafeMessage(err, "Erro ao exportar") });
       }
     }
 
@@ -91,7 +183,7 @@ export const GoogleFormsIntegrationService = {
           templateId,
           message: err.message,
         });
-        results.push({ formId: templateId, title: templateId, success: false, error: err.message || "Erro ao exportar" });
+        results.push({ formId: templateId, title: templateId, success: false, error: userSafeMessage(err, "Erro ao exportar") });
       }
     }
 

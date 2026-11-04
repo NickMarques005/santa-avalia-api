@@ -6,6 +6,15 @@ import {
     IEvaluationAnswer,
 } from "@app-types/models/evaluation.model.types";
 
+export interface EvaluationAttachment {
+    id: string;
+    questionId: string;
+    name: string;
+    size: number;
+    mimeType: string;
+    uploadedAt: string;
+}
+
 export interface EvaluationBase {
     id: string;
     contextType: EvaluationContextType;
@@ -17,6 +26,7 @@ export interface EvaluationBase {
     evaluatorId: string;
     round: number;
     answers: IEvaluationAnswer[];
+    attachments?: EvaluationAttachment[];
     generalFeedback?: string;
     status: EvaluationStatus;
     scheduledAt?: string | null;
@@ -27,6 +37,10 @@ export interface EvaluationBase {
     discardedById?: string | null;
     /** Só na visão de gestão — removido da visão do próprio avaliador (`toEvaluatorView`). */
     discardReason?: string | null;
+    /** Iniciada depois do fim da sessão do vínculo (resposta atrasada). */
+    startedLate?: boolean;
+    /** Quando foi enviada; `null` se não enviada/reaberta. */
+    submittedAt?: string | null;
     finalGrade?: number | null;
     finalPercentage?: number | null;
     gradeSource?: EvaluationGradeSource | null;
@@ -40,10 +54,25 @@ export type Evaluation = WithAudit<EvaluationBase>;
  * painel de relatórios) não precisar de join no cliente. `null` = a entidade
  * referenciada não existe mais (projeto/usuário/form removido).
  */
-export type EvaluationListItem = Evaluation & {
+export type EvaluationListItem = Omit<Evaluation, "answers"> & {
     projectName: string | null;
+    projectImageUrl: string | null;
     evaluatorName: string | null;
+    evaluatorAvatarUrl: string | null;
     formTitle: string | null;
+    /** Cor de tema do formulário (identidade visual do card); `null` = form removido ou sem tema. */
+    formThemeColor: string | null;
+    /** Miniatura do formulário (`Form.formSnapshot.url`); `null` = sem snapshot gerado. */
+    formSnapshotUrl: string | null;
+    /** Formulário com pontuação (`scoringMode: "enabled"`) — `false` = só coleta de respostas. */
+    hasScoring: boolean;
+    /** Só em avaliação de evento (`null` em apresentação). */
+    eventName: string | null;
+    /** Fim vigente do evento (o prorrogado, quando posterior) — base do prazo no front. */
+    eventEndAt: string | null;
+    /** A lista não leva as respostas: só quantas perguntas têm resposta e quantas o formulário tem. */
+    answeredCount: number;
+    questionsTotal: number;
 };
 
 /** 1 round agrupado — alimenta `GET .../rounds`. */

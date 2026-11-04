@@ -1,5 +1,6 @@
 import { ProviderType } from "@app-types/provider/provider.types";
 import { UserRoleType } from "./role.types";
+import { ProfileAbout } from "@app-types/profile/profile.types";
 
 export type AppUserStatus =
   | "awaiting_approval"   // Conta aguarda aprovação de admin (usuários sem email @unisanta.br)
@@ -19,6 +20,7 @@ export interface UserData {
   email: string;
   role: UserRoleType;
   isEmailVerified?: boolean;
+  isProfilePrivate?: boolean;
   status: AppUserStatus;
   /** true quando a conta foi criada pelo admin e o usuário ainda não definiu sua senha real */
   requiresPasswordSetup?: boolean;
@@ -30,9 +32,16 @@ export interface UserData {
   updatedAt?: Date;
 }
 
+export interface LegalAcceptanceData {
+  termsVersion: string | null;
+  privacyVersion: string | null;
+  acceptedAt: Date | null;
+}
+
 export interface StoredUserData extends UserData {
   _id: string;
   staticPopups?: StaticPopupsData;
+  legal?: LegalAcceptanceData;
 }
 
 export interface FormattedUserData {
@@ -44,6 +53,8 @@ export interface FormattedUserData {
   status: AppUserStatus;
   role: UserRoleType;
   isEmailVerified?: boolean;
+  isProfilePrivate?: boolean;
+  about?: Partial<ProfileAbout>;
   avatar?: string;
   avatarId?: string | null;
   isDeleted?: boolean;
@@ -51,6 +62,7 @@ export interface FormattedUserData {
   createdAt?: Date;
   updatedAt?: Date;
   staticPopups?: StaticPopupsData;
+  legal?: LegalAcceptanceData;
 }
 
 

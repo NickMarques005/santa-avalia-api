@@ -1,4 +1,5 @@
 import { ActivityActor, EventActivityKind } from "@app-types/features/activity/activity.types";
+import { bold } from "./activityMarkup.helper";
 
 /**
  * Kinds incrementais/contínuos (autosave) sujeitos à coalescência de sessão
@@ -28,19 +29,19 @@ const pluralize = (count: number, singular: string, plural: string): string => (
 
 const TEMPLATES: Partial<Record<EventActivityKind, MessageTemplate>> = {
   "form-updated": {
-    open: ({ label, actorName }) => `Formulário "${label}" está sendo editado por ${actorName}.`,
+    open: ({ label, actorName }) => `Formulário ${bold(label)} está sendo editado por ${actorName}.`,
     closed: ({ label, count, contributorsLabel }) =>
-      `Formulário "${label}" foi atualizado (${count} ${pluralize(count, "edição", "edições")}) por ${contributorsLabel}.`,
+      `Formulário ${bold(label)} foi atualizado (${count} ${pluralize(count, "edição", "edições")}) por ${contributorsLabel}.`,
   },
   "form-builder-updated": {
-    open: ({ label, actorName }) => `Formulário "${label}" está sendo editado por ${actorName}.`,
+    open: ({ label, actorName }) => `Formulário ${bold(label)} está sendo editado por ${actorName}.`,
     closed: ({ label, count, contributorsLabel }) =>
-      `Formulário "${label}" foi atualizado (${count} ${pluralize(count, "edição", "edições")}) por ${contributorsLabel}.`,
+      `Formulário ${bold(label)} foi atualizado (${count} ${pluralize(count, "edição", "edições")}) por ${contributorsLabel}.`,
   },
   "event-settings-updated": {
-    open: ({ label, actorName }) => `As configurações do evento "${label}" estão sendo editadas por ${actorName}.`,
+    open: ({ label, actorName }) => `As configurações do evento ${bold(label)} estão sendo editadas por ${actorName}.`,
     closed: ({ label, count, contributorsLabel }) =>
-      `As configurações do evento "${label}" foram atualizadas (${count} ${pluralize(count, "vez", "vezes")}) por ${contributorsLabel}.`,
+      `As configurações do evento ${bold(label)} foram atualizadas (${count} ${pluralize(count, "vez", "vezes")}) por ${contributorsLabel}.`,
   },
 };
 

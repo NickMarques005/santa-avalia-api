@@ -10,6 +10,7 @@ export interface AdminEventItemResponseDto {
   name: string;
   status: string;
   periodLabel: string | null;
+  startDate?: string | null;
   imageUrl: string | null;
   projectCount: number;
   memberCount: number;
@@ -41,4 +42,6 @@ export interface EventManagementStatsDto {
   totalEvents: number;
   activeEvents: number;
   archivedEvents: number;
+  inProgressEvents: number;
+  draftEvents: number;
 }

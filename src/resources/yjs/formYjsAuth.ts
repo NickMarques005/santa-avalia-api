@@ -1,6 +1,7 @@
 import { IncomingMessage } from "http";
 import { socketCookieParser } from "@resources/socket/utils/socketCookieParser";
 import { firebaseAuthService } from "@resources/firebase";
+import { resolveLiveSession } from "@domains/sessions/internal/resolveLiveSession.internal.service";
 import { FormRepository } from "@domains/forms/repositories/form.repository";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 
@@ -49,6 +50,8 @@ export async function authenticateFormYjsHandshake(request: IncomingMessage): Pr
   } catch {
     return { ok: false, status: 401, reason: "Sessão inválida ou expirada." };
   }
+
+  if (!(await resolveLiveSession(cookies.__sessionId, uid))) return { ok: false, status: 401, reason: "Sessão encerrada." };
 
   const form = await FormRepository.findByIdLean(formId);
   if (!form || form.type !== "event" || !form.eventId) {

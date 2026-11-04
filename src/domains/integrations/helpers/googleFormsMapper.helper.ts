@@ -301,6 +301,11 @@ function mapContentToItem(content: IFormContent, warnings: string[]): GoogleForm
       imageItem: { image: { sourceUri: content.image.url, altText: content.image.alt } },
     };
   }
+  if (content.type === "video") {
+    // O vídeo fica privado no R2 (URL assinada, não pública): o Google Forms não tem como buscá-lo.
+    warnings.push(`Vídeo "${content.title || "sem título"}" não é suportado na exportação — convertido em texto`);
+    return { title: content.title || "Vídeo", description: content.description, textItem: {} };
+  }
   return mapQuestionToItem(content, warnings);
 }
 

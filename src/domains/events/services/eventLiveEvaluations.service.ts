@@ -15,6 +15,7 @@ import {
   LiveEvaluationGroupsResponse,
   LiveEvaluationSummary,
 } from "../dtos/eventLiveEvaluations.dto";
+import { LiveEvaluationsPage, LiveEvaluationsQuery } from "../dtos/eventLiveEvaluationsBoard.dto";
 import { canViewAllLiveEvaluations } from "../helpers/eventLive.helper";
 import { getScheduledEndAt, getScheduledStartAt, toDate } from "../helpers/eventLifecyclePlan.helper";
 import {
@@ -23,6 +24,7 @@ import {
   buildLiveActiveEvaluations,
   buildLiveEvaluationGroups,
 } from "../helpers/eventLiveEvaluations.helper";
+import { buildLiveEvaluationsPage } from "../helpers/eventLiveEvaluationsBoard.helper";
 
 const iso = (value: unknown): string | null => toDate(value as Date | string | null | undefined)?.toISOString() ?? null;
 const str = (value: unknown): string => String(value);
@@ -75,6 +77,7 @@ export const toEvaluationSummary = (doc: any): LiveEvaluationSummary => ({
   scheduledAt: iso(doc.scheduledAt),
   lockedAt: iso(doc.lockedAt),
   lockedById: doc.lockedById ? str(doc.lockedById) : null,
+  startedLate: doc.startedLate === true,
   createdAt: iso(doc.createdAt),
   updatedAt: iso(doc.updatedAt),
 });
@@ -83,6 +86,13 @@ const toProjectCard = (doc: any): LiveProjectCard => ({
   id: str(doc._id),
   name: doc.name,
   imageUrl: doc.image?.url ?? null,
+  description: doc.description ?? null,
+  groupMembers: (doc.groupMembers ?? []).map((member: any) => ({
+    id: str(member.id),
+    name: member.name,
+    avatar: member.avatar ?? null,
+    isLeader: member.isLeader === true,
+  })),
   disciplineIds: (doc.disciplineIds ?? []).map(str),
 });
 
@@ -113,6 +123,7 @@ export const loadLiveEvaluationGroups = async (
   event: AcademicEvent,
   scope: { scoped: boolean; evaluatorId: string | null },
   projectId: string | null,
+  now: Date = new Date(),
 ): Promise<LiveEvaluationGroupsResponse> => {
   const eventId = event.id;
   const [assignmentDocs, sessionAssignments, sessionDocs, projectDocs, evaluationDocs] = await Promise.all([
@@ -132,7 +143,7 @@ export const loadLiveEvaluationGroups = async (
   ]);
 
   return buildLiveEvaluationGroups({
-    now: new Date(),
+    now,
     sessions: sessionDocs.map((doc) => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as unknown as EventSession),
     sessionAssignments: sessionAssignments.map((link: any) => ({
       formAssignmentId: str(link.formAssignmentId),
@@ -166,6 +177,34 @@ export const getLiveEvaluationGroups = async (
 ): Promise<LiveEvaluationGroupsResponse> => {
   assertObjectId(requestedEvaluatorId, "evaluatorId");
   return loadLiveEvaluationGroups(event, resolveLiveEvaluationScope(event, uid, requestedEvaluatorId), null);
+};
+
+/**
+ * `GET /events/:id/live/evaluations` — a aba "Avaliações": busca, filtros e paginação por avaliação resolvidos aqui.
+ * Quem não gerencia só enxerga as próprias avaliações (`scope=all` vira `mine`; `canViewAll` avisa o front).
+ * `asOf` (devolvido na 1ª página) congela o relógio entre as páginas: sem ele, uma sessão que termina no meio da
+ * leitura mudaria de seção e a fatia seguinte repetiria ou pularia linhas.
+ */
+export const getLiveEvaluations = async (
+  event: AcademicEvent,
+  uid: string,
+  query: LiveEvaluationsQuery,
+): Promise<LiveEvaluationsPage> => {
+  const selfId = (event.members ?? []).find((member) => member.uid === uid)?.id ?? null;
+  const scope = resolveLiveEvaluationScope(event, uid, query.scope === "mine" ? selfId : null);
+
+  const requested = query.asOf ? new Date(query.asOf) : null;
+  const now = requested && requested.getTime() <= Date.now() ? requested : new Date();
+
+  const response = await loadLiveEvaluationGroups(event, scope, null, now);
+  return buildLiveEvaluationsPage({
+    response,
+    filters: { search: query.search, status: query.status, disciplineId: query.disciplineId, sessionId: query.sessionId, projectId: query.projectId, evaluationId: query.evaluationId },
+    page: query.page,
+    pageSize: query.pageSize,
+    asOf: now,
+    canViewAll: !scope.scoped,
+  });
 };
 
 /**

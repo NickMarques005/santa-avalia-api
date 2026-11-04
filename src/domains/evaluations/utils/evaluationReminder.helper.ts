@@ -44,7 +44,20 @@ export const buildAssignedMessage = (opts: { projectName: string; eventName: str
     message: `Você foi designado para avaliar "${opts.projectName}" em "${opts.eventName}".`,
 });
 
-export const buildAvailableMessage = (opts: { count: number; eventName: string; sessionTitles?: string[] }): { title: string; message: string } => {
+/** `scheduledAt` nulo = a organização tirou o horário marcado. `formattedMoment` já vem no fuso do evento ("12/10 às 14:00"). */
+export const buildScheduleChangedMessage = (opts: { projectName: string; eventName: string; formattedMoment: string | null }): { title: string; message: string } => ({
+    title: "Horário da avaliação alterado",
+    message: opts.formattedMoment
+        ? `O horário da sua avaliação de "${opts.projectName}" em "${opts.eventName}" agora é ${opts.formattedMoment}.`
+        : `O horário marcado para a sua avaliação de "${opts.projectName}" em "${opts.eventName}" foi removido.`,
+});
+
+export const buildUnassignedMessage = (opts: { projectName: string; eventName: string }): { title: string; message: string } => ({
+    title: "Designação removida",
+    message: `Você não é mais avaliador(a) de "${opts.projectName}" em "${opts.eventName}".`,
+});
+
+export const buildAvailableMessage =(opts: { count: number; eventName: string; sessionTitles?: string[] }): { title: string; message: string } => {
     const titles = Array.from(new Set((opts.sessionTitles ?? []).filter(Boolean)));
     const where = titles.length === 1 ? ` (${titles[0]})` : "";
     return {

@@ -25,27 +25,20 @@ export const eventCoreController = {
       });
     }
     const dto = CreateEventDto.parse(req.body);
-    try {
-      const created = await eventCoreService.createEvent(userId, dto);
-      const response: CreateEventResponse = {
-        id: created.id,
-        name: created.name,
-        slug: created.slug!,
-      };
-      return handleSuccess({
-        res,
-        status: 201,
-        message: "Evento criado",
-        data: response,
-        type: "event",
-      });
-    } catch (error: any) {
-      return handleError({
-        res,
-        status: error.statusCode || 500,
-        error: error.message || "Erro ao criar evento",
-      });
-    }
+    const { event: created, warnings } = await eventCoreService.createEvent(userId, dto);
+    const response: CreateEventResponse = {
+      id: created.id,
+      name: created.name,
+      slug: created.slug!,
+      ...(warnings.length > 0 && { warnings }),
+    };
+    return handleSuccess({
+      res,
+      status: 201,
+      message: "Evento criado",
+      data: response,
+      type: "event",
+    });
   }),
 
   // Atualiza informacoes basicas do evento. req.event já populado pelo loadEvent.
@@ -53,70 +46,54 @@ export const eventCoreController = {
   // (400 com mensagens por campo), não virar 500 genérico no catch abaixo.
   updateEventInfo: asyncHandler(async (req: Request, res: Response) => {
     const dto = UpdateEventInfoDto.parse(req.body);
-    try {
-      const eventId = req.event!.id;
-      const updated = await eventCoreService.updateEventInfo(
-        eventId,
-        dto,
-        req.user!.uid,
-      );
-      return handleSuccess({
-        res,
-        message: "Evento atualizado",
-        data: updated,
-        type: "event",
-      });
-    } catch (error: any) {
-      return handleError({
-        res,
-        status: error.statusCode || 500,
-        error: error.message || "Erro ao atualizar evento",
-      });
-    }
+    const eventId = req.event!.id;
+    const updated = await eventCoreService.updateEventInfo(
+      eventId,
+      dto,
+      req.user!.uid,
+    );
+    return handleSuccess({
+      res,
+      message: "Evento atualizado",
+      data: updated,
+      type: "event",
+    });
   }),
 
   // Retorna o evento já carregado pelo loadEvent. "private" é a única
   // visibilidade que bloqueia acesso direto por id — "unlisted" só fica de
   // fora de listagem/busca, mas é acessível por quem já tem o id.
   retrieveEventById: asyncHandler(async (req: Request, res: Response) => {
-    try {
-      const event = req.event!;
-      const visibility = (event as any).settings?.visibility as
-        | string
-        | undefined;
+    const event = req.event!;
+    const visibility = (event as any).settings?.visibility as
+      | string
+      | undefined;
 
-      if (visibility === "private") {
-        const uid = req.user?.uid;
-        if (!uid) {
-          return handleError({
-            res,
-            status: 403,
-            error: "Acesso restrito a membros do evento.",
-          });
-        }
-        const isMember = event.members?.some((m) => m.uid === uid);
-        if (!isMember) {
-          return handleError({
-            res,
-            status: 403,
-            error: "Acesso restrito a membros do evento.",
-          });
-        }
+    if (visibility === "private") {
+      const uid = req.user?.uid;
+      if (!uid) {
+        return handleError({
+          res,
+          status: 403,
+          error: "Acesso restrito a membros do evento.",
+        });
       }
-
-      return handleSuccess({
-        res,
-        message: "Evento encontrado",
-        data: event,
-        type: "event",
-      });
-    } catch (error: any) {
-      return handleError({
-        res,
-        status: error.statusCode || 500,
-        error: error.message || "Erro ao buscar evento",
-      });
+      const isMember = event.members?.some((m) => m.uid === uid);
+      if (!isMember) {
+        return handleError({
+          res,
+          status: 403,
+          error: "Acesso restrito a membros do evento.",
+        });
+      }
     }
+
+    return handleSuccess({
+      res,
+      message: "Evento encontrado",
+      data: event,
+      type: "event",
+    });
   }),
 
 };

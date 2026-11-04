@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConflictError } from "@utils/errors";
 
 /**
  * Testes do EventTransitionService com o Mongo SUBSTITUÍDO por um repositório em memória (mesmas garantias
@@ -26,10 +27,10 @@ vi.mock("../repositories/eventLifecycle.repository", () => {
       e.actualStartAt = now;
       return clone();
     }),
-    transitionToCompleted: vi.fn(async (_id: string, now: Date) => {
+    transitionToClosed: vi.fn(async (_id: string, now: Date) => {
       const e = store.event;
       if (!e || !live(e) || e.status !== "in_progress") return null;
-      e.status = "completed";
+      e.status = "closed";
       e.actualEndAt = now;
       return clone();
     }),
@@ -60,6 +61,24 @@ vi.mock("../repositories/eventLifecycle.repository", () => {
       e.lifecycle = { ...(e.lifecycle ?? {}), endEffectsDoneAt: now, lastTransitionError: null };
       return clone();
     }),
+    claimResultsPublication: vi.fn(async (_id: string, now: Date, by: unknown) => {
+      const e = store.event;
+      if (!e || e.status !== "closed" || e.isArchived || e.isDeleted || !e.lifecycle?.rankFrozenAt || e.lifecycle?.resultsPublishedAt) return null;
+      e.lifecycle = { ...e.lifecycle, resultsPublishedAt: now, resultsPublishedBy: by };
+      return clone();
+    }),
+    claimResultsNotice: vi.fn(async (_id: string, now: Date) => {
+      const e = store.event;
+      if (!e || e.lifecycle?.resultsNoticeSentAt) return false;
+      e.lifecycle = { ...(e.lifecycle ?? {}), resultsNoticeSentAt: now };
+      return true;
+    }),
+    clearResultsPublication: vi.fn(async () => {
+      const e = store.event;
+      if (!e || !e.lifecycle?.resultsPublishedAt) return null;
+      e.lifecycle = { ...e.lifecycle, resultsPublishedAt: null, resultsPublishedBy: null };
+      return clone();
+    }),
     setTransitionError: vi.fn(async (_id: string, error: unknown) => {
       if (store.event) store.event.lifecycle = { ...(store.event.lifecycle ?? {}), lastTransitionError: error };
     }),
@@ -71,6 +90,7 @@ vi.mock("../repositories/eventCore.repository", () => ({
 }));
 vi.mock("../helpers/emitEventLifecycleSocket.helper", () => ({ emitEventLifecycleSocket: vi.fn() }));
 vi.mock("./eventProgress.service", () => ({ scheduleEventProgress: vi.fn() }));
+vi.mock("./eventMainTasks.service", () => ({ checkAndNotifyMainTaskProgress: vi.fn(async () => undefined) }));
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({ resolveUserObjectId: vi.fn(async () => "oid-actor") }));
 vi.mock("@domains/users/repositories/user.repository", () => ({ findUserByUid: vi.fn(async () => ({ name: "Organizadora" })) }));
 vi.mock("@domains/activities/helpers/buildActivityActor.helper", () => ({
@@ -81,7 +101,15 @@ vi.mock("@domains/evaluations/services/evaluation.service", () => ({
   bulkCreateEvaluationsForEvent: vi.fn(async () => ({ createdCount: 0 })),
   finalizeEventEvaluations: vi.fn(async () => ({ finalizedCount: 0 })),
 }));
-vi.mock("@domains/forms/services/form.services", () => ({ archivePublishedEventFormsService: vi.fn(async () => undefined) }));
+// O congelamento real é testado em consolidation.service.test; aqui basta o marcador que o serviço de ciclo de vida lê.
+vi.mock("@domains/evaluations/services/consolidation.service", () => ({
+  freezeEventResults: vi.fn(async (_id: string, now: Date) => {
+    if (store.event) store.event.lifecycle = { ...(store.event.lifecycle ?? {}), rankFrozenAt: now };
+    return { recomputed: 0, frozen: true };
+  }),
+  getEventResultsService: vi.fn(async () => ({ summary: { totalProjects: 3, rankedCount: 3, unrankedCount: 0, revisedCount: 0 } })),
+}));
+vi.mock("@domains/forms/services/form.services", () => ({ closePublishedEventFormsService: vi.fn(async () => undefined) }));
 vi.mock("@domains/reports/services/reportSchedule.service", () => ({
   triggerOnEventCompleteSchedulesService: vi.fn(async () => undefined),
 }));
@@ -97,6 +125,7 @@ vi.mock("./eventLifecycleNotifications.service", () => ({
     notifyEventCompleted: vi.fn(async () => undefined),
     notifyEventExtended: vi.fn(async () => undefined),
     notifyEventCancelled: vi.fn(async () => undefined),
+    notifyResultsPublished: vi.fn(async () => undefined),
     notifyLifecycleFailure: vi.fn(async () => undefined),
     summarizePendingEvaluations: vi.fn(async () => ({
       total: 0,
@@ -108,7 +137,9 @@ vi.mock("./eventLifecycleNotifications.service", () => ({
 }));
 
 import { bulkCreateEvaluationsForEvent, finalizeEventEvaluations } from "@domains/evaluations/services/evaluation.service";
-import { archivePublishedEventFormsService } from "@domains/forms/services/form.services";
+import { freezeEventResults, getEventResultsService } from "@domains/evaluations/services/consolidation.service";
+import { checkAndNotifyMainTaskProgress } from "./eventMainTasks.service";
+import { closePublishedEventFormsService } from "@domains/forms/services/form.services";
 import { triggerOnEventCompleteSchedulesService } from "@domains/reports/services/reportSchedule.service";
 import { cancelEventLifecycleJobs, syncEventLifecycleJobs } from "@resources/queues/workers/system/eventScheduleLifecycle/eventScheduleLifecycle.job";
 import { emitEventLifecycleSocket } from "../helpers/emitEventLifecycleSocket.helper";
@@ -120,11 +151,14 @@ import {
   cancelEvent,
   completeEvent,
   extendEvent,
+  publishEventResults,
   recordTransitionFailure,
   sendEndingSoonAlert,
   sendEventReminder,
   startEvent,
+  unpublishEventResults,
 } from "./eventTransition.service";
+import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 
 const NOW = new Date("2026-10-10T12:00:00.000Z");
 const MIN = 60_000;
@@ -205,7 +239,7 @@ describe("startEvent (automático)", () => {
     ["despublicado", { isPublished: false }],
     ["removido", { isDeleted: true }],
     ["cancelado", { status: "cancelled" }],
-    ["encerrado", { status: "completed" }],
+    ["encerrado", { status: "closed" }],
   ])("evento %s: não faz nada", async (_label, over) => {
     store.event = makeEvent(over);
     const result = await startEvent("e1", { reason: "schedule" });
@@ -264,7 +298,7 @@ describe("startEvent (manual)", () => {
   it.each([
     ["já em andamento", { status: "in_progress" }],
     ["rascunho", { status: "draft", isPublished: false }],
-    ["encerrado", { status: "completed" }],
+    ["encerrado", { status: "closed" }],
     ["arquivado", { isArchived: true }],
   ])("recusa com 409 quando o evento está %s", async (_label, over) => {
     store.event = makeEvent(over);
@@ -289,24 +323,86 @@ describe("completeEvent (automático)", () => {
     });
   });
 
-  it("roda os passos pré-encerramento, vira completed e dispara os efeitos finais uma única vez", async () => {
+  it("roda os passos pré-encerramento, vira closed e dispara os efeitos finais uma única vez", async () => {
     const result = await completeEvent("e1", { reason: "schedule" });
 
     expect(result.transitioned).toBe(true);
-    expect(store.event!.status).toBe("completed");
+    expect(store.event!.status).toBe("closed");
     expect(store.event!.actualEndAt).toEqual(NOW);
     expect(finalizeEventEvaluations).toHaveBeenCalledTimes(1);
-    expect(archivePublishedEventFormsService).toHaveBeenCalledTimes(1);
+    expect(closePublishedEventFormsService).toHaveBeenCalledTimes(1);
     expect(triggerOnEventCompleteSchedulesService).toHaveBeenCalledTimes(1);
     expect(notifications.notifyEventCompleted).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ manual: false }));
-    expect(emitEventLifecycleSocket).toHaveBeenCalledWith(expect.anything(), "completed", "system");
+    expect(emitEventLifecycleSocket).toHaveBeenCalledWith(expect.anything(), "closed", "system");
 
-    // ordem: avaliações finalizadas → formulários arquivados → status → relatórios on_event_complete
+    // resultados congelados UMA vez, com o evento já `closed` (ninguém mais envia avaliação)
+    expect(freezeEventResults).toHaveBeenCalledTimes(1);
+    expect(freezeEventResults).toHaveBeenCalledWith("e1", NOW);
+    expect(store.event!.lifecycle.rankFrozenAt).toEqual(NOW);
+
+    // ordem: avaliações finalizadas → formulários encerrados → (virada p/ closed) → congelar resultados → relatórios on_event_complete
     const finalizeOrder = vi.mocked(finalizeEventEvaluations).mock.invocationCallOrder[0];
-    const archiveOrder = vi.mocked(archivePublishedEventFormsService).mock.invocationCallOrder[0];
+    const archiveOrder = vi.mocked(closePublishedEventFormsService).mock.invocationCallOrder[0];
+    const freezeOrder = vi.mocked(freezeEventResults).mock.invocationCallOrder[0];
     const reportOrder = vi.mocked(triggerOnEventCompleteSchedulesService).mock.invocationCallOrder[0];
     expect(finalizeOrder).toBeLessThan(archiveOrder);
-    expect(archiveOrder).toBeLessThan(reportOrder);
+    expect(archiveOrder).toBeLessThan(freezeOrder);
+    expect(freezeOrder).toBeLessThan(reportOrder);
+  });
+
+  it("nos efeitos finais registra a conquista \"closed\" do checklist (uma vez; automático ⇒ sem ator)", async () => {
+    await completeEvent("e1", { reason: "schedule" });
+    await completeEvent("e1", { reason: "sweeper" }); // idempotente: efeitos já feitos
+
+    expect(checkAndNotifyMainTaskProgress).toHaveBeenCalledTimes(1);
+    expect(checkAndNotifyMainTaskProgress).toHaveBeenCalledWith("e1", null);
+  });
+
+  it("falha na conquista do checklist NÃO derruba o encerramento (best-effort)", async () => {
+    vi.mocked(checkAndNotifyMainTaskProgress).mockRejectedValueOnce(new Error("socket caiu"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(completeEvent("e1", { reason: "schedule" })).resolves.toMatchObject({ transitioned: true });
+
+    spy.mockRestore();
+  });
+
+  it("o congelamento acontece DEPOIS da virada (o status já é closed quando ele roda)", async () => {
+    let statusAtFreeze: string | undefined;
+    vi.mocked(freezeEventResults).mockImplementationOnce(async (_id: string, now?: Date) => {
+      statusAtFreeze = store.event!.status;
+      store.event!.lifecycle = { ...(store.event!.lifecycle ?? {}), rankFrozenAt: now };
+      return { recomputed: 0, frozen: true };
+    });
+    await completeEvent("e1", { reason: "schedule" });
+    expect(statusAtFreeze).toBe("closed");
+  });
+
+  it("falha ao congelar propaga SEM disparar os efeitos finais; o retry congela e só então dispara", async () => {
+    vi.mocked(freezeEventResults).mockRejectedValueOnce(new Error("mongo caiu"));
+
+    await expect(completeEvent("e1", { reason: "schedule" })).rejects.toThrow("mongo caiu");
+    expect(store.event!.status).toBe("closed"); // a virada já aconteceu
+    expect(store.event!.lifecycle.rankFrozenAt).toBeUndefined();
+    expect(triggerOnEventCompleteSchedulesService).not.toHaveBeenCalled();
+    expect(notifications.notifyEventCompleted).not.toHaveBeenCalled();
+
+    // reconciliador/retry: evento closed sem endEffectsDoneAt ⇒ retoma pelo congelamento
+    await completeEvent("e1", { reason: "sweeper" });
+    expect(store.event!.lifecycle.rankFrozenAt).toEqual(NOW);
+    expect(triggerOnEventCompleteSchedulesService).toHaveBeenCalledTimes(1);
+    expect(finalizeEventEvaluations).toHaveBeenCalledTimes(1); // passos pré-virada não se repetem
+  });
+
+  it("congelamento já feito (queda entre congelar e os efeitos) não é refeito na retomada", async () => {
+    store.event!.status = "closed";
+    store.event!.actualEndAt = at(-10 * MIN);
+    store.event!.lifecycle = { ...(store.event!.lifecycle ?? {}), rankFrozenAt: at(-9 * MIN) };
+
+    await completeEvent("e1", { reason: "sweeper" });
+
+    expect(freezeEventResults).not.toHaveBeenCalled();
+    expect(triggerOnEventCompleteSchedulesService).toHaveBeenCalledTimes(1);
   });
 
   it("é idempotente", async () => {
@@ -340,20 +436,20 @@ describe("completeEvent (automático)", () => {
     expect(await completeEvent("e1", { reason: "sweeper" })).toMatchObject({ skipped: "not_due" });
   });
 
-  it("falha num passo pré-encerramento propaga e NÃO marca completed (o retry refaz os passos idempotentes)", async () => {
-    vi.mocked(archivePublishedEventFormsService).mockRejectedValueOnce(new Error("falha ao arquivar"));
+  it("falha num passo pré-encerramento propaga e NÃO marca closed (o retry refaz os passos idempotentes)", async () => {
+    vi.mocked(closePublishedEventFormsService).mockRejectedValueOnce(new Error("falha ao encerrar"));
 
-    await expect(completeEvent("e1", { reason: "schedule" })).rejects.toThrow("falha ao arquivar");
+    await expect(completeEvent("e1", { reason: "schedule" })).rejects.toThrow("falha ao encerrar");
     expect(store.event!.status).toBe("in_progress");
     expect(triggerOnEventCompleteSchedulesService).not.toHaveBeenCalled();
 
     const retry = await completeEvent("e1", { reason: "schedule" });
     expect(retry.transitioned).toBe(true);
-    expect(store.event!.status).toBe("completed");
+    expect(store.event!.status).toBe("closed");
   });
 
   it("retoma efeitos finais pendentes de um evento já encerrado (queda entre a transição e os efeitos)", async () => {
-    store.event!.status = "completed";
+    store.event!.status = "closed";
     store.event!.actualEndAt = at(-10 * MIN);
 
     await completeEvent("e1", { reason: "sweeper" });
@@ -361,10 +457,11 @@ describe("completeEvent (automático)", () => {
     expect(triggerOnEventCompleteSchedulesService).toHaveBeenCalledTimes(1);
     expect(store.event!.lifecycle.endEffectsDoneAt).toEqual(NOW);
     expect(finalizeEventEvaluations).not.toHaveBeenCalled(); // não refaz o que já foi feito
+    expect(freezeEventResults).toHaveBeenCalledTimes(1); // mas congela, se ainda não congelou
   });
 
   it("evento encerrado antes do horário (manual) também retoma efeitos, sem olhar o fim agendado", async () => {
-    store.event!.status = "completed";
+    store.event!.status = "closed";
     store.event!.actualEndAt = at(-10 * MIN);
     store.event!.effectiveEndAt = at(5 * HOUR);
 
@@ -373,7 +470,7 @@ describe("completeEvent (automático)", () => {
   });
 
   it("evento encerrado antes da Fase 2 (sem actualEndAt) não dispara nada retroativamente", async () => {
-    store.event!.status = "completed";
+    store.event!.status = "closed";
     await completeEvent("e1", { reason: "sweeper" });
     expect(triggerOnEventCompleteSchedulesService).not.toHaveBeenCalled();
     expect(notifications.notifyEventCompleted).not.toHaveBeenCalled();
@@ -385,7 +482,7 @@ describe("completeEvent (automático)", () => {
     const result = await completeEvent("e1", { reason: "schedule" });
 
     expect(result.transitioned).toBe(true);
-    expect(store.event!.status).toBe("completed");
+    expect(store.event!.status).toBe("closed");
     expect(bulkCreateEvaluationsForEvent).toHaveBeenCalledTimes(1);
     expect(notifications.notifyEventStarted).toHaveBeenCalledTimes(1);
     const createOrder = vi.mocked(bulkCreateEvaluationsForEvent).mock.invocationCallOrder[0];
@@ -400,7 +497,7 @@ describe("completeEvent (automático)", () => {
     await completeEvent("e1", { reason: "schedule" });
 
     expect(bulkCreateEvaluationsForEvent).toHaveBeenCalledTimes(1);
-    expect(store.event!.status).toBe("completed");
+    expect(store.event!.status).toBe("closed");
   });
 });
 
@@ -425,7 +522,7 @@ describe("completeEvent (manual)", () => {
     const result = await completeEvent("e1", { reason: "manual", actorUid: "uid-1" });
 
     expect(result.transitioned).toBe(true);
-    expect(result.event?.status).toBe("completed");
+    expect(result.event?.status).toBe("closed");
     expect(store.event!.actualEndAt).toEqual(NOW);
     expect(notifications.notifyEventCompleted).toHaveBeenCalledWith(
       expect.anything(),
@@ -456,7 +553,7 @@ describe("completeEvent (manual)", () => {
 
   it.each([
     ["ainda não começou", { status: "upcoming" }],
-    ["já encerrado", { status: "completed" }],
+    ["já encerrado", { status: "closed" }],
     ["cancelado", { status: "cancelled" }],
     ["arquivado", { isArchived: true }],
   ])("recusa com 409 quando o evento está %s", async (_label, over) => {
@@ -504,7 +601,7 @@ describe("cancelEvent", () => {
   });
 
   it.each([
-    ["encerrado", { status: "completed" }],
+    ["encerrado", { status: "closed" }],
     ["já cancelado", { status: "cancelled" }],
     ["arquivado", { isArchived: true }],
   ])("recusa com 409 quando o evento está %s", async (_label, over) => {
@@ -558,7 +655,7 @@ describe("extendEvent", () => {
   });
 
   it.each([
-    ["encerrado", { status: "completed" }],
+    ["encerrado", { status: "closed" }],
     ["cancelado", { status: "cancelled" }],
     ["rascunho", { status: "draft", isPublished: false }],
     ["arquivado", { isArchived: true }],
@@ -585,8 +682,22 @@ describe("recordTransitionFailure (#13)", () => {
 
     await recordTransitionFailure("e1", "start", new Error("boom"));
 
-    expect(store.event!.lifecycle.lastTransitionError).toMatchObject({ kind: "start", message: "boom", attempts: 1 });
+    // O erro cru ("boom") fica no log; o que vai ao organizador (Mongo/activity/aviso) é a mensagem segura.
+    expect(store.event!.lifecycle.lastTransitionError).toMatchObject({
+      kind: "start",
+      message: "Erro inesperado na transição automática.",
+      attempts: 1,
+    });
+    expect(JSON.stringify(store.event!.lifecycle.lastTransitionError)).not.toContain("boom");
     expect(notifications.notifyLifecycleFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it("mantém a mensagem de um HttpError (escrita para o usuário)", async () => {
+    store.event = makeEvent({ status: "in_progress" });
+
+    await recordTransitionFailure("e1", "complete", new ConflictError("Há avaliações em aberto."));
+
+    expect(store.event!.lifecycle.lastTransitionError).toMatchObject({ message: "Há avaliações em aberto." });
   });
 
   it("falhas seguintes só incrementam attempts, sem novo aviso", async () => {
@@ -594,7 +705,7 @@ describe("recordTransitionFailure (#13)", () => {
     await recordTransitionFailure("e1", "complete", new Error("boom"));
     await recordTransitionFailure("e1", "complete", new Error("boom de novo"));
 
-    expect(store.event!.lifecycle.lastTransitionError).toMatchObject({ kind: "complete", message: "boom de novo", attempts: 2 });
+    expect(store.event!.lifecycle.lastTransitionError).toMatchObject({ kind: "complete", message: "Erro inesperado na transição automática.", attempts: 2 });
     expect(notifications.notifyLifecycleFailure).toHaveBeenCalledTimes(1);
   });
 
@@ -650,6 +761,92 @@ describe("lembretes e aviso de 'falta pouco'", () => {
   it("'falta pouco' não sai para evento que ainda não começou", async () => {
     store.event = makeEvent({ status: "upcoming" });
     expect(await sendEndingSoonAlert("e1")).toBe(false);
+  });
+});
+
+describe("publishEventResults / unpublishEventResults (Fase 6)", () => {
+  const closed = (over: FakeEvent = {}) =>
+    makeEvent({
+      status: "closed",
+      actualEndAt: at(-HOUR),
+      lifecycle: { endEffectsDoneAt: at(-HOUR), rankFrozenAt: at(-HOUR) },
+      ...over,
+    });
+
+  it("publica: grava o instante, registra a activity, avisa o socket e dispara #19/#21", async () => {
+    store.event = closed();
+
+    const event = await publishEventResults("e1", { actorUid: "uid-1" });
+
+    expect(store.event!.lifecycle.resultsPublishedAt).toEqual(NOW);
+    expect(store.event!.lifecycle.resultsPublishedBy).toBe("oid-actor");
+    expect(event.id ?? event._id).toBeDefined();
+    expect(recordEventActivity).toHaveBeenCalledWith(expect.objectContaining({ kind: "event-results-published" }));
+    expect(emitEventLifecycleSocket).toHaveBeenCalledWith(expect.anything(), "results_published", "actor-1");
+    expect(notifications.notifyResultsPublished).toHaveBeenCalledTimes(1);
+    expect(notifications.notifyResultsPublished).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ excludeUserId: "oid-actor" }),
+    );
+  });
+
+  it.each([
+    ["em andamento", { status: "in_progress" }, "EVENT_NOT_COMPLETED"],
+    ["cancelado", { status: "cancelled" }, "EVENT_NOT_COMPLETED"],
+    ["encerrado sem congelar (anterior à Fase 5)", { lifecycle: { endEffectsDoneAt: at(-HOUR) } }, "RESULTS_NOT_FROZEN"],
+    ["já publicado", { lifecycle: { rankFrozenAt: at(-HOUR), resultsPublishedAt: at(-HOUR / 2) } }, "RESULTS_ALREADY_PUBLISHED"],
+  ])("recusa com 409 %s", async (_label, over, code) => {
+    store.event = closed(over);
+    await expect(publishEventResults("e1", { actorUid: "uid-1" })).rejects.toMatchObject({ statusCode: 409, code });
+    expect(notifications.notifyResultsPublished).not.toHaveBeenCalled();
+  });
+
+  it("recusa evento arquivado e evento inexistente", async () => {
+    store.event = closed({ isArchived: true });
+    await expect(publishEventResults("e1", { actorUid: "uid-1" })).rejects.toMatchObject({ statusCode: 409, code: "EVENT_ARCHIVED" });
+    store.event = null;
+    await expect(publishEventResults("e1", { actorUid: "uid-1" })).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it("sem nenhum projeto ranqueado não há o que publicar", async () => {
+    store.event = closed();
+    vi.mocked(getEventResultsService).mockResolvedValueOnce({
+      summary: { totalProjects: 2, rankedCount: 0, unrankedCount: 2, revisedCount: 0 },
+    } as never);
+    await expect(publishEventResults("e1", { actorUid: "uid-1" })).rejects.toMatchObject({ statusCode: 409, code: "NO_RESULTS_TO_PUBLISH" });
+    expect(store.event!.lifecycle.resultsPublishedAt).toBeUndefined();
+  });
+
+  it("falha dos avisos/activity/socket não desfaz a publicação", async () => {
+    store.event = closed();
+    notifications.notifyResultsPublished.mockRejectedValueOnce(new Error("fila fora"));
+    vi.mocked(recordEventActivity).mockRejectedValueOnce(new Error("mongo lento"));
+    vi.mocked(emitEventLifecycleSocket).mockImplementationOnce(() => {
+      throw new Error("socket fora");
+    });
+
+    await publishEventResults("e1", { actorUid: "uid-1" });
+
+    expect(store.event!.lifecycle.resultsPublishedAt).toEqual(NOW);
+  });
+
+  it("retirar e publicar de novo NÃO reenvia os avisos (marcador set-once)", async () => {
+    store.event = closed();
+    await publishEventResults("e1", { actorUid: "uid-1" });
+
+    await unpublishEventResults("e1", { actorUid: "uid-1" });
+    expect(store.event!.lifecycle.resultsPublishedAt).toBeNull();
+    expect(recordEventActivity).toHaveBeenCalledWith(expect.objectContaining({ kind: "event-results-unpublished" }));
+    expect(emitEventLifecycleSocket).toHaveBeenCalledWith(expect.anything(), "results_unpublished", "actor-1");
+
+    await publishEventResults("e1", { actorUid: "uid-1" });
+    expect(store.event!.lifecycle.resultsPublishedAt).toEqual(NOW);
+    expect(notifications.notifyResultsPublished).toHaveBeenCalledTimes(1);
+  });
+
+  it("retirar o que não está publicado ⇒ 409 RESULTS_NOT_PUBLISHED", async () => {
+    store.event = closed();
+    await expect(unpublishEventResults("e1", { actorUid: "uid-1" })).rejects.toMatchObject({ statusCode: 409, code: "RESULTS_NOT_PUBLISHED" });
   });
 });
 

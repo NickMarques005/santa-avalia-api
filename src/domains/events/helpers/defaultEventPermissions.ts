@@ -137,36 +137,32 @@ export const DefaultEventSettings = {
     allowDirectAdd: false,
   },
   notifications: {
-    emailOnMemberJoined: true,
-    emailOnProjectFinalized: true,
     notifyRoles: ["administrador", "gerente"], // padrão sugestão
-    pushEnabled: false,
-    digestFrequency: "daily",
+    reminders: {
+      beforeStart: true,
+      endingSoon: true,
+      pendingEvaluations: true,
+    },
   },
   evaluation: {
     anonymous: false,
     multipleRounds: 1,
     feedbackVisibleToPublic: false,
     sessionMode: "free",
+    resultsVisibleToEvaluators: false,
   },
   submissions: {
     deadline: null,
     allowEditsAfterDeadline: false,
   },
-  formBuilder: {
-    requiredFields: [],
-    allowEditsAfterSubmit: false,
-    maxCollaboratorsPerBuild: 3,
-  },
+  formBuilder: {}, // sem padrão do evento: cada campo ausente = preferência pessoal
   feedback: {
     enabled: false,
-    resultsVisibleToAllEvaluators: false,
     allowPublicComments: false,
     anonymousFeedback: false,
   },
   collaboration: {
-    presenceEnabled: false,
-    showCursors: false,
+    presence: { live: true, edit: true, formBuilder: true },
   },
   reports: {
     allowEvaluatorSelfReports: false,

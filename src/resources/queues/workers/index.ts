@@ -5,6 +5,7 @@ import { pushNotificationWorker } from "./notifications/push/pushNotification.wo
 import { cleanupOrphanTempImagesWorker } from "./system/cleanupOrphanTempImages/cleanupOrphanTempImages.worker";
 import { cleanupPendingDeletionAssetsWorker } from "./system/cleanupPendingDeletionAssets/cleanupPendingDeletionAssets.worker";
 import { cleanupUnconfirmedAdminUsersWorker } from "./system/cleanupUnconfirmedAdminUsers/cleanupUnconfirmedAdminUsers.worker";
+import { anonymizeDeletedUsersWorker } from "./system/anonymizeDeletedUsers/anonymizeDeletedUsers.worker";
 import { cleanupDesyncedAccountsWorker } from "./system/cleanupDesyncedAccounts/cleanupDesyncedAccounts.worker";
 import { cleanupExpiredEventInvitationsWorker } from "./system/cleanupExpiredEventInvitations/cleanupExpiredEventInvitations.worker";
 import { eventScheduleLifecycleWorker } from "./system/eventScheduleLifecycle/eventScheduleLifecycle.worker";
@@ -15,6 +16,7 @@ import { generateReportWorker } from "./reports/generateReport/generateReport.wo
 import { checkReportSchedulesWorker } from "./reports/checkReportSchedules/checkReportSchedules.worker";
 import { cleanupEphemeralReportsWorker } from "./reports/cleanupEphemeralReports/cleanupEphemeralReports.worker";
 import { cleanupExpiredReportRecordsWorker } from "./reports/cleanupExpiredReportRecords/cleanupExpiredReportRecords.worker";
+import { purgeTrashedReportsWorker } from "./reports/purgeTrashedReports/purgeTrashedReports.worker";
 import { cleanupExpiredShareLinksWorker } from "./reports/cleanupExpiredShareLinks/cleanupExpiredShareLinks.worker";
 
 const workerCleaningPeriodically = () => {
@@ -53,6 +55,7 @@ export const initializeWorkers = async () => {
     await cleanupOrphanTempImagesWorker();
     await cleanupPendingDeletionAssetsWorker();
     await cleanupUnconfirmedAdminUsersWorker();
+    await anonymizeDeletedUsersWorker();
     await cleanupDesyncedAccountsWorker();
     await cleanupExpiredEventInvitationsWorker();
     await eventScheduleLifecycleWorker();
@@ -61,6 +64,7 @@ export const initializeWorkers = async () => {
     await checkReportSchedulesWorker();
     await cleanupEphemeralReportsWorker();
     await cleanupExpiredReportRecordsWorker();
+    await purgeTrashedReportsWorker();
     await cleanupExpiredShareLinksWorker();
 
     await startBackgroundMaintenance();

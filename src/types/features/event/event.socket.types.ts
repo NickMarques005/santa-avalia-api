@@ -22,8 +22,8 @@ export interface EventInfoUpdatedSocketPayload {
 
 /**
  * Contrato único de subtypes de ciclo de vida (Fase 1.B do plano do ciclo de vida) — o front
- * espelha esta lista em `event.update.types.ts`. `started`/`completed` já são emitidos pelo
- * processador do agendador; `cancelled`/`extended`/`rescheduled` ficam declarados para os
+ * espelha esta lista em `event.update.types.ts`. `started`/`closed` (encerrado) já são emitidos pelo
+ * processador do agendador; `completed` (concluído: encerrado + tarefas principais 100%) é a promoção automática; `cancelled`/`extended`/`rescheduled` ficam declarados para os
  * controles manuais das Fases 2–3 (o contrato não muda de novo).
  */
 export type EventLifecycleSubType =
@@ -33,10 +33,13 @@ export type EventLifecycleSubType =
   | "published"
   | "unpublished"
   | "started"
+  | "closed"
   | "completed"
   | "cancelled"
   | "extended"
-  | "rescheduled";
+  | "rescheduled"
+  | "results_published"
+  | "results_unpublished";
 
 /** Agenda devolvida junto do evento em `publish` (campo `meta` da resposta). */
 export interface EventPublishSchedule {
@@ -154,7 +157,8 @@ export type EventResourceSubType =
   | "evaluation_discarded"
   | "evaluation_discard_restored"
   | "evaluation_no_show"
-  | "evaluation_round_opened";
+  | "evaluation_round_opened"
+  | "evaluation_claimed";
 
 /**
  * `resourceId` é o id da entidade afetada (disciplina/form/projeto/etc);

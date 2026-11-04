@@ -22,6 +22,7 @@ export const singleSignOnService = {
     userRole,
     ipAddress,
     userAgent,
+    previousSessionId,
   }: Request_Body_SSO): Promise<{ sessionCookie: string; sessionId: string; options: any }> {
     const { email, name, uid, avatar } = credentials;
 
@@ -87,7 +88,7 @@ export const singleSignOnService = {
       }
     }
 
-    const session = await signInService.createSession(idToken, ipAddress, userAgent);
+    const session = await signInService.createSession(idToken, ipAddress, userAgent, false, previousSessionId);
 
     if (!session) {
       throw new BadRequestError("Erro ao criar sessão.");
@@ -103,6 +104,7 @@ export const singleSignOnService = {
     userRole,
     ipAddress,
     userAgent,
+    previousSessionId,
   }: Request_Body_SSO): Promise<{ sessionCookie: string; sessionId: string; options: any }> {
     const { email } = credentials;
 
@@ -141,7 +143,7 @@ export const singleSignOnService = {
       );
     }
 
-    const session = await signInService.createSession(idToken, ipAddress, userAgent);
+    const session = await signInService.createSession(idToken, ipAddress, userAgent, false, previousSessionId);
 
     if (!session) {
       throw new BadRequestError("Erro ao criar sessão.");

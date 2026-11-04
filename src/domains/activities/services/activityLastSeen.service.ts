@@ -1,3 +1,4 @@
+import { HttpError } from "@utils/errors";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { EventActivityModel } from "../models/eventActivity.model";
 import { AppActivityModel } from "../models/appActivity.model";
@@ -7,11 +8,9 @@ import * as lastSeenRepo from "../repositories/activityLastSeen.repository";
 import * as userActivityRepo from "../repositories/userActivity.repository";
 import { ActivityLastSeen, ActivityLastSeenScope } from "@app-types/features/activity/activityLastSeen.types";
 
-export class ActivityAccessError extends Error {
-  statusCode: number;
+export class ActivityAccessError extends HttpError {
   constructor(message: string, statusCode = 403) {
-    super(message);
-    this.statusCode = statusCode;
+    super(message, statusCode);
   }
 }
 

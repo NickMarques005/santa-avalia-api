@@ -1,6 +1,6 @@
 
 import { EventSettings } from "@app-types/features/event/event.settings.types";
-import { BadRequestError } from "@utils/errors";
+import { BadRequestError, zodIssuesToFields } from "@utils/errors";
 import { DefaultEventSettings, expandPermissionPreset } from "./defaultEventPermissions";
 import { EventSettingsSchema } from "../validations/event.settings.schema";
 
@@ -10,7 +10,7 @@ import { EventSettingsSchema } from "../validations/event.settings.schema";
  * - Arrays são substituídos (não mesclados).
  * - Objetos são profundamente mesclados.
  */
-function mergeSettingsWithDefaults(target: any, src: any): any {
+export function mergeSettingsWithDefaults(target: any, src: any): any {
   if (src === undefined) return target;
   if (src === null) return src; // explicit null overrides
   if (Array.isArray(src)) return src.slice();
@@ -49,12 +49,9 @@ export function normalizeEventSettings(raw: unknown): EventSettings {
   // valida shape com Zod
   const parsed = EventSettingsSchema.safeParse(raw);
   if (!parsed.success) {
-    // ZodError possui .issues (array de ZodIssue)
-    const issues = parsed.error.issues.map((e) => {
-      const path = e.path.length ? e.path.join(".") : "<root>";
-      return `${path}: ${e.message}`;
-    }).join("; ");
-    throw new BadRequestError(`Event settings inválido: ${issues}`);
+    throw new BadRequestError("As configurações do evento são inválidas.", "VALIDATION_ERROR", {
+      fields: zodIssuesToFields(parsed.error.issues),
+    });
   }
 
   // permissionPreset, quando presente, vira a BASE de "roles" pro merge (troca

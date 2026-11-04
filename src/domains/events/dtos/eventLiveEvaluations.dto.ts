@@ -1,5 +1,6 @@
 import { EvaluationContextType, EvaluationStatus } from "@app-types/models/evaluation.model.types";
 import { EventLiveOccurrence } from "./eventLive.dto";
+import type { LiveProjectGroupMember } from "./eventLiveProjects.dto";
 
 /**
  * Contrato das listagens de avaliação do live. Espelha `OccurrenceEvaluationGroup` e filhos do front
@@ -22,6 +23,8 @@ export interface LiveEvaluationSummary {
   scheduledAt: string | null;
   lockedAt: string | null;
   lockedById: string | null;
+  /** Iniciada depois do fim da sessão do vínculo (respondida com atraso). */
+  startedLate: boolean;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -73,6 +76,9 @@ export interface LiveProjectGroup {
   projectId: string;
   projectName: string;
   projectImageUrl: string | null;
+  projectDescription: string | null;
+  /** Equipe do projeto (sem e-mail/RA) — alimenta o AvatarGroup do card da sessão. */
+  groupMembers: LiveProjectGroupMember[];
   disciplines: LiveDisciplineItem[];
   formAssignments: LiveFormAssignmentGroup[];
 }

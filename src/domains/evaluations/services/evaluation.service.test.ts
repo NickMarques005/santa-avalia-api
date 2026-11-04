@@ -32,9 +32,15 @@ const state = vi.hoisted(() => ({
   requesterOid: "507f1f77bcf86cd799439011" as string, // quem chama (por padrão, o próprio avaliador)
   dispatched: [] as any[],
   updateCalls: [] as unknown[],
+  pagedCalls: [] as any[],
+  notStarted: [] as any[],
   roomEmits: [] as { eventId: string; subType: string; data: any }[],
   userEmits: [] as { room: string; event: string; data: any }[],
   progressCalls: [] as string[],
+  staleCalls: [] as { eventId: string | null | undefined; projectId: string }[],
+  syncDeleted: [] as { assignmentId: string; evaluatorIds: string[] }[],
+  syncScheduleUpdates: [] as { assignmentId: string; evaluatorId: string; scheduledAt: Date | null }[],
+  syncUpdatedDocs: [] as any[], // o que `updateScheduledAt…` devolve (avaliações ainda abertas do avaliador)
 }));
 
 vi.mock("../models/evaluation.model", () => ({
@@ -44,6 +50,7 @@ vi.mock("../models/evaluation.model", () => ({
 // Por padrão o avaliador é membro do evento (`memberIds`); os testes de "saiu do evento" sobrescrevem.
 vi.mock("@domains/events/models/event.model", () => ({
   AcademicEventModel: {
+    find: vi.fn(() => ({ select: () => ({ lean: () => ({ exec: async () => [{ _id: "event-1", name: "Feira de Ciências", effectiveEndAt: new Date("2026-10-10T18:00:00.000Z") }] }) }) })),
     findById: vi.fn(() => {
       state.eventLookups += 1;
       const event = state.event && { memberIds: ["507f1f77bcf86cd799439011"], organizerIds: [], ...state.event };
@@ -128,14 +135,26 @@ vi.mock("../repositories/evaluations.repository", () => ({
       state.created.push(...payloads);
       return payloads.map((payload, index) => ({ ...payload, _id: `eval-new-${index}` }));
     }),
+    deleteNonStartedByFormAssignmentAndEvaluators: vi.fn(async (assignmentId: string, evaluatorIds: string[]) => {
+      state.syncDeleted.push({ assignmentId, evaluatorIds });
+      return evaluatorIds.length;
+    }),
+    updateScheduledAtByFormAssignmentAndEvaluator: vi.fn(async (assignmentId: string, evaluatorId: string, scheduledAt: Date | null) => {
+      state.syncScheduleUpdates.push({ assignmentId, evaluatorId, scheduledAt });
+      return state.syncUpdatedDocs.filter((doc) => doc.evaluatorId === evaluatorId);
+    }),
     findEvaluationById: vi.fn(async () => state.evaluation),
-    findEvaluationsPaged: vi.fn(async () => ({
+    findNotStartedForFilter: vi.fn(async () => state.notStarted),
+    findEvaluationsPaged: vi.fn(async (opts: any) => {
+      state.pagedCalls.push(opts);
+      return {
       items: [{ ...state.evaluation, _id: "eval-1" }],
       total: 1,
       page: 1,
       limit: 20,
       totalPages: 1,
-    })),
+      };
+    }),
     discardEvaluation: vi.fn(async (id: string, byId: unknown, reason?: string) => {
       state.managementCalls.push("discard");
       state.discardCalls.push({ id, byId, reason });
@@ -198,6 +217,14 @@ vi.mock("@domains/events/services/eventProgress.service", () => ({
   }),
 }));
 vi.mock("@resources/socket", () => ({ getSocketIO: () => ({}) }));
+// Conquistas do checklist do evento: testadas à parte (eventMainTasks.service.test.ts) — aqui só a ligação "1º envio ⇒ checa".
+vi.mock("@domains/events/services/eventMainTasks.service", () => ({ checkMainTaskProgressIfPending: vi.fn(async () => undefined) }));
+// A consolidação é testada à parte (consolidation.service.test.ts) — aqui só a ligação "mudou a média ⇒ marca defasado".
+vi.mock("./consolidation.service", () => ({
+  markResultStale: vi.fn(async (eventId: string | null | undefined, projectId: string) => {
+    state.staleCalls.push({ eventId, projectId });
+  }),
+}));
 vi.mock("@resources/socket/utils/emit", () => ({
   emitToRoom: vi.fn((_io: unknown, room: string, event: string, data: any) => {
     state.userEmits.push({ room, event, data });
@@ -215,9 +242,11 @@ import {
   markNoShowService,
   restoreDiscardedEvaluationService,
   submitEvaluationService,
+  syncEvaluationsAfterAssignmentEdit,
   unlockEvaluationService,
   updateEvaluationAnswersService,
 } from "./evaluation.service";
+import { checkMainTaskProgressIfPending } from "@domains/events/services/eventMainTasks.service";
 
 const answers = [{ questionId: "q1", sectionId: "s1", questionType: "text", answer: SECRET }];
 
@@ -254,9 +283,15 @@ beforeEach(() => {
   state.submitCalls = [];
   state.eventLookups = 0;
   state.updateCalls = [];
+  state.pagedCalls = [];
+  state.notStarted = [];
   state.roomEmits = [];
   state.userEmits = [];
   state.progressCalls = [];
+  state.staleCalls = [];
+  state.syncDeleted = [];
+  state.syncScheduleUpdates = [];
+  state.syncUpdatedDocs = [];
 });
 
 describe("guarda de evento no autosave/submit", () => {
@@ -362,6 +397,60 @@ describe("guarda de estado da avaliação no autosave/submit", () => {
   });
 });
 
+describe("lógica condicional no envio", () => {
+  const choice = (id: string, order: number, extra: Record<string, unknown> = {}) => ({
+    type: "question",
+    id,
+    order,
+    questionType: "multiple_choice",
+    question: id,
+    isRequired: true,
+    options: [{ id: "yes" }, { id: "no" }],
+    ...extra,
+  });
+  const reply = (questionId: string, answer: unknown, sectionId = "s1") => ({ questionId, sectionId, questionType: "multiple_choice", answer });
+  const justify = choice("why", 1, {
+    questionType: "long_text",
+    options: undefined,
+    conditional: { visibleIf: { match: "all", conditions: [{ questionId: "ok", operator: "equals", value: "no" }] } },
+  });
+
+  beforeEach(() => {
+    state.form = { sections: [{ id: "s1", order: 0, content: [choice("ok", 0), justify] }], settings: { evaluation: { scoringMode: "none" } } };
+  });
+
+  it("pergunta oculta obrigatória não bloqueia o envio", async () => {
+    await expect(submitEvaluationService("eval-1", "uid-1", { answers: [reply("ok", "yes")] })).resolves.toBeDefined();
+  });
+
+  it("pergunta visível obrigatória sem resposta bloqueia", async () => {
+    await expect(submitEvaluationService("eval-1", "uid-1", { answers: [reply("ok", "no")] })).rejects.toMatchObject({ statusCode: 400 });
+    expect(state.submitCalls).toHaveLength(0);
+  });
+
+  it("descarta a resposta de pergunta que ficou oculta", async () => {
+    const stale = { questionId: "why", sectionId: "s1", questionType: "long_text", answer: "texto antigo" };
+
+    await submitEvaluationService("eval-1", "uid-1", { answers: [reply("ok", "yes"), stale] });
+
+    expect(state.submitCalls[0].answers.map((a: { questionId: string }) => a.questionId)).toEqual(["ok"]);
+  });
+
+  it("submit antecipado: obrigatórias das seções seguintes não bloqueiam e suas respostas são descartadas", async () => {
+    state.form = {
+      sections: [
+        { id: "s1", order: 0, content: [choice("ok", 0)], flow: { default: { type: "submit" } } },
+        { id: "s2", order: 1, content: [choice("later", 0)] },
+      ],
+      settings: { evaluation: { scoringMode: "none" } },
+    };
+
+    await submitEvaluationService("eval-1", "uid-1", { answers: [reply("ok", "yes"), reply("later", "no", "s2")] });
+
+    expect(state.submitCalls[0].answers.map((a: { questionId: string }) => a.questionId)).toEqual(["ok"]);
+  });
+});
+
 describe("nota final no envio (por modo)", () => {
   const ratingQuestion = {
     type: "question",
@@ -443,6 +532,37 @@ describe("nota final no envio (por modo)", () => {
     const out = await submitEvaluationService("eval-1", "uid-1", { answers: [rating(5)] });
 
     expect(out).toMatchObject({ status: "completed", finalGrade: 10, finalPercentage: 100, gradeSource: "calculated" });
+  });
+
+  it("depois de enviar, checa a conquista \"responses\" do evento (1 chamada; o guard barato fica no serviço de tarefas)", async () => {
+    state.form = formWith({ scoringMode: "enabled" });
+    vi.mocked(checkMainTaskProgressIfPending).mockClear();
+
+    await submitEvaluationService("eval-1", "uid-1", { answers: [rating(5)] });
+
+    expect(checkMainTaskProgressIfPending).toHaveBeenCalledTimes(1);
+    expect(checkMainTaskProgressIfPending).toHaveBeenCalledWith("event-1", "responses", "uid-1");
+  });
+
+  it("avaliação de apresentação (sem evento) não checa conquista de evento", async () => {
+    state.form = formWith({ scoringMode: "enabled" });
+    state.evaluation = { ...state.evaluation, contextType: "presentation", eventId: null };
+    vi.mocked(checkMainTaskProgressIfPending).mockClear();
+
+    await submitEvaluationService("eval-1", "uid-1", { answers: [rating(5)] });
+
+    expect(checkMainTaskProgressIfPending).toHaveBeenCalledWith(null, "responses", "uid-1"); // o serviço ignora eventId nulo
+  });
+
+  it("comentário geral: gravado por padrão (opcional) e descartado quando o formulário o desliga", async () => {
+    state.form = formWith({ scoringMode: "enabled" });
+    await submitEvaluationService("eval-1", "uid-1", { answers: [rating(5)], generalFeedback: "Ótimo trabalho" });
+    expect(state.submitCalls[0]).toMatchObject({ generalFeedback: "Ótimo trabalho" });
+
+    state.submitCalls.length = 0;
+    state.form = formWith({ scoringMode: "enabled", allowGeneralComment: false });
+    await submitEvaluationService("eval-1", "uid-1", { answers: [rating(5)], generalFeedback: "Ótimo trabalho" });
+    expect(state.submitCalls[0]).toMatchObject({ generalFeedback: "" });
   });
 });
 
@@ -607,14 +727,30 @@ describe("janela da sessão no autosave/submit (só impede COMEÇAR)", () => {
     expect(state.updateCalls).toHaveLength(0);
   });
 
-  it("avaliação não iniciada depois da sessão ⇒ after_session", async () => {
+  it("avaliação não iniciada depois da sessão (atrasada) ⇒ autosave inicia e marca startedLate", async () => {
     arrangeSession(-120, -30);
     state.evaluation = { ...state.evaluation, status: "available" };
 
-    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).rejects.toMatchObject({
-      code: "EVALUATION_OUTSIDE_SESSION",
-      details: { reason: "after_session" },
-    });
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).resolves.toBeDefined();
+    expect(state.updateCalls[0]).toMatchObject({ status: "in_progress", startedLate: true });
+  });
+
+  it("começar dentro da janela NÃO marca startedLate", async () => {
+    arrangeSession(-10, 50);
+    state.evaluation = { ...state.evaluation, status: "available" };
+
+    await updateEvaluationAnswersService("eval-1", "uid-1", { answers });
+    expect(state.updateCalls[0]).toMatchObject({ status: "in_progress" });
+    expect(state.updateCalls[0]).not.toHaveProperty("startedLate");
+  });
+
+  it("enviar direto, sem autosave, depois da sessão ⇒ envia marcado startedLate", async () => {
+    arrangeSession(-120, -30);
+    state.evaluation = { ...state.evaluation, status: "available" };
+    state.form = { sections: [], settings: { evaluation: { scoringMode: "none" } } };
+
+    await submitEvaluationService("eval-1", "uid-1", { answers });
+    expect(state.submitCalls[0]).toMatchObject({ startedLate: true });
   });
 
   it("quem JÁ iniciou (in_progress) continua editando depois que a sessão fecha", async () => {
@@ -943,6 +1079,76 @@ describe("descartar / restaurar da consolidação", () => {
       expect(items[0]).not.toHaveProperty("discardedById");
     });
 
+    it("a listagem traz nomes/extras para a UI e NUNCA as respostas (só o progresso)", async () => {
+      state.requesterOid = EVALUATOR_ID;
+      state.evaluation = { ...discarded(), answers: [{ questionId: "q1", sectionId: "s1", questionType: "text", answer: SECRET }, { questionId: "q2", sectionId: "s1", questionType: "text", answer: "" }] };
+
+      const { items } = await listMyEvaluationsService({ requesterUid: "uid-avaliador", page: 1, limit: 20 });
+
+      expect(items[0]).toMatchObject({ eventName: "Feira de Ciências", eventEndAt: "2026-10-10T18:00:00.000Z", answeredCount: 1 });
+      expect(items[0]).toHaveProperty("questionsTotal");
+      expect(items[0]).not.toHaveProperty("answers");
+      expect(JSON.stringify(items)).not.toContain(SECRET);
+    });
+
+    describe("filtro por status derivado (scheduled/available/overdue)", () => {
+      const FA_ENDED = "fa-ended";
+      const FA_FUTURE = "fa-future";
+      const arrange = () => {
+        state.restrictions = [
+          { _id: FA_ENDED, restrictedToSessionPeriod: true },
+          { _id: FA_FUTURE, restrictedToSessionPeriod: true },
+        ];
+        state.sessionAssignments = [
+          { formAssignmentId: FA_ENDED, eventSessionId: "s-ended" },
+          { formAssignmentId: FA_FUTURE, eventSessionId: "s-future" },
+        ];
+        state.sessions = [
+          { _id: "s-ended", startsAt: new Date(Date.now() - 120 * 60_000), endsAt: new Date(Date.now() - 30 * 60_000) },
+          { _id: "s-future", startsAt: new Date(Date.now() + 30 * 60_000), endsAt: new Date(Date.now() + 90 * 60_000) },
+        ];
+        state.notStarted = [
+          { _id: "late-1", formAssignmentId: FA_ENDED, status: "available" },
+          { _id: "late-2", formAssignmentId: FA_ENDED, status: "scheduled" },
+          { _id: "future-1", formAssignmentId: FA_FUTURE, status: "scheduled" },
+        ];
+      };
+
+      it("?statuses=overdue casa só as não iniciadas cuja sessão já terminou", async () => {
+        arrange();
+
+        await listMyEvaluationsService({ requesterUid: "uid-avaliador", statuses: ["overdue"], page: 1, limit: 20 });
+
+        expect(state.pagedCalls[0].derivedMatch).toEqual({ statuses: [], ids: ["late-1", "late-2"] });
+        expect(state.pagedCalls[0]).not.toHaveProperty("statuses");
+      });
+
+      it("scheduled e available seguem a janela (não o valor gravado) e misturam com status gravados", async () => {
+        arrange();
+
+        await listMyEvaluationsService({ requesterUid: "uid-avaliador", statuses: ["scheduled", "in_progress"], page: 1, limit: 20 });
+
+        expect(state.pagedCalls[0].derivedMatch).toEqual({ statuses: ["in_progress"], ids: ["future-1"] });
+      });
+
+      it("só status gravados ⇒ filtro direto, sem varrer as não iniciadas", async () => {
+        arrange();
+
+        await listMyEvaluationsService({ requesterUid: "uid-avaliador", statuses: ["completed", "in_progress"], page: 1, limit: 20 });
+
+        expect(state.pagedCalls[0]).toMatchObject({ statuses: ["completed", "in_progress"] });
+        expect(state.pagedCalls[0]).not.toHaveProperty("derivedMatch");
+      });
+
+      it("status único (?status=overdue) também é resolvido", async () => {
+        arrange();
+
+        await listMyEvaluationsService({ requesterUid: "uid-avaliador", status: "overdue", page: 1, limit: 20 });
+
+        expect(state.pagedCalls[0].derivedMatch.ids).toEqual(["late-1", "late-2"]);
+      });
+    });
+
     it("quem gerencia vê o motivo", async () => {
       state.requesterOid = ORGANIZER_OID;
       state.evaluation = discarded();
@@ -951,6 +1157,56 @@ describe("descartar / restaurar da consolidação", () => {
 
       expect(out).toMatchObject({ discarded: true, discardReason: "motivo interno", discardedById: ORGANIZER_OID });
     });
+  });
+});
+
+describe("resultado consolidado do projeto fica defasado quando a média muda", () => {
+  const ORGANIZER_OID = "507f1f77bcf86cd7994390ff";
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const STALE = [{ eventId: "event-1", projectId: "project-1" }];
+
+  it("enviar a avaliação marca o resultado do projeto", async () => {
+    state.form = { sections: [], settings: { evaluation: { scoringMode: "none" } } };
+    await submitEvaluationService("eval-1", "uid-1", { answers });
+    await flush();
+    expect(state.staleCalls).toEqual(STALE);
+  });
+
+  it("descartar e restaurar marcam o resultado", async () => {
+    state.requesterOid = ORGANIZER_OID;
+    state.evaluation = { ...state.evaluation, status: "completed", finalGrade: 7 };
+    await discardEvaluationService("eval-1", "uid-org");
+    await flush();
+    expect(state.staleCalls).toEqual(STALE);
+
+    state.staleCalls = [];
+    state.evaluation = { ...state.evaluation, status: "completed", discarded: true };
+    await restoreDiscardedEvaluationService("eval-1", "uid-org");
+    await flush();
+    expect(state.staleCalls).toEqual(STALE);
+  });
+
+  it("reabrir uma avaliação enviada marca o resultado (a nota some da média)", async () => {
+    state.requesterOid = ORGANIZER_OID;
+    state.evaluation = { ...state.evaluation, status: "completed", finalGrade: 9 };
+    await unlockEvaluationService("eval-1", "uid-org");
+    await flush();
+    expect(state.staleCalls).toEqual(STALE);
+  });
+
+  it("autosave, bloqueio, desbloqueio simples e ausência NÃO mexem na média ⇒ não marcam", async () => {
+    await updateEvaluationAnswersService("eval-1", "uid-1", { answers });
+    await flush();
+
+    state.requesterOid = ORGANIZER_OID;
+    await lockEvaluationService("eval-1", "uid-org");
+    state.evaluation = { ...state.evaluation, status: "in_progress", lockedAt: new Date() };
+    await unlockEvaluationService("eval-1", "uid-org");
+    state.evaluation = { ...state.evaluation, status: "in_progress", lockedAt: null };
+    await markNoShowService("eval-1", "uid-org");
+    await flush();
+
+    expect(state.staleCalls).toEqual([]);
   });
 });
 
@@ -977,5 +1233,117 @@ describe("socket do autosave", () => {
     expect(state.userEmits).toHaveLength(1);
     expect(state.userEmits[0]).toMatchObject({ room: `notifications_${EVALUATOR_ID}`, event: "evaluation:updated" });
     expect(JSON.stringify(state.userEmits[0].data)).toContain(SECRET);
+  });
+});
+
+describe("vínculo editado com o projeto publicado (syncEvaluationsAfterAssignmentEdit)", () => {
+  const EVENT_ID = "507f1f77bcf86cd799439022";
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const base = (overrides: Partial<Parameters<typeof syncEvaluationsAfterAssignmentEdit>[0]> = {}) => ({
+    event: { id: EVENT_ID, name: "Feira de Ciências", status: "in_progress", timezone: "UTC" },
+    projectId: "project-1",
+    assignmentId: "fa-1",
+    hasAddedEvaluators: false,
+    removedEvaluatorIds: [] as string[],
+    rescheduled: [] as { evaluatorId: string; scheduledAt: Date | null }[],
+    ...overrides,
+  });
+  const openDoc = (evaluatorId: string) => ({
+    _id: `eval-${evaluatorId}`,
+    contextType: "event",
+    eventId: EVENT_ID,
+    projectId: "project-1",
+    formId: "form-1",
+    formAssignmentId: "fa-1",
+    evaluatorId,
+    round: 1,
+    status: "available",
+    answers: [],
+  });
+
+  it("horário novo: atualiza as avaliações abertas, manda ao próprio avaliador e avisa com o horário formatado", async () => {
+    state.syncUpdatedDocs = [openDoc("u-1")];
+
+    await syncEvaluationsAfterAssignmentEdit(base({ rescheduled: [{ evaluatorId: "u-1", scheduledAt: new Date("2026-10-10T15:30:00.000Z") }] }));
+    await flush();
+
+    expect(state.syncScheduleUpdates).toEqual([{ assignmentId: "fa-1", evaluatorId: "u-1", scheduledAt: new Date("2026-10-10T15:30:00.000Z") }]);
+    expect(state.userEmits.filter((e) => e.event === "evaluation:updated")).toHaveLength(1);
+    expect(state.dispatched).toHaveLength(1);
+    expect(state.dispatched[0]).toMatchObject({
+      userId: "u-1",
+      trigger: "evaluation_schedule_changed",
+      message: 'O horário da sua avaliação de "Projeto" em "Feira de Ciências" agora é 10/10 às 15:30.',
+    });
+    expect(state.progressCalls).toContain(EVENT_ID);
+  });
+
+  it("horário removido ⇒ aviso diz que o horário foi removido", async () => {
+    state.syncUpdatedDocs = [openDoc("u-1")];
+
+    await syncEvaluationsAfterAssignmentEdit(base({ rescheduled: [{ evaluatorId: "u-1", scheduledAt: null }] }));
+    await flush();
+
+    expect(state.dispatched[0].message).toContain("foi removido");
+  });
+
+  it("avaliador sem avaliação aberta (já concluiu) não é avisado de mudança de horário", async () => {
+    state.syncUpdatedDocs = []; // nenhuma avaliação não-terminal
+
+    await syncEvaluationsAfterAssignmentEdit(base({ rescheduled: [{ evaluatorId: "u-1", scheduledAt: new Date("2026-10-10T15:30:00.000Z") }] }));
+    await flush();
+
+    expect(state.dispatched).toHaveLength(0);
+    expect(state.userEmits).toHaveLength(0);
+  });
+
+  it("avaliador removido: apaga as pendentes dele e o avisa da designação removida", async () => {
+    await syncEvaluationsAfterAssignmentEdit(base({ removedEvaluatorIds: ["u-2"] }));
+    await flush();
+
+    expect(state.syncDeleted).toEqual([{ assignmentId: "fa-1", evaluatorIds: ["u-2"] }]);
+    expect(state.dispatched).toHaveLength(1);
+    expect(state.dispatched[0]).toMatchObject({ userId: "u-2", trigger: "evaluation_unassigned" });
+  });
+
+  it("avaliador adicionado: cria a avaliação dele (e o #14 avisa)", async () => {
+    state.assignments = [{ _id: "fa-1", formId: "form-1", projectId: "project-1", restrictedToSessionPeriod: false, gradedEvaluators: [{ userId: "u-3" }] }];
+    state.event = { name: "Feira de Ciências", status: "in_progress", isArchived: false, isDeleted: false, memberIds: ["u-3"], organizerIds: [] };
+
+    await syncEvaluationsAfterAssignmentEdit(base({ hasAddedEvaluators: true }));
+    await flush();
+
+    expect(state.created).toHaveLength(1);
+    expect(state.dispatched.map((d) => d.trigger)).toEqual(["evaluation_assigned"]);
+  });
+
+  it("evento ainda não iniciado: só limpa pendentes — não cria, não atualiza e não avisa ninguém", async () => {
+    state.syncUpdatedDocs = [openDoc("u-1")];
+
+    await syncEvaluationsAfterAssignmentEdit(
+      base({
+        event: { id: EVENT_ID, name: "Feira de Ciências", status: "upcoming" },
+        hasAddedEvaluators: true,
+        removedEvaluatorIds: ["u-2"],
+        rescheduled: [{ evaluatorId: "u-1", scheduledAt: new Date("2026-10-10T15:30:00.000Z") }],
+      }),
+    );
+    await flush();
+
+    expect(state.syncDeleted).toHaveLength(1);
+    expect(state.syncScheduleUpdates).toHaveLength(0);
+    expect(state.created).toHaveLength(0);
+    expect(state.dispatched).toHaveLength(0);
+  });
+
+  it("falha no meio é engolida (a edição do vínculo já foi gravada)", async () => {
+    const { EvaluationsRepository } = await import("../repositories/evaluations.repository");
+    vi.mocked(EvaluationsRepository.deleteNonStartedByFormAssignmentAndEvaluators).mockRejectedValueOnce(new Error("mongo caiu"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(syncEvaluationsAfterAssignmentEdit(base({ removedEvaluatorIds: ["u-2"] }))).resolves.toBeUndefined();
+
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

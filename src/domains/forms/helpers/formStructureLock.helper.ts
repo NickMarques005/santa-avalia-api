@@ -8,11 +8,21 @@ import type { IFormSettings } from "@app-types/models/form.model.types";
  * mexer na estrutura de um form publicado orfana respostas ou muda notas
  * retroativamente. `archived` também trava: só existe a partir de `published`,
  * com respostas preservadas — o caminho de volta é `restoreFormService` (→ draft).
+ * `closed` é o estado final do formulário de um evento encerrado: trava a estrutura e
+ * não tem caminho de volta (ver `assertFormNotClosed`).
  *
- * Metadados (título, descrição, tema, cabeçalho, miniatura) continuam editáveis.
+ * Metadados (título, descrição, tema, cabeçalho, miniatura) continuam editáveis,
+ * exceto em `closed`.
  */
 export const isFormStructureLocked = (status: string | null | undefined): boolean =>
-  status === "published" || status === "archived";
+  status === "published" || status === "archived" || status === "closed";
+
+/** Formulário de evento encerrado: nada mais muda — nem edição, nem arquivar, nem excluir. */
+export const assertFormNotClosed = (status: string | null | undefined, action: string): void => {
+  if (status === "closed") {
+    throw new ConflictError(`Formulário de evento encerrado não pode ser ${action}.`, "FORM_CLOSED");
+  }
+};
 
 export const assertFormStructureEditable = (status: string | null | undefined): void => {
   if (status === "published") {
@@ -23,6 +33,12 @@ export const assertFormStructureEditable = (status: string | null | undefined): 
   if (status === "archived") {
     throw new ConflictError(
       "Formulário arquivado não permite alterar seções, perguntas nem pontuação — restaure-o primeiro.",
+    );
+  }
+  if (status === "closed") {
+    throw new ConflictError(
+      "Formulário de evento encerrado não permite alterar seções, perguntas nem pontuação.",
+      "FORM_CLOSED",
     );
   }
 };

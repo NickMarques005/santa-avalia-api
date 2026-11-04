@@ -48,6 +48,8 @@ vi.mock("../repositories/formAssignment.repository", () => ({
 }));
 vi.mock("@domains/eventSessions/repositories/projectSessionAssignment.repository", () => ({ ProjectSessionAssignmentRepository: {} }));
 vi.mock("@domains/evaluations/repositories/evaluations.repository", () => ({ EvaluationsRepository: {} }));
+vi.mock("@domains/evaluations/services/evaluation.service", () => ({ syncEvaluationsAfterAssignmentEdit: vi.fn() }));
+vi.mock("@domains/eventSessions/repositories/eventSession.repository", () => ({ EventSessionRepository: {} }));
 vi.mock("@domains/forms/models/form.model", () => ({
   FormModel: {
     findOne: vi.fn(() => ({ lean: async () => ({ _id: FORM_ID, type: "event", eventId: EVENT_ID, title: "Rubrica" }) })),

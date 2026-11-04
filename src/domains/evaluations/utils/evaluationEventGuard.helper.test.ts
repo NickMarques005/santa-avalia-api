@@ -18,6 +18,22 @@ describe("getEvaluationDiscardEventBlock", () => {
     expect(getEvaluationDiscardEventBlock({ status: "in_progress", isArchived: true })?.code).toBe("EVENT_ARCHIVED");
   });
 
+  it("encerrado com resultados PUBLICADOS ⇒ RESULTS_PUBLISHED (retire a publicação para revisar)", () => {
+    const block = getEvaluationDiscardEventBlock({ status: "completed", resultsPublishedAt: new Date("2026-10-10T12:00:00Z") });
+    expect(block?.code).toBe("RESULTS_PUBLISHED");
+    expect(block?.message).toMatch(/retire a publicação/i);
+  });
+
+  it("publicação retirada (null/ausente) volta a aceitar o descarte; em andamento ignora o campo", () => {
+    expect(getEvaluationDiscardEventBlock({ status: "completed", resultsPublishedAt: null })).toBeNull();
+    expect(getEvaluationDiscardEventBlock({ status: "completed" })).toBeNull();
+    expect(getEvaluationDiscardEventBlock({ status: "in_progress", resultsPublishedAt: "2026-10-10T12:00:00Z" })).toBeNull();
+  });
+
+  it("outros bloqueios têm precedência sobre o de publicação", () => {
+    expect(getEvaluationDiscardEventBlock({ status: "completed", isArchived: true, resultsPublishedAt: new Date() })?.code).toBe("EVENT_ARCHIVED");
+  });
+
   it("encerrado NÃO vira editável para o autosave (só o descarte o aceita)", () => {
     expect(getEvaluationEventBlock({ status: "completed" })?.code).toBe("EVENT_ALREADY_FINISHED");
   });

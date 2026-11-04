@@ -3,6 +3,7 @@ import { loadEvent } from "@middlewares/loadEvent.middleware";
 import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
 import { requireEventMember } from "@middlewares/requireEventMember.middleware";
 import { requireEventNotArchived } from "@middlewares/requireEventNotArchived.middleware";
+import { requireEventNotFinished } from "@middlewares/requireEventPhase.middleware";
 import { eventInvitationController } from "../controllers/eventInvitation.controller";
 
 /**
@@ -19,15 +20,17 @@ eventInvitationSubRouter.post(
   "/entry-request",
   loadEvent,
   requireEventNotArchived,
+  requireEventNotFinished("solicitar entrada"),
   eventInvitationController.createEntryRequest,
 );
 
-// Organizador ou canInviteGuests.
+// Organizador, canManageMembers ou canInviteGuests.
 eventInvitationSubRouter.post(
   "/entry-invite",
   loadEvent,
-  requireEventPermission("canInviteGuests"),
+  requireEventPermission("canManageMembers", "canInviteGuests"),
   requireEventNotArchived,
+  requireEventNotFinished("convidar pessoas"),
   eventInvitationController.createEntryInvite,
 );
 
@@ -43,6 +46,7 @@ eventInvitationSubRouter.post(
   "/:invitationId/accept",
   loadEvent,
   requireEventNotArchived,
+  requireEventNotFinished("aceitar convites"),
   eventInvitationController.acceptInvitation,
 );
 
@@ -64,6 +68,7 @@ eventInvitationSubRouter.post(
   "/:invitationId/resend",
   loadEvent,
   requireEventNotArchived,
+  requireEventNotFinished("reenviar convites"),
   eventInvitationController.resendInvitation,
 );
 

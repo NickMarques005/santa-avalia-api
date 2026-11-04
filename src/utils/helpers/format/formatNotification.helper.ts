@@ -35,6 +35,7 @@ export const formatNotifications = <
     read: n.read,
     readAt: n.readAt ? n.readAt.toISOString() : null,
     requiresAction: resolveRequiresAction(n),
+    ...(n.liveOnly ? { liveOnly: true } : {}),
     properties: {
       type: n.type,
       content: n.content,

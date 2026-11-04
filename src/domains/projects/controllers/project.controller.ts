@@ -32,8 +32,6 @@ export const projectController = {
     const eventId =
       req.params.eventId || (req.query.eventId as string) || null;
     const search = (req.query.search as string) || "";
-    const rawStatus = (req.query.status as string) || null;
-    const status = !rawStatus || rawStatus === "all" ? null : rawStatus;
     const disciplineId = (req.query.disciplineId as string) || null;
     const sort = (req.query.sort as string) || null;
     const needsAttention = req.query.needsAttention === "true";
@@ -55,7 +53,6 @@ export const projectController = {
     const result = await ProjectService.listProjectsService({
       eventId,
       search,
-      status,
       disciplineId,
       sort,
       needsAttention,

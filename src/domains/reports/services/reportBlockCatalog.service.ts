@@ -9,8 +9,9 @@ export interface ResolvedBlocks {
 
 /**
  * Valida `blocks`/`blockParams` contra o catálogo do `type` pedido (RDN
- * Relatórios §2) e resolve o comportamento opt-out (nenhum `blocks`
- * enviado = tudo ligado) + remoção automática de blocos com gráfico em CSV.
+ * Relatórios §2) e resolve o comportamento opt-out (`blocks` ausente =
+ * tudo ligado; `[]` = só o mandatório) + remoção automática de blocos com
+ * gráfico em CSV.
  */
 export const resolveReportBlocks = (
     type: ReportType,
@@ -21,7 +22,8 @@ export const resolveReportBlocks = (
     const catalog = getReportBlockCatalog(type);
     const catalogById = new Map(catalog.map((b) => [b.id, b]));
 
-    let blocks = requestedBlocks && requestedBlocks.length > 0 ? requestedBlocks : catalog.map((b) => b.id);
+    // `blocks` ausente = todas as peças; `[]` = só o conteúdo mandatório (D7.3 — antes `[]` virava "todas").
+    let blocks = requestedBlocks === undefined ? catalog.map((b) => b.id) : Array.from(new Set(requestedBlocks));
 
     for (const id of blocks) {
         if (!catalogById.has(id)) {

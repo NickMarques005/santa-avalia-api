@@ -5,10 +5,10 @@ import { handleError } from "@utils/handlers/response/responseHandler";
 
 /**
  * Factory de middleware que verifica permissão no evento carregado por loadEvent.
- * Organizer passa em qualquer permissão automaticamente.
+ * Organizer passa em qualquer permissão automaticamente. Com mais de uma permissão, basta ter uma delas.
  * Deve ser usado após authenticateUser e loadEvent na cadeia de middlewares.
  */
-export const requireEventPermission = (permission: EventPermissionKey) => {
+export const requireEventPermission = (...permissions: EventPermissionKey[]) => {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.event) {
       handleError({ res, status: 500, error: "Evento não carregado. Use loadEvent antes deste middleware." });
@@ -19,7 +19,9 @@ export const requireEventPermission = (permission: EventPermissionKey) => {
       return;
     }
 
-    const allowed = checkEventPermission(req.event, req.user.uid, permission);
+    const allowed = permissions.some((permission) =>
+      checkEventPermission(req.event!, req.user!.uid, permission),
+    );
     if (!allowed) {
       handleError({
         res,

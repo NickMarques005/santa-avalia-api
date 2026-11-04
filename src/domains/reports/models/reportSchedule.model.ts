@@ -21,6 +21,8 @@ const reportScheduleConfigSchema = new Schema(
         appearance: {
             primaryColor: { type: String },
             logoUrl: { type: String },
+            logoImageId: { type: String },
+            showLogo: { type: Boolean },
         },
     },
     { _id: false },

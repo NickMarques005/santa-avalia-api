@@ -5,6 +5,8 @@ import {
     buildAssignedMessage,
     buildAvailableMessage,
     buildPendingReminderMessage,
+    buildScheduleChangedMessage,
+    buildUnassignedMessage,
     reminderDayBucket,
 } from "../utils/evaluationReminder.helper";
 
@@ -121,6 +123,80 @@ export const notifyEvaluationsAssigned = async (opts: {
         if (failed > 0) console.error(`(evaluationNotifications) ${failed}/${results.length} avisos de designação não foram enfileirados.`);
     } catch (err) {
         console.error("(evaluationNotifications) Falha ao montar os avisos de designação:", err);
+    }
+};
+
+/**
+ * Horário de avaliador alterado (ou removido) no vínculo com o evento em andamento. Um aviso por avaliador; o minuto na
+ * `dedupeKey` deixa um segundo ajuste, mais tarde, gerar outro aviso sem que um reenvio imediato duplique.
+ */
+export const notifyEvaluationScheduleChanged = async (opts: {
+    event: { id: string; name: string };
+    projectId: string;
+    changes: { evaluatorId: string; evaluationIds: string[]; formattedMoment: string | null }[];
+}): Promise<void> => {
+    const { event, projectId, changes } = opts;
+    try {
+        if (changes.length === 0) return;
+        const project = await ProjectModel.findById(projectId).select("name").lean();
+        const minute = Math.floor(Date.now() / 60_000);
+        const results = await Promise.allSettled(
+            changes.map(({ evaluatorId, evaluationIds, formattedMoment }) => {
+                const { title, message } = buildScheduleChangedMessage({ projectName: project?.name ?? "um projeto", eventName: event.name, formattedMoment });
+                return NotificationService.dispatchNotification({
+                    userId: evaluatorId,
+                    type: "event",
+                    trigger: "evaluation_schedule_changed",
+                    subType: "evaluation_schedule_changed",
+                    title,
+                    message,
+                    dedupeKey: `evaluation-schedule-changed:${event.id}:${projectId}:${evaluatorId}:${minute}`,
+                    content: {
+                        eventId: event.id,
+                        eventName: event.name,
+                        redirectTo: evaluationIds.length === 1 ? evaluationLink(evaluationIds[0]) : evaluationsListLink(),
+                        metadata: { projectId, evaluationIds },
+                    },
+                });
+            }),
+        );
+        const failed = results.filter((result) => result.status === "rejected").length;
+        if (failed > 0) console.error(`(evaluationNotifications) ${failed}/${results.length} avisos de mudança de horário não foram enfileirados.`);
+    } catch (err) {
+        console.error("(evaluationNotifications) Falha ao montar os avisos de mudança de horário:", err);
+    }
+};
+
+/** Avaliador tirado do projeto com o evento em andamento (só sai quem ainda não tinha trabalho nele). */
+export const notifyEvaluatorsUnassigned = async (opts: {
+    event: { id: string; name: string };
+    projectId: string;
+    evaluatorIds: string[];
+}): Promise<void> => {
+    const { event, projectId, evaluatorIds } = opts;
+    try {
+        if (evaluatorIds.length === 0) return;
+        const project = await ProjectModel.findById(projectId).select("name").lean();
+        const { title, message } = buildUnassignedMessage({ projectName: project?.name ?? "um projeto", eventName: event.name });
+        const minute = Math.floor(Date.now() / 60_000);
+        const results = await Promise.allSettled(
+            evaluatorIds.map((evaluatorId) =>
+                NotificationService.dispatchNotification({
+                    userId: evaluatorId,
+                    type: "event",
+                    trigger: "evaluation_unassigned",
+                    subType: "evaluation_unassigned",
+                    title,
+                    message,
+                    dedupeKey: `evaluation-unassigned:${event.id}:${projectId}:${evaluatorId}:${minute}`,
+                    content: { eventId: event.id, eventName: event.name, redirectTo: evaluationsListLink(), metadata: { projectId } },
+                }),
+            ),
+        );
+        const failed = results.filter((result) => result.status === "rejected").length;
+        if (failed > 0) console.error(`(evaluationNotifications) ${failed}/${results.length} avisos de designação removida não foram enfileirados.`);
+    } catch (err) {
+        console.error("(evaluationNotifications) Falha ao montar os avisos de designação removida:", err);
     }
 };
 

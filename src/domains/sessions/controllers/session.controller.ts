@@ -21,7 +21,7 @@ export const sessionController = {
     const uid = req.user?.uid;
     const { sessionId } = req.params;
 
-    await sessionService.revokeSession(uid!, sessionId);
+    await sessionService.revokeSession(uid!, sessionId, req.currentSession?.sessionId);
 
     return handleSuccess({
       res,
@@ -31,9 +31,7 @@ export const sessionController = {
 
   revokeAllExceptCurrent: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user?.uid;
-    const { currentSessionId } = req.body;
-
-    await sessionService.revokeAllOtherSessions(uid!, currentSessionId);
+    await sessionService.revokeAllOtherSessions(uid!, req.currentSession!.sessionId);
 
     return handleSuccess({
       res,

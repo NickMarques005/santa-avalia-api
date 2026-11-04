@@ -7,6 +7,7 @@ import { sendWelcomeUserEmailProcessor } from "../welcomeUser/welcomeUser.mail.p
 import { sendResetPasswordEmailProcessor } from "../resetPassword/resetPassword.mail.processor";
 import { sendAccountDeactivatedEmailProcessor } from "../accountDeactivated/accountDeactivated.mail.processor";
 import { sendAccountRestoredEmailProcessor } from "../accountRestored/accountRestored.mail.processor";
+import { sendPasswordUpdatedEmailProcessor } from "../passwordUpdated/passwordUpdated.mail.processor";
 import { sendAccountReactivationLinkEmailProcessor } from "../accountReactivationLink/accountReactivationLink.mail.processor";
 import { sendAccountReactivationRequestEmailProcessor } from "../accountReactivationRequest/accountReactivationRequest.mail.processor";
 import { sendEventInviteEmailProcessor } from "../eventInvite/eventInvite.mail.processor";
@@ -21,6 +22,7 @@ const emailProcessors: Record<TransactionalEmailType, (job: Job) => Promise<void
   "reset-password": sendResetPasswordEmailProcessor,
   "account-deactivated": sendAccountDeactivatedEmailProcessor,
   "account-restored": sendAccountRestoredEmailProcessor,
+  "password-updated": sendPasswordUpdatedEmailProcessor,
   "account-reactivation-link": sendAccountReactivationLinkEmailProcessor,
   "account-reactivation-request": sendAccountReactivationRequestEmailProcessor,
   "event-invite": sendEventInviteEmailProcessor,

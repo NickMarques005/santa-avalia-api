@@ -8,12 +8,15 @@ import { resolveDeliveryChannels } from "@domains/notificationPreferences/servic
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
 import { AcademicEvent } from "@app-types/features/event/event.types";
+import { isRegistrationOpen } from "@domains/events/helpers/eventItemMapper.helper";
+import { isDeadlinePassed } from "@domains/events/helpers/eventDeadline.helper";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
 import { emitEventMemberSocket } from "@domains/events/helpers/emitEventMemberSocket.helper";
 import { checkAndNotifyMainTaskProgress } from "@domains/events/services/eventMainTasks.service";
 import { EventInvitationType } from "../types/eventInvitation.types";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 const INVITE_EXPIRY_DAYS = 7;
 const FRONTEND_URL = process.env.FRONTEND_BASE_URL ?? "";
@@ -45,7 +48,7 @@ export const createEntryRequest = async (event: AcademicEvent, requesterUid: str
   if (isMember) throw new ConflictError("Você já é membro deste evento.");
 
   const registration = (event as any).settings?.registration;
-  if (!registration?.enabled) {
+  if (!isRegistrationOpen(registration, event.status)) {
     throw new ForbiddenError("Inscrições encerradas para este evento.");
   }
   if (event.isPublished) {
@@ -56,11 +59,9 @@ export const createEntryRequest = async (event: AcademicEvent, requesterUid: str
   // registrationDeadline/maxParticipants existem em EventRegistrationSettings
   // e são exibidos na UI de configurações, mas nunca eram checados aqui —
   // dava pra entrar/solicitar mesmo com prazo vencido ou evento lotado.
-  if (registration.registrationDeadline) {
-    const deadline = new Date(registration.registrationDeadline);
-    if (!Number.isNaN(deadline.getTime()) && new Date() > deadline) {
-      throw new ForbiddenError("O prazo de inscrição para este evento já encerrou.");
-    }
+  // Prazo só com data vale até o FIM desse dia no fuso do evento (antes vencia à meia-noite UTC, 21h do dia anterior).
+  if (isDeadlinePassed(registration.registrationDeadline)) {
+    throw new ForbiddenError("O prazo de inscrição para este evento já encerrou.");
   }
   if (registration.maxParticipants != null) {
     const memberCount = event.members?.length ?? 0;
@@ -99,7 +100,7 @@ export const createEntryRequest = async (event: AcademicEvent, requesterUid: str
       eventId: event.id,
       kind: "manage-user-added",
       scope: "manage-user",
-      message: `${actor.name} entrou no evento "${event.name}".`,
+      message: `${actor.name} entrou no evento ${bold(event.name)}.`,
       entity: { type: "manage-user", label: event.name, avatarUrl: event.image?.url ?? null },
       actor,
     });
@@ -314,6 +315,15 @@ const respondToInvitation = async (
     }
   }
 
+  // Vagas: aprovar uma solicitação também respeita o limite (outras pessoas podem ter entrado desde que ela foi
+  // feita) — a solicitação continua pendente. Convite enviado pela organização não passa pelo limite: é decisão dela.
+  if (response === "accepted" && invitation.type === "entry_request") {
+    const maxParticipants = eventAny.settings?.registration?.maxParticipants;
+    if (maxParticipants != null && (eventAny.memberIds?.length ?? 0) >= maxParticipants) {
+      throw new ConflictError("Este evento atingiu o número máximo de participantes.");
+    }
+  }
+
   await invitationRepo.deleteInvitationById(invitationId);
   // Resolve todas as notificações desse convite (alvo + demais organizadores,
   // no caso de entry_request) — pra parem de exibir ações que não existem mais.
@@ -339,7 +349,7 @@ const respondToInvitation = async (
       eventId,
       kind: "manage-user-added",
       scope: "manage-user",
-      message: `${newMemberUser?.name ?? "Um usuário"} entrou no evento "${eventName}".`,
+      message: `${newMemberUser?.name ?? "Um usuário"} entrou no evento ${bold(eventName)}.`,
       entity: { type: "manage-user", label: eventName, avatarUrl: eventImageUrl },
       actor,
     });

@@ -9,10 +9,16 @@ import { NotificationService } from "../services/notification.service";
 import { UserModel } from "@domains/users/models/user.model";
 import {
   ListNotificationsQueryDTO,
+  EventScopeQueryDTO,
   ReadBatchDTO,
+  EventProgressSeenDTO,
   VALID_NOTIFICATION_TYPES,
 } from "../dtos/notification.dto";
 import { NotificationType } from "@app-types/features/notification/notification.types";
+import {
+  listUnseenEventProgress,
+  markEventProgressSeen,
+} from "@domains/events/services/eventProgressNotifications.service";
 
 const resolveMongoUserId = async (
   uid: string,
@@ -53,6 +59,7 @@ export const notificationController = {
       limit: query.limit,
       types,
       isRead,
+      eventId: query.eventId,
     });
     return handleSuccess({
       res,
@@ -71,7 +78,8 @@ export const notificationController = {
     if (!userId)
       return handleError({ res, status: 404, error: "Usuário não encontrado." });
 
-    const unread = await NotificationService.getUnreadCount(userId);
+    const { eventId } = EventScopeQueryDTO.parse(req.query);
+    const unread = await NotificationService.getUnreadCount(userId, eventId);
     return handleSuccess({ res, message: "Contagem de não lidas.", data: { unread } });
   }),
 
@@ -119,7 +127,8 @@ export const notificationController = {
         error: "Usuário não encontrado.",
       });
 
-    await NotificationService.markAllAsRead(userId);
+    const { eventId } = EventScopeQueryDTO.parse(req.query);
+    await NotificationService.markAllAsRead(userId, eventId);
     return handleSuccess({
       res,
       message: "Todas as notificações marcadas como lidas.",
@@ -142,6 +151,33 @@ export const notificationController = {
     const body = ReadBatchDTO.parse(req.body);
     await NotificationService.markBatchAsRead(body.ids, userId);
     return handleSuccess({ res, message: "Notificações marcadas como lidas." });
+  }),
+
+  listUnseenEventProgress: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user?.uid;
+    if (!uid)
+      return handleError({ res, status: 401, error: "Não autenticado." });
+
+    const userId = await resolveMongoUserId(uid);
+    if (!userId)
+      return handleError({ res, status: 404, error: "Usuário não encontrado." });
+
+    const data = await listUnseenEventProgress(userId);
+    return handleSuccess({ res, message: "Avisos de progresso não vistos.", data });
+  }),
+
+  markEventProgressSeen: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user?.uid;
+    if (!uid)
+      return handleError({ res, status: 401, error: "Não autenticado." });
+
+    const userId = await resolveMongoUserId(uid);
+    if (!userId)
+      return handleError({ res, status: 404, error: "Usuário não encontrado." });
+
+    const body = EventProgressSeenDTO.parse(req.body);
+    await markEventProgressSeen(userId, body.eventId, body.progressKeys);
+    return handleSuccess({ res, message: "Avisos de progresso marcados como vistos." });
   }),
 
   deleteNotification: asyncHandler(async (req: Request, res: Response) => {

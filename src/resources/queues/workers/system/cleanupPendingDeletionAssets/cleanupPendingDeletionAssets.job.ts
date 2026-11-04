@@ -15,13 +15,14 @@ const getCleanupQueue = () => {
 export const scheduleCleanupPendingDeletionAssetsJob = async ({ quiet = false }: SchedulerOptions = {}) => {
   const q = getCleanupQueue();
 
+  // O id mantém "-daily" para o upsert atualizar o scheduler existente (um id novo deixaria o antigo órfão no Redis).
   await q.upsertJobScheduler("cleanup-pending-deletion-assets-daily", {
-    // 04:00 UTC diariamente — 1h depois do job de temp/ (cleanupOrphanTempImages),
-    // pra não sobrepor duas varreduras pesadas na API do storage ao mesmo tempo.
-    pattern: "0 4 * * *",
+    // De hora em hora: vídeos têm janela de graça de 1h (ver processor); imagens seguem em 7 dias. A consulta usa o
+    // índice { status, pending_deletion_at } e é barata quando não há candidatos.
+    pattern: "0 * * * *",
   });
 
   if (!quiet) console.log(
-    "🕐 (bullmq) Job de limpeza de assets pending_deletion agendado para 04:00 UTC diariamente.",
+    "🕐 (bullmq) Job de limpeza de assets pending_deletion agendado de hora em hora.",
   );
 };

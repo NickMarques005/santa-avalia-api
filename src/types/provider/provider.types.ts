@@ -14,4 +14,6 @@ export interface Request_Body_SSO {
   userRole: UserRoleType;
   ipAddress: string;
   userAgent: string;
+  /** Cookie `__sessionId` do mesmo navegador: o novo login substitui a sessão anterior. */
+  previousSessionId?: unknown;
 }

@@ -2,7 +2,7 @@ import { Types } from "mongoose";
 import { AuditableDocument } from "./audit.types";
 import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
 
-export type FormStatus = "draft" | "published" | "archived";
+export type FormStatus = "draft" | "published" | "archived" | "closed";
 
 /**
  * Contexto de criação/uso do form — fixo após a criação, nunca muda.
@@ -85,6 +85,8 @@ export interface IFormSettings {
         averageScore?: number;
         requireJustificationBelowAverage: boolean;
         showWeightsToEvaluator: boolean;
+        /** Campo opcional de comentário geral no passo de conclusão da avaliação. Ausente = true. */
+        allowGeneralComment?: boolean;
         /**
          * Opt-in do organizador: com `scoringMode: "none"`, o avaliador informa uma nota (0..maxScore) ao finalizar.
          * Ignorado com `scoringMode: "enabled"` (a nota é calculada). Ausente = false. Ver `resolveGradeMode`.
@@ -132,6 +134,7 @@ export type FormQuestionFeature =
     | "validation"
     | "randomizeOptions"
     | "limitOneResponsePerColumn"
+    | "conditionalLogic"
     | "includeTime"
     | "includeYear";
 export type FormTitleDescriptionFeature = FormGenericFeature;
@@ -190,11 +193,32 @@ export interface IGridWeightConfig {
     weights: Record<string, number>;
 }
 
-export interface IVisibilityCondition {
+export type ConditionOperator =
+    | "equals"
+    | "not_equals"
+    | "contains"
+    | "not_contains"
+    | "gt"
+    | "gte"
+    | "lt"
+    | "lte"
+    | "is_answered"
+    | "is_empty";
+
+/** Questões de escolha comparam pelo id da opção (nunca pelo rótulo). `is_answered`/`is_empty` não usam `value`. */
+export interface IFormCondition {
     questionId: string;
-    operator: "equals" | "not_equals" | "contains" | "not_contains" | "gt" | "lt";
-    value: string | number | boolean;
+    operator: ConditionOperator;
+    value?: string | number | boolean;
 }
+
+export interface IConditionGroup {
+    match: "all" | "any";
+    conditions: IFormCondition[];
+}
+
+/** Legado: um array puro de condições equivale a `{ match: "all" }`. */
+export type IVisibilityRule = IConditionGroup | IFormCondition[];
 
 export interface IFormContentBase {
     id: string;
@@ -217,6 +241,32 @@ export interface IFormImage extends IFormContentBase {
     activeFeatures: FormImageFeature[];
 }
 
+/**
+ * Vídeo do bloco `video`: `videoId` = key do objeto no R2 (`santaavalia/temp/videos/…` até o form ser salvo,
+ * `santaavalia/forms/videos/…` depois). Sem URL — a reprodução usa URL assinada pedida na hora.
+ */
+export interface IVideoData {
+    videoId: string;
+    mimeType: string;
+    size: number;
+    durationSec: number;
+    /** HEVC (.mov de iPhone) pode não tocar em todos os navegadores. */
+    codecWarning?: boolean;
+    /** O áudio pode não tocar em todos os navegadores. */
+    audioWarning?: boolean;
+    alignment?: "start" | "center" | "end";
+    width?: number;
+    caption?: string;
+}
+
+export interface IFormVideo extends IFormContentBase {
+    type: "video";
+    title?: string;
+    description?: string;
+    video?: IVideoData;
+    activeFeatures: FormImageFeature[];
+}
+
 /** Espelha `QuestionStructure` do frontend (form-question-config.types.ts). */
 export interface IQuestionStructure {
     questionType: FormQuestionType;
@@ -230,6 +280,7 @@ export interface IQuestionStructure {
     optionsConfig?: {
         allowOther?: boolean;
         otherLabel?: string;
+        otherWeight?: { enabled: boolean; points: number; isCorrect?: boolean };
     };
     // União varia por tipo de questão (texto/data/hora/email/número/checkbox/grid) — sem tipagem forte aqui.
     validation?: Record<string, unknown>;
@@ -249,7 +300,7 @@ export interface IQuestionStructure {
     max?: number;
     step?: number;
     conditional?: {
-        visibleIf?: IVisibilityCondition[];
+        visibleIf?: IVisibilityRule;
     };
     weight?: IQuestionWeight;
     rubric?: IQuestionRubric;
@@ -263,7 +314,7 @@ export type IFormQuestion = IFormContentBase &
     };
 
 /** Bloco polimórfico de conteúdo de seção — question | title-description | image. */
-export type IFormContent = IFormQuestion | IFormTitleDescription | IFormImage;
+export type IFormContent = IFormQuestion | IFormTitleDescription | IFormImage | IFormVideo;
 
 export interface ISectionWeight {
     enabled: boolean;
@@ -272,6 +323,15 @@ export interface ISectionWeight {
 }
 
 export type SectionEndAction = "continue" | "submit";
+
+/** O que acontece ao terminar a seção. `goto` só aponta para uma seção posterior. */
+export type ISectionAction = { type: "continue" } | { type: "goto"; sectionId: string } | { type: "submit" };
+
+export interface ISectionFlow {
+    /** Avaliadas em ordem; a primeira cuja condição vale decide. */
+    rules?: { when: IConditionGroup; then: ISectionAction }[];
+    default: ISectionAction;
+}
 
 export interface IFormSection {
     id: string;
@@ -284,7 +344,9 @@ export interface IFormSection {
         shuffleQuestions?: boolean;
         showProgress?: boolean;
     };
+    /** Legado (`continue`/`submit`): lido como `flow.default` quando não há `flow`. */
     endAction?: SectionEndAction;
+    flow?: ISectionFlow;
 }
 
 export interface IForm {

@@ -3,6 +3,7 @@ import { getEventSessionStatus } from "@domains/eventSessions/helpers/sessionSta
 import {
   deriveEvaluationStatus,
   evaluateAvailability,
+  isLateStart,
   isNotStartedStatus,
   type SessionWindow,
 } from "./evaluationAvailability.helper";
@@ -60,11 +61,30 @@ describe("deriveEvaluationStatus", () => {
     expect(deriveEvaluationStatus("scheduled", closed)).toBe("scheduled");
     expect(deriveEvaluationStatus("available", open)).toBe("available");
   });
+  it("janela já fechada (after_session) sem ter começado ⇒ overdue (atrasada), em scheduled e available", () => {
+    const after = { open: false, reason: "after_session" } as const;
+    expect(deriveEvaluationStatus("scheduled", after)).toBe("overdue");
+    expect(deriveEvaluationStatus("available", after)).toBe("overdue");
+  });
   it("status que já carregam fato (começou, terminou, ausente…) nunca são reescritos", () => {
     for (const status of ["in_progress", "completed", "not_evaluated", "no_show"] as const) {
       expect(deriveEvaluationStatus(status, closed)).toBe(status);
+      expect(deriveEvaluationStatus(status, { open: false, reason: "after_session" })).toBe(status);
       expect(deriveEvaluationStatus(status, open)).toBe(status);
     }
+  });
+});
+
+describe("isLateStart", () => {
+  it("só é atraso quem NÃO começou, o vínculo é restrito e a sessão já terminou", () => {
+    const ended = window(-70 * MIN, -10 * MIN);
+    expect(isLateStart("available", true, ended, NOW)).toBe(true);
+    expect(isLateStart("scheduled", true, ended, NOW)).toBe(true);
+    expect(isLateStart("in_progress", true, ended, NOW)).toBe(false);
+    expect(isLateStart("available", false, ended, NOW)).toBe(false);
+    expect(isLateStart("available", true, null, NOW)).toBe(false);
+    expect(isLateStart("available", true, window(-10 * MIN, 50 * MIN), NOW)).toBe(false);
+    expect(isLateStart("available", true, window(10 * MIN, 70 * MIN), NOW)).toBe(false);
   });
 });
 

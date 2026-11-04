@@ -8,6 +8,7 @@ import { eventListingController } from "../controllers/eventListing.controller";
 import { eventAvailableController } from "../controllers/eventAvailable.controller";
 import { eventViewController } from "../controllers/eventView.controller";
 import { eventMainTasksController } from "../controllers/eventMainTasks.controller";
+import { eventGeneralController } from "../controllers/eventGeneral.controller";
 import { eventFeaturedController } from "../controllers/eventFeatured.controller";
 import { eventCalendarController } from "../controllers/eventCalendar.controller";
 import { savedEventController } from "../controllers/savedEvent.controller";
@@ -18,6 +19,7 @@ import { requireEventPermission } from "@middlewares/requireEventPermission.midd
 import { requireOrganizer } from "@middlewares/requireOrganizer.middleware";
 import { requireOrganizerOrAdmin } from "@middlewares/requireOrganizerOrAdmin.middleware";
 import { requireEventNotArchived } from "@middlewares/requireEventNotArchived.middleware";
+import { requireEventNotFinished } from "@middlewares/requireEventPhase.middleware";
 import { requireEventMember } from "@middlewares/requireEventMember.middleware";
 import { checkRoleMiddleware } from "@middlewares/checkRole.middleware";
 import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
@@ -28,6 +30,8 @@ import formEventRouter from "@domains/forms/routes/form.event.routes";
 import formAssignmentEventRouter from "@domains/formAssignments/routes/formAssignment.event.routes";
 import eventSessionEventRouter from "@domains/eventSessions/routes/eventSession.event.routes";
 import evaluationEventRouter from "@domains/evaluations/routes/evaluationEvent.routes";
+import openAssignmentRouter from "@domains/evaluations/routes/openAssignment.routes";
+import { eventResultsRouter } from "@domains/evaluations/routes/consolidation.routes";
 import eventActivityEventRouter from "@domains/activities/routes/eventActivity.event.routes";
 import { eventActivityController } from "@domains/activities/controllers/eventActivity.controller";
 import { eventResourceOverviewController } from "../controllers/eventResourceOverview.controller";
@@ -50,11 +54,17 @@ eventRouter.get("/me", eventListingController.retrieveUserEvents);
 // Eventos recentes do usuário autenticado — deve vir antes de /:id
 eventRouter.get("/me/recent", eventListingController.retrieveUserRecentEvents);
 
+// Eventos em andamento do usuário (widget global de "ao vivo") — deve vir antes de /:id
+eventRouter.get("/me/live", eventListingController.retrieveUserLiveEvents);
+
 // Eventos do usuário no range de datas para o calendário — deve vir antes de /:id
 eventRouter.get("/me/calendar", eventCalendarController.retrieveUserEventsCalendar);
 
 // Eventos do usuário sem startDate (aguardando data) — deve vir antes de /:id
 eventRouter.get("/me/awaiting-date", eventCalendarController.retrieveUserEventsAwaitingDate);
+
+// Eventos onde o usuário pode adicionar/convidar outro usuário — deve vir antes de /:id
+eventRouter.get("/me/addable", eventListingController.retrieveAddableEvents);
 
 // Eventos em destaque — deve vir antes de /:id
 eventRouter.get("/featured", eventFeaturedController.retrieveFeaturedEvents);
@@ -74,8 +84,16 @@ eventRouter.get("/:id", loadEvent, eventCoreController.retrieveEventById);
 // Visão do evento (com recursos compactos) para a página de visualização
 eventRouter.get("/:id/view", loadEvent, eventViewController.retrieveEventView);
 
+// "Ver todos" de um recurso do resumo da visão (disciplinas | formulários | avaliações | relatórios), paginado.
+// Mesma régua de acesso do /view: sem permissão a página sai vazia e `restricted`.
+eventRouter.get("/:id/view/resources/:type", loadEvent, eventViewController.retrieveEventViewResources);
+
 // Progresso do evento (EventMainTask — checklist fixo de 9 chaves, sempre calculado ao vivo)
 eventRouter.get("/:id/progress", loadEvent, requireEventMember, eventMainTasksController.retrieveEventProgress);
+
+// Aba "Geral" da edição: contagens/variação dos recursos, distribuição de projetos (+ cobertura de avaliadores)
+// e resumo de tarefas pendentes — num fetch só, calculado na leitura.
+eventRouter.get("/:id/general", loadEvent, requireEventMember, eventGeneralController.retrieveEventGeneral);
 
 // Atualizar informacoes basicas do evento — Básico + Período + Local (apenas com permissao canEditEvent, evento não arquivado)
 eventRouter.patch("/:id/info", loadEvent, requireEventPermission("canEditEvent"), requireEventNotArchived, eventCoreController.updateEventInfo);
@@ -110,13 +128,18 @@ eventRouter.post("/:id/unpublish/emergency-override", loadEvent, requireOrganize
 // o que dá pra fazer agora — base dos botões da Fase 3.
 eventRouter.get("/:id/lifecycle", loadEvent, requireEventMember, eventLifecycleController.retrieveLifecycle);
 eventRouter.post("/:id/start", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.startEvent);
+eventRouter.get("/:id/close-preview", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.retrieveClosePreview);
 eventRouter.post("/:id/complete", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.completeEvent);
 eventRouter.post("/:id/extend", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.extendEvent);
 eventRouter.post("/:id/cancel", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.cancelEvent);
+// Pós-evento (Fase 6): liberar/retirar os resultados do público. Retirar vale mesmo arquivado (é desfazer).
+eventRouter.post("/:id/results/publish", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.publishResults);
+eventRouter.post("/:id/results/unpublish", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.unpublishResults);
 
 // Evento em andamento (Fase 3): casca do live num fetch só — evento, permissões do usuário, painel, presença, sessões.
 eventRouter.get("/:id/live", loadEvent, requireEventMember, eventLiveController.retrieveLive);
 eventRouter.get("/:id/live/evaluation-groups", loadEvent, requireEventMember, eventLiveController.retrieveEvaluationGroups);
+eventRouter.get("/:id/live/evaluations", loadEvent, requireEventMember, eventLiveController.retrieveEvaluations);
 eventRouter.get("/:id/live/projects", loadEvent, requireEventMember, eventLiveController.retrieveProjects);
 eventRouter.get("/:id/live/projects/:projectId", loadEvent, requireEventMember, eventLiveController.retrieveProject);
 eventRouter.get("/:id/live/projects/:projectId/sessions", loadEvent, requireEventMember, eventLiveController.retrieveProjectSessions);
@@ -143,6 +166,7 @@ eventRouter.post(
   loadEvent,
   requireEventPermission("canManageMembers"),
   requireEventNotArchived,
+  requireEventNotFinished("adicionar membros"),
   eventMembersController.addMembers,
 );
 eventRouter.delete(
@@ -150,6 +174,7 @@ eventRouter.delete(
   loadEvent,
   requireEventPermission("canManageMembers"),
   requireEventNotArchived,
+  requireEventNotFinished("remover membros"),
   eventMembersController.removeMember,
 );
 
@@ -191,6 +216,10 @@ eventRouter.use("/:eventId/sessions", eventSessionEventRouter);
 // todas as evaluations dele). Ações individuais vivem em /evaluations (flat,
 // ver routesRegistry.ts) — mesma decisão de arquitetura do domínio `tasks`.
 eventRouter.use("/:eventId/evaluations", evaluationEventRouter);
+// Vínculos abertos: o próprio avaliador (canGrade) lista e cria a sua avaliação.
+eventRouter.use("/:eventId/open-assignments", openAssignmentRouter);
+// Resultado consolidado do evento (ranking) — Fase 4b, só leitura para a gestão de avaliações.
+eventRouter.use("/:eventId/results", eventResultsRouter);
 
 // Feed de EventActivity do evento (paginado, com filtros) + estatísticas
 eventRouter.use("/:eventId/activities", eventActivityEventRouter);
@@ -203,9 +232,9 @@ eventRouter.get(
   eventActivityController.getResourceActivityTimeline,
 );
 
-// Visão Geral de recursos (forms/projetos/disciplinas) — listagem unificada
-// paginada + resumo (stats/composição/vínculos incompletos/em atenção).
-// Avaliação/relatório ficam de fora (fora de escopo). Paths fixos, mesmo
+// Visão Geral de recursos (projetos/disciplinas/forms e, para quem os gere,
+// avaliações/relatórios) — listagem unificada paginada + resumo
+// (stats/composição/vínculos incompletos/em atenção). Paths fixos, mesmo
 // padrão de /resource-activity acima — precisam vir antes das sub-rotas de
 // escrita por recurso (/projects, /forms, /disciplines) não colidirem, mas
 // como o segmento é "resources" (não usado por nenhuma delas), a ordem aqui

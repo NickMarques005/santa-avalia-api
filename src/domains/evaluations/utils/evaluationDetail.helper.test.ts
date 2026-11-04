@@ -34,6 +34,11 @@ describe("buildEventSummary", () => {
     expect(buildEventSummary({ id: "e", name: "x", effectiveStartAt: "lixo" }).startsAt).toBeNull();
   });
 
+  it("expõe o status do evento (null quando ausente)", () => {
+    expect(buildEventSummary({ id: "e", name: "x", status: "in_progress" }).status).toBe("in_progress");
+    expect(buildEventSummary({ id: "e", name: "x" }).status).toBeNull();
+  });
+
   it("expõe a imagem de capa e o slug", () => {
     expect(buildEventSummary({ id: "e", name: "x", slug: "feira", image: { url: "https://img" } })).toMatchObject({ slug: "feira", imageUrl: "https://img" });
   });
@@ -71,7 +76,7 @@ describe("buildOccurrence", () => {
       startsAt: "2026-10-10T09:00:00.000Z",
       endsAt: "2026-10-10T10:00:00.000Z",
       timezone: "America/Sao_Paulo",
-      title: "Manhã",
+      meta: { title: "Manhã" },
       status: "scheduled",
     });
     expect(buildOccurrence(null)).toBeNull();

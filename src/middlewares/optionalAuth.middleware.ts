@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { firebaseAuthService } from "../resources/firebase";
 import { asyncHandler } from "../utils/handlers/async/asyncHandler";
+import { BASE_COOKIE_OPTIONS } from "@domains/auth/constants/session.constant";
+import { resolveLiveSession } from "@domains/sessions/internal/resolveLiveSession.internal.service";
 
 /**
  * Middleware opcional de autenticação:
@@ -23,18 +25,16 @@ export const optionalAuthMiddleware = asyncHandler(
       // se tiver cookie, tentar validar
       try {
         const decodedClaims = await firebaseAuthService.sessionCookies.verifySessionCookie(sessionCookie);
+        // sessão encerrada no banco (revogada/expirada) → segue anônimo, como cookie inválido
+        if (!(await resolveLiveSession(req.cookies?.__sessionId, decodedClaims.uid))) throw new Error("sessão encerrada");
         (req as any).user = decodedClaims;
         return next();
       } catch (innerErr) {
         // cookie inválido/expirado: limpar cookie e seguir não autenticado
         console.warn("optionalAuthMiddleware: sessão inválida/expirada - limpando cookie", innerErr);
         if (req.cookies?.__session) {
-          res.clearCookie("__session", {
-            path: "/",
-            httpOnly: true,
-            secure: true,
-            sameSite: "strict",
-          });
+          res.clearCookie("__session", BASE_COOKIE_OPTIONS);
+          res.clearCookie("__sessionId", BASE_COOKIE_OPTIONS);
         }
         // não retornar erro, apenas continua como usuário anônimo
         return next();

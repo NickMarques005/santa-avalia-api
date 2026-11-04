@@ -4,8 +4,8 @@ import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
 
 /**
  * Tipagem genérica para templates (usada por diversos templates).
- * "report" fica fora do RDN por ora — tipo existe pra não travar migração
- * futura, mas sem backend implementado.
+ * "report": templates de relatório (domains/templates/report) — receita de
+ * geração (tipo, formato, peças, agrupamento, aparência), nunca ligada a evento.
  */
 export type TemplateType = "discipline" | "form" | "report";
 

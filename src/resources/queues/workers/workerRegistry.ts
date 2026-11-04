@@ -1,4 +1,5 @@
 import type { Worker } from "bullmq";
+import { recordErrorLog } from "@domains/logs/services/appLog.service";
 
 /**
  * Registro dos workers BullMQ em execução neste processo, para o shutdown poder fechá-los
@@ -9,6 +10,14 @@ const workers: Worker[] = [];
 
 export const trackWorker = <T extends Worker>(worker: T): T => {
   workers.push(worker);
+  // Toda falha de job (de qualquer fila) aparece em Logs no painel do admin.
+  worker.on("failed", (job, err) => {
+    recordErrorLog(err, {
+      category: "job",
+      action: "job.failed",
+      details: { queue: worker.name, jobName: job?.name, jobId: job?.id, attemptsMade: job?.attemptsMade },
+    });
+  });
   return worker;
 };
 

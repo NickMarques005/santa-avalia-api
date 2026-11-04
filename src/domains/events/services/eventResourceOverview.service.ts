@@ -7,15 +7,36 @@ import { FormService } from "@domains/forms/services/form.services";
 import { Project } from "@app-types/features/project/project.types";
 import { Discipline } from "@app-types/features/discipline/discipline.types";
 import { Form } from "@app-types/features/form/form.types";
+import { EvaluationListItem } from "@app-types/features/evaluation/evaluation.types";
+import { ReportItem } from "@app-types/features/report/report.types";
+import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
+import { listEventEvaluationsForManagementService } from "@domains/evaluations/services/evaluation.service";
+import { ReportModel } from "@domains/reports/models/report.model";
+import { listEventReportsForOverviewService } from "@domains/reports/services/reportStatus.service";
+import type { ReportListSort } from "@domains/reports/repositories/report.repository";
 
-export type OverviewResourceKind = "project" | "discipline" | "form";
+export type OverviewResourceKind = "project" | "discipline" | "form" | "evaluation" | "report";
 
-const RESOURCE_KINDS: OverviewResourceKind[] = ["project", "discipline", "form"];
+const BASE_KINDS: OverviewResourceKind[] = ["project", "discipline", "form"];
+
+/** Avaliações e relatórios só aparecem para quem pode geri-los (mesma régua das páginas próprias de cada um). */
+export interface OverviewAccess {
+  evaluations: boolean;
+  reports: boolean;
+}
+
+export const resolveOverviewKinds = (access: OverviewAccess): OverviewResourceKind[] => [
+  ...BASE_KINDS,
+  ...(access.evaluations ? (["evaluation"] as const) : []),
+  ...(access.reports ? (["report"] as const) : []),
+];
 
 type UnifiedResourceItem =
   | { kind: "project"; item: Project }
   | { kind: "discipline"; item: Discipline }
-  | { kind: "form"; item: Form };
+  | { kind: "form"; item: Form }
+  | { kind: "evaluation"; item: EvaluationListItem }
+  | { kind: "report"; item: ReportItem };
 
 /**
  * Sort canônico exposto por `GET /events/:eventId/resources` ("recent" /
@@ -28,6 +49,9 @@ const CANONICAL_SORT_BY_KIND: Record<OverviewResourceKind, Record<string, string
   project: { recent: "recent", nameAsc: "nameAsc", nameDesc: "nameDesc" },
   discipline: { recent: "dateDesc", nameAsc: "nameAsc", nameDesc: "nameDesc" },
   form: { recent: "recent", nameAsc: "nameAsc", nameDesc: "nameDesc" },
+  // Avaliações são ordenadas em memória (ver loadEvaluations); relatório usa o vocabulário próprio do repositório.
+  evaluation: { recent: "recent", nameAsc: "nameAsc", nameDesc: "nameDesc" },
+  report: { recent: "date_desc", nameAsc: "name_asc", nameDesc: "name_desc" },
 };
 
 const toDomainSort = (kind: OverviewResourceKind, canonicalSort: string): string | null =>
@@ -48,9 +72,11 @@ const toDomainSort = (kind: OverviewResourceKind, canonicalSort: string): string
 const getMergeKey = (entry: UnifiedResourceItem, canonicalSort: string): string | number => {
   const item: any = entry.item;
   if (canonicalSort === "nameAsc" || canonicalSort === "nameDesc") {
-    return String(entry.kind === "form" ? item.title : item.name).toLowerCase();
+    const name = entry.kind === "form" || entry.kind === "report" ? item.title : entry.kind === "evaluation" ? item.projectName : item.name;
+    return String(name ?? "").toLowerCase();
   }
-  return new Date(entry.kind === "form" ? item.updatedAt : item.createdAt).getTime();
+  const date = entry.kind === "form" ? item.updatedAt : entry.kind === "evaluation" ? evaluationMoment(item) : item.createdAt;
+  return new Date(date).getTime();
 };
 
 const compareMergeKeys = (a: UnifiedResourceItem, b: UnifiedResourceItem, canonicalSort: string): number => {
@@ -66,6 +92,8 @@ const compareMergeKeys = (a: UnifiedResourceItem, b: UnifiedResourceItem, canoni
 
 type ListUnifiedResourcesOpts = {
   eventId: string;
+  /** Tipos que o solicitante pode ver (ver `resolveOverviewKinds`); o resto vem vazio. */
+  allowedKinds: OverviewResourceKind[];
   kind?: OverviewResourceKind | "all";
   search?: string;
   status?: string | null;
@@ -82,17 +110,55 @@ type ListUnifiedResourcesResult = {
   totalPages: number;
 };
 
+/** Teto de avaliações carregadas por consulta — busca/ordenação delas é em memória (a listagem não tem índice por nome de projeto/avaliador). */
+const EVALUATION_SCAN_LIMIT = 500;
+
+/** "Quando" da avaliação na lista: o envio, nas concluídas; senão o último toque. */
+const evaluationMoment = (item: EvaluationListItem): string | Date =>
+  ((item.status === "completed" ? (item as any).submittedAt : null) ?? (item as any).updatedAt ?? (item as any).createdAt ?? new Date(0)) as string | Date;
+
+const loadEvaluations = async (eventId: string, search: string | undefined, canonicalSort: string): Promise<EvaluationListItem[]> => {
+  const { items } = await listEventEvaluationsForManagementService({ eventId, page: 1, limit: EVALUATION_SCAN_LIMIT });
+  const term = search?.trim().toLowerCase();
+  const filtered = term
+    ? items.filter((item) => [item.projectName, item.evaluatorName, item.formTitle].some((value) => value?.toLowerCase().includes(term)))
+    : items;
+  return [...filtered].sort((a, b) => {
+    if (canonicalSort === "nameAsc" || canonicalSort === "nameDesc") {
+      const cmp = String(a.projectName ?? "").localeCompare(String(b.projectName ?? ""), "pt-BR", { sensitivity: "base" });
+      return canonicalSort === "nameDesc" ? -cmp : cmp;
+    }
+    return new Date(evaluationMoment(b)).getTime() - new Date(evaluationMoment(a)).getTime();
+  });
+};
+
 const listSingleKind = async (
   kind: OverviewResourceKind,
   opts: { eventId: string; search?: string; status?: string | null; sort?: string | null; page: number; limit: number },
 ): Promise<{ items: UnifiedResourceItem[]; total: number }> => {
   const domainSort = opts.sort ? toDomainSort(kind, opts.sort) : null;
 
+  if (kind === "evaluation") {
+    const all = await loadEvaluations(opts.eventId, opts.search, opts.sort ?? "recent");
+    const skip = (opts.page - 1) * opts.limit;
+    return { items: all.slice(skip, skip + opts.limit).map((item) => ({ kind: "evaluation" as const, item })), total: all.length };
+  }
+
+  if (kind === "report") {
+    const result = await listEventReportsForOverviewService({
+      eventId: opts.eventId,
+      search: opts.search,
+      sort: (domainSort ?? "date_desc") as ReportListSort,
+      page: opts.page,
+      limit: opts.limit,
+    });
+    return { items: result.items.map((item) => ({ kind: "report" as const, item })), total: result.total };
+  }
+
   if (kind === "project") {
     const result = await ProjectService.listProjectsService({
       eventId: opts.eventId,
       search: opts.search,
-      status: opts.status,
       sort: domainSort,
       page: opts.page,
       limit: opts.limit,
@@ -124,8 +190,8 @@ const listSingleKind = async (
 
 /**
  * Listagem paginada unificada (Visão Geral) — busca/filtra/ordena entre
- * projetos, disciplinas e formulários de um evento. Avaliação/relatório
- * ficam de fora (fora de escopo, ver plano da sessão).
+ * projetos, disciplinas, formulários, avaliações e relatórios de um evento
+ * (os dois últimos só para quem os pode gerir — `allowedKinds`).
  *
  * `kind` único: delega direto pro `findXPaged` do domínio, sem custo extra.
  * `kind: "all"`: busca uma janela [0, page*limit) de CADA domínio (mesmo
@@ -141,6 +207,7 @@ export const listUnifiedResourcesService = async (
   const canonicalSort = opts.sort ?? "recent";
 
   if (opts.kind && opts.kind !== "all") {
+    if (!opts.allowedKinds.includes(opts.kind)) return { items: [], total: 0, page, limit, totalPages: 0 };
     const { items, total } = await listSingleKind(opts.kind, {
       eventId: opts.eventId,
       search: opts.search,
@@ -154,7 +221,7 @@ export const listUnifiedResourcesService = async (
 
   const windowSize = page * limit;
   const windows = await Promise.all(
-    RESOURCE_KINDS.map((kind) =>
+    opts.allowedKinds.map((kind) =>
       listSingleKind(kind, { eventId: opts.eventId, search: opts.search, sort: canonicalSort, page: 1, limit: windowSize }),
     ),
   );
@@ -192,7 +259,7 @@ export type ResourceOverviewSummary = {
     updatedThisWeek: number;
     resourceTypesCount: number;
   };
-  composition: { project: number; discipline: number; form: number };
+  composition: { project: number; discipline: number; form: number; evaluation: number; report: number };
   linkageGaps: LinkageGapSummaryItem[];
   attentionItems: ResourceAttentionSummaryItem[];
 };
@@ -214,9 +281,12 @@ const GAP_SCAN_LIMIT = 100;
  * - "pendingReview" reaproveita a MESMA contagem de itens em atenção — não
  *   existe conceito de "revisão" separado hoje nos domínios.
  */
-export const getResourceOverviewSummaryService = async (eventId: string): Promise<ResourceOverviewSummary> => {
+export const getResourceOverviewSummaryService = async (eventId: string, access: OverviewAccess): Promise<ResourceOverviewSummary> => {
   const cutoff = START_OF_LAST_7_DAYS();
   const baseFilter = { eventId, isDeleted: false };
+  const evaluationFilter = { eventId };
+  const reportFilter = { eventId, status: "persisted", isDeleted: { $ne: true } };
+  const zero = Promise.resolve(0);
 
   const [
     projectTotal,
@@ -229,6 +299,11 @@ export const getResourceOverviewSummaryService = async (eventId: string): Promis
     attentionForms,
     unlinkedDisciplines,
     formsWindow,
+    evaluationTotal,
+    evaluationUpdatedThisWeek,
+    reportTotal,
+    reportUpdatedThisWeek,
+    overdueEvaluations,
   ] = await Promise.all([
     ProjectModel.countDocuments(baseFilter),
     DisciplineModel.countDocuments(baseFilter),
@@ -240,6 +315,11 @@ export const getResourceOverviewSummaryService = async (eventId: string): Promis
     FormService.listFormsService({ eventId, needsAttention: true, page: 1, limit: GAP_SCAN_LIMIT }),
     DisciplineService.listDisciplinesService({ eventId, linkage: "unlinked", page: 1, limit: GAP_SCAN_LIMIT }),
     FormService.listFormsService({ eventId, page: 1, limit: GAP_SCAN_LIMIT }),
+    access.evaluations ? EvaluationModel.countDocuments(evaluationFilter) : zero,
+    access.evaluations ? EvaluationModel.countDocuments({ ...evaluationFilter, updatedAt: { $gte: cutoff } }) : zero,
+    access.reports ? ReportModel.countDocuments(reportFilter) : zero,
+    access.reports ? ReportModel.countDocuments({ ...reportFilter, createdAt: { $gte: cutoff } }) : zero,
+    access.evaluations ? loadEvaluations(eventId, undefined, "recent") : Promise.resolve([] as EvaluationListItem[]),
   ]);
 
   const unlinkedForms = formsWindow.items.filter((f: any) => !f.projects || f.projects.length === 0);
@@ -282,16 +362,30 @@ export const getResourceOverviewSummaryService = async (eventId: string): Promis
       severity: "danger" as const,
       avatarUrl: null,
     })),
+    // Avaliação atrasada = o prazo da sessão passou sem o avaliador iniciar (status derivado `overdue`, fora as descartadas).
+    ...overdueEvaluations
+      .filter((e) => e.status === "overdue" && !e.discarded)
+      .slice(0, GAP_SCAN_LIMIT)
+      .map((e) => ({
+        id: e.id,
+        kind: "evaluation" as const,
+        title: `${e.projectName ?? "Projeto removido"} — ${e.evaluatorName ?? "Avaliador"}`,
+        description: "Prazo da sessão encerrado sem o avaliador iniciar.",
+        severity: "warning" as const,
+        avatarUrl: e.projectImageUrl ?? null,
+      })),
   ];
+
+  const kinds = resolveOverviewKinds(access);
 
   return {
     stats: {
-      totalResources: projectTotal + disciplineTotal + formTotal,
+      totalResources: projectTotal + disciplineTotal + formTotal + evaluationTotal + reportTotal,
       pendingReview: attentionItems.length,
-      updatedThisWeek: projectUpdatedThisWeek + disciplineUpdatedThisWeek + formUpdatedThisWeek,
-      resourceTypesCount: RESOURCE_KINDS.length,
+      updatedThisWeek: projectUpdatedThisWeek + disciplineUpdatedThisWeek + formUpdatedThisWeek + evaluationUpdatedThisWeek + reportUpdatedThisWeek,
+      resourceTypesCount: kinds.length,
     },
-    composition: { project: projectTotal, discipline: disciplineTotal, form: formTotal },
+    composition: { project: projectTotal, discipline: disciplineTotal, form: formTotal, evaluation: evaluationTotal, report: reportTotal },
     linkageGaps,
     attentionItems,
   };

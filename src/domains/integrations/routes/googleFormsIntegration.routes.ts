@@ -16,7 +16,8 @@ router.use(requireActiveAccountMiddleware);
 router.use(apiRateLimitMiddleware);
 
 router.get("/:formId", googleFormsIntegrationController.retrieveGoogleFormById);
-router.post("/export", googleFormsIntegrationController.exportFormsToGoogle);
+router.post("/import", googleFormsIntegrationController.importFormsAsDrafts);
+router.post("/export",googleFormsIntegrationController.exportFormsToGoogle);
 router.post("/export-templates", googleFormsIntegrationController.exportFormTemplatesToGoogle);
 
 export default router;

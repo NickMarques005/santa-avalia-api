@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { disciplineController } from "../controllers/discipline.controller";
 import { loadEvent } from "@middlewares/loadEvent.middleware";
+import { requireEventOpen } from "@middlewares/requireEventOpen.middleware";
 import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
 import { requireOrganizer } from "@middlewares/requireOrganizer.middleware";
 
@@ -15,6 +16,7 @@ disciplineEventRouter.get("/:id", disciplineController.getDisciplineById);
 disciplineEventRouter.post(
   "/",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
   disciplineController.createDiscipline,
 );
@@ -22,6 +24,7 @@ disciplineEventRouter.post(
 disciplineEventRouter.post(
   "/batch",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
   disciplineController.createManyDisciplines,
 );
@@ -29,6 +32,7 @@ disciplineEventRouter.post(
 disciplineEventRouter.post(
   "/apply-template",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
   disciplineController.applyTemplate,
 );
@@ -36,6 +40,7 @@ disciplineEventRouter.post(
 disciplineEventRouter.post(
   "/:id/save-as-template",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
   disciplineController.saveAsTemplate,
 );
@@ -43,6 +48,7 @@ disciplineEventRouter.post(
 disciplineEventRouter.patch(
   "/:id",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
   disciplineController.updateDiscipline,
 );
@@ -50,6 +56,7 @@ disciplineEventRouter.patch(
 disciplineEventRouter.post(
   "/:id/projects/unlink",
   loadEvent,
+  requireEventOpen,
   requireEventPermission("canManageResources"),
   disciplineController.unlinkDisciplineProjects,
 );
@@ -58,6 +65,7 @@ disciplineEventRouter.post(
 disciplineEventRouter.delete(
   "/:id",
   loadEvent,
+  requireEventOpen,
   requireOrganizer,
   disciplineController.deleteDiscipline,
 );
@@ -66,6 +74,7 @@ disciplineEventRouter.delete(
 disciplineEventRouter.delete(
   "/",
   loadEvent,
+  requireEventOpen,
   requireOrganizer,
   disciplineController.deleteManyDisciplines,
 );

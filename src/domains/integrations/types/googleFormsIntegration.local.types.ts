@@ -168,6 +168,17 @@ export interface GoogleFormExportPlan {
   warnings: string[];
 }
 
+/** Resultado por form de um lote de importação-como-rascunho (nunca aborta o lote inteiro). */
+export interface GoogleFormImportDraftResult {
+  googleFormId: string;
+  title: string;
+  success: boolean;
+  /** Id do rascunho criado (só quando `success`). */
+  formId?: string;
+  warnings?: string[];
+  error?: string;
+}
+
 /** Resultado por form de um lote de exportação (nunca aborta o lote inteiro). */
 export interface GoogleFormExportResult {
   formId: string;

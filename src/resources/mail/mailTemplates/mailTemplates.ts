@@ -285,7 +285,7 @@ export const mailTemplates = {
       mailContent: `
         <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
         <p>Confirmamos que sua senha foi alterada com sucesso.</p>
-        <p>Essa ação foi realizada com segurança e agora você pode acessar sua conta normalmente utilizando a nova senha cadastrada.</p>
+        <p>Por segurança, todos os dispositivos foram desconectados. Para voltar a acessar sua conta, entre novamente utilizando a nova senha cadastrada.</p>
         <p style="color: #777; font-size: 0.95em;">Caso você não reconheça essa alteração, entre em contato com nossa equipe imediatamente através do canal de suporte.</p>
         `,
     }),

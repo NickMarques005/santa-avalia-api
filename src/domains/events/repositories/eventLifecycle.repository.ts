@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { AcademicEventModel } from "../models/event.model";
+import { EVENT_FINISHED_STATUSES } from "@app-types/features/event/event.structure.types";
 
 /** Soft delete do evento via lifecycle plugin (isDeleted = true). */
 export const softDeleteEvent = async (
@@ -74,7 +75,7 @@ export const publishEvent = async (eventId: string | Types.ObjectId) => {
 
 /**
  * Despublica o evento (`upcoming|in_progress → draft`). Retorna null se não estava publicado OU se já terminou
- * (`completed`/`cancelled` não voltam a rascunho — isso ressuscitaria um evento encerrado). O caller distingue
+ * (`closed`/`completed`/`cancelled` não voltam a rascunho — isso ressuscitaria um evento encerrado). O caller distingue
  * os dois casos para devolver a mensagem certa.
  */
 export const unpublishEvent = async (eventId: string | Types.ObjectId) => {
@@ -104,11 +105,19 @@ export const transitionToInProgress = (eventId: string | Types.ObjectId, now: Da
     { new: true },
   ).exec();
 
-/** `in_progress → completed`, gravando o fim real. */
-export const transitionToCompleted = (eventId: string | Types.ObjectId, now: Date) =>
+/** `in_progress → closed` (encerrado), gravando o fim real. */
+export const transitionToClosed = (eventId: string | Types.ObjectId, now: Date) =>
   AcademicEventModel.findOneAndUpdate(
     { _id: eventId, ...LIVE_PUBLISHED, status: "in_progress" },
-    { $set: { status: "completed", actualEndAt: now } },
+    { $set: { status: "closed", actualEndAt: now } },
+    { new: true },
+  ).exec();
+
+/** `closed → completed` (concluído: tarefas principais 100%). CAS: só um executor vence; os demais recebem null. */
+export const transitionToCompleted = (eventId: string | Types.ObjectId) =>
+  AcademicEventModel.findOneAndUpdate(
+    { _id: eventId, isDeleted: { $ne: true }, status: "closed" },
+    { $set: { status: "completed" } },
     { new: true },
   ).exec();
 
@@ -171,6 +180,42 @@ export const claimEndEffects = (eventId: string | Types.ObjectId, now: Date) =>
     { new: true },
   ).exec();
 
+/**
+ * Libera os resultados (Fase 6). CAS: só UM executor vence e só com o evento encerrado, congelado, vivo (não
+ * arquivado/removido) e ainda não publicado — o caller distingue o motivo da recusa relendo o snapshot.
+ */
+export const claimResultsPublication = (eventId: string | Types.ObjectId, now: Date, by: Types.ObjectId | null) =>
+  AcademicEventModel.findOneAndUpdate(
+    {
+      _id: eventId,
+      status: { $in: EVENT_FINISHED_STATUSES },
+      isDeleted: { $ne: true },
+      isArchived: { $ne: true },
+      "lifecycle.rankFrozenAt": { $ne: null },
+      "lifecycle.resultsPublishedAt": null,
+    },
+    { $set: { "lifecycle.resultsPublishedAt": now, "lifecycle.resultsPublishedBy": by } },
+    { new: true },
+  ).exec();
+
+/** Reivindica o direito de avisar (#19/#21) — set-once: só a primeira publicação do evento notifica. */
+export const claimResultsNotice = async (eventId: string | Types.ObjectId, now: Date): Promise<boolean> => {
+  const claimed = await AcademicEventModel.findOneAndUpdate(
+    { _id: eventId, "lifecycle.resultsNoticeSentAt": null },
+    { $set: { "lifecycle.resultsNoticeSentAt": now } },
+    { new: true, projection: { _id: 1 } },
+  ).exec();
+  return claimed !== null;
+};
+
+/** Retira os resultados do público. Retorna null se não estavam publicados (idempotência do caller). */
+export const clearResultsPublication = (eventId: string | Types.ObjectId) =>
+  AcademicEventModel.findOneAndUpdate(
+    { _id: eventId, isDeleted: { $ne: true }, "lifecycle.resultsPublishedAt": { $ne: null } },
+    { $set: { "lifecycle.resultsPublishedAt": null, "lifecycle.resultsPublishedBy": null } },
+    { new: true },
+  ).exec();
+
 export const setTransitionError = (
   eventId: string | Types.ObjectId,
   error: { kind: "start" | "complete"; message: string; at: Date; attempts: number },
@@ -217,11 +262,11 @@ export const findInProgressWithoutStartEffects = (limit = 100) =>
     .lean()
     .exec();
 
-/** `completed` sem o marcador de efeitos finais, para retomada. */
-export const findCompletedWithoutEndEffects = (limit = 100) =>
+/** Encerrado (`closed`/`completed`) sem o marcador de efeitos finais, para retomada. */
+export const findClosedWithoutEndEffects = (limit = 100) =>
   AcademicEventModel.find({
     ...LIVE_PUBLISHED,
-    status: "completed",
+    status: { $in: EVENT_FINISHED_STATUSES },
     actualEndAt: { $ne: null },
     "lifecycle.endEffectsDoneAt": null,
   })

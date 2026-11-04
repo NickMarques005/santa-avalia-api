@@ -46,6 +46,18 @@ const evaluationAnswerSchema = new Schema<IEvaluationAnswer>(
     { _id: false },
 );
 
+const evaluationAttachmentSchema = new Schema(
+    {
+        id: { type: String, required: true },
+        questionId: { type: String, required: true },
+        name: { type: String, required: true },
+        size: { type: Number, required: true },
+        mimeType: { type: String, required: true },
+        uploadedAt: { type: Date, default: Date.now },
+    },
+    { _id: false },
+);
+
 const evaluationSchema = new Schema<EvaluationDocument>(
     {
         contextType: { type: String, enum: ["event", "presentation"], required: true },
@@ -58,6 +70,7 @@ const evaluationSchema = new Schema<EvaluationDocument>(
         evaluatorId: { type: Schema.Types.ObjectId, ref: "User", required: true },
         round: { type: Number, required: true, default: 1 },
         answers: { type: [evaluationAnswerSchema], default: [] },
+        attachments: { type: [evaluationAttachmentSchema], default: [] },
         generalFeedback: { type: String },
         status: { type: String, enum: EVALUATION_STATUSES, required: true, default: "scheduled" },
         // Snapshot de FormAssignedEvaluator.scheduledAt — só contexto Evento.
@@ -74,6 +87,9 @@ const evaluationSchema = new Schema<EvaluationDocument>(
         availableNotifiedAt: { type: Date, default: null },
         /** #16 — último lembrete de pendências que incluiu esta avaliação. */
         pendingReminderSentAt: { type: Date, default: null },
+        startedLate: { type: Boolean, default: false },
+        // Momento do envio (`completed`); `null` enquanto não enviada e ao reabrir. Avaliações antigas não têm — leitores caem em `updatedAt`.
+        submittedAt: { type: Date, default: null },
         finalGrade: { type: Number, default: null },
         // `null` precisa constar no enum: o validador do Mongoose rejeita null em enum de String que não o liste.
         finalPercentage: { type: Number, default: null },
@@ -88,6 +104,8 @@ evaluationSchema.index({ eventId: 1 });
 evaluationSchema.index({ presentationId: 1 });
 evaluationSchema.index({ projectId: 1, formAssignmentId: 1, round: 1 });
 evaluationSchema.index({ evaluatorId: 1 });
+// Contagem por formulário (respostas na gestão, trava de excluir/arquivar) — sem isso era varredura da collection.
+evaluationSchema.index({ formId: 1, status: 1 });
 // 1 Evaluation por (avaliador, vínculo, round) — bulk-create/round-open nunca duplica.
 evaluationSchema.index({ formAssignmentId: 1, evaluatorId: 1, round: 1 }, { unique: true });
 

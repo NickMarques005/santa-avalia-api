@@ -143,7 +143,7 @@ export const findEventMembersPaginated = async (
 
   const [users, total, countRows] = await Promise.all([
     UserModel.find(finalQuery)
-      .select("_id uid name avatar role")
+      .select("_id uid name username avatar role")
       .sort({ name: 1, _id: 1 }) // _id como desempate: paginação estável com nomes repetidos
       .skip(skip)
       .limit(limit)
@@ -179,6 +179,7 @@ export const findEventMembersPaginated = async (
       id: String(u._id),
       uid: u.uid,
       name: u.name,
+      username: u.username,
       avatar: u.avatar ?? null,
       role: u.role,
       isOrganizer: organizerIdSet.has(String(u._id)),

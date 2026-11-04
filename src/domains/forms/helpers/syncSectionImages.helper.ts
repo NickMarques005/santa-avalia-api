@@ -1,6 +1,7 @@
 import { objectStorageService, isStorageNotFoundError } from "@resources/storage/services/objectStorage.service";
-import { TEMP_FOLDER, UploadContext } from "@app-types/storage/storagePaths.types";
-import { IChoiceOptionItem, IFormContent, IFormSection, IInlineImageData } from "@app-types/models/form.model.types";
+import { videoStorageService } from "@resources/storage/services/videoStorage.service";
+import { TEMP_FOLDER, UploadContext, VIDEO_FOLDER_MAP, VIDEO_TEMP_FOLDER } from "@app-types/storage/storagePaths.types";
+import { IChoiceOptionItem, IFormContent, IFormSection, IInlineImageData, IVideoData } from "@app-types/models/form.model.types";
 import { incrementAssetReference, decrementAssetReference } from "@domains/assets/services/asset.service";
 
 /**
@@ -133,6 +134,45 @@ export const resolveFormSnapshotField = async (
   return { url: resolved.url as string, imageId: resolved.imageId, contentHash: incoming?.contentHash ?? null };
 };
 
+/**
+ * Vídeo do bloco `video`: mesmo contrato de `resolveImageField` (move de temp/ para a pasta definitiva e acerta o
+ * `reference_count`), mas sem URL — o `videoId` é a própria key. A key definitiva é a de temp/ com a pasta trocada,
+ * então o move é idempotente: se a origem já não existe (PATCH reenviado após falha, ou dois saves em paralelo) e o
+ * destino existe, adota o destino em vez de falhar.
+ */
+export const resolveVideoId = async (
+  oldVideoId: string | null | undefined,
+  newVideoId: string | null | undefined,
+  fieldLabel: string,
+): Promise<string | null> => {
+  let videoId = newVideoId ?? null;
+
+  if (videoId?.startsWith(`${VIDEO_TEMP_FOLDER}/`)) {
+    try {
+      videoId = await videoStorageService.moveFromTemp(videoId, "form-video");
+    } catch (err) {
+      if (!isStorageNotFoundError(err)) throw err;
+      const finalKey = `${VIDEO_FOLDER_MAP["form-video"]}/${videoId.slice(VIDEO_TEMP_FOLDER.length + 1)}`;
+      if (await videoStorageService.head(finalKey)) {
+        console.warn(`(syncSectionImages) ${fieldLabel}: videoId de temp/ já movido — adotando o vídeo definitivo.`);
+        videoId = finalKey;
+      } else if (oldVideoId && !oldVideoId.startsWith(`${VIDEO_TEMP_FOLDER}/`)) {
+        console.warn(`(syncSectionImages) ${fieldLabel}: videoId de temp/ não encontrado — mantendo vídeo atual.`);
+        return oldVideoId;
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  if (oldVideoId !== videoId) {
+    if (oldVideoId) await decrementAssetReference(oldVideoId);
+    if (videoId) await incrementAssetReference(videoId, "form-video");
+  }
+
+  return videoId;
+};
+
 type SectionImageRef = { url?: string; imageId?: string | null };
 
 /** Chave estável por imagem dentro da árvore de `sections`, casada por id de seção/conteúdo/opção. */
@@ -148,6 +188,9 @@ const collectSectionImages = (sections: IFormSection[] | undefined): Map<string,
           url: content.image.url,
           imageId: content.image.imageId,
         });
+      }
+      if (content.type === "video" && content.video?.videoId) {
+        map.set(sectionImageKey(section.id, content.id, "video"), { imageId: content.video.videoId });
       }
       if (content.type === "question") {
         if (content.inlineImage) {
@@ -176,6 +219,7 @@ type RawSectionContent = Record<string, unknown> & {
   type?: string;
   image?: Partial<IInlineImageData>;
   inlineImage?: Partial<IInlineImageData>;
+  video?: Partial<IVideoData>;
   options?: Array<Record<string, unknown> & Partial<IChoiceOptionItem> & { id: string }>;
 };
 type RawSection = Record<string, unknown> & { id: string; content?: RawSectionContent[] };
@@ -217,6 +261,13 @@ export const syncSectionImages = async (
             const key = sectionImageKey(section.id, contentOut.id, "image");
             const resolved = await resolveField(key, contentOut.image.url, contentOut.image.imageId, "imagem de seção");
             contentOut.image = { ...contentOut.image, url: resolved.url, imageId: resolved.imageId } as IInlineImageData;
+          }
+
+          if (contentOut.type === "video" && contentOut.video?.videoId) {
+            const key = sectionImageKey(section.id, contentOut.id, "video");
+            visitedKeys.add(key);
+            const videoId = await resolveVideoId(oldImages.get(key)?.imageId, contentOut.video.videoId, "vídeo de seção");
+            contentOut.video = { ...contentOut.video, videoId: videoId ?? undefined } as IVideoData;
           }
 
           if (contentOut.type === "question") {
@@ -297,6 +348,12 @@ export const referenceSectionImages = async (
             if (!item.image?.imageId) return item;
             const referenced = await referenceSingleImage(item.image, "form-inline");
             return { ...item, image: referenced ? { ...item.image, ...referenced } : undefined };
+          }
+
+          if (item.type === "video") {
+            // O vídeo é compartilhado entre a cópia e o original (mesmo videoId): só sobe a contagem.
+            if (item.video?.videoId) await incrementAssetReference(item.video.videoId, "form-video");
+            return item;
           }
 
           if (item.type === "question") {

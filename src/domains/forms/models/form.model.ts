@@ -36,6 +36,21 @@ const inlineImageDataSchema = new Schema(
     { _id: false },
 );
 
+const videoDataSchema = new Schema(
+    {
+        videoId: { type: String, required: true },
+        mimeType: { type: String, required: true },
+        size: { type: Number, required: true },
+        durationSec: { type: Number, required: true },
+        codecWarning: Boolean,
+        audioWarning: Boolean,
+        alignment: { type: String, enum: ["start", "center", "end"] },
+        width: Number,
+        caption: String,
+    },
+    { _id: false },
+);
+
 const questionWeightSchema = new Schema(
     {
         enabled: { type: Boolean, required: true },
@@ -75,15 +90,48 @@ const gridWeightConfigSchema = new Schema(
     { _id: false },
 );
 
-const visibilityConditionSchema = new Schema(
+const formConditionSchema = new Schema(
     {
         questionId: { type: String, required: true },
         operator: {
             type: String,
-            enum: ["equals", "not_equals", "contains", "not_contains", "gt", "lt"],
+            enum: ["equals", "not_equals", "contains", "not_contains", "gt", "gte", "lt", "lte", "is_answered", "is_empty"],
             required: true,
         },
-        value: { type: Schema.Types.Mixed, required: true },
+        // Ausente em is_answered/is_empty; em escolha é o id da opção.
+        value: { type: Schema.Types.Mixed },
+    },
+    { _id: false },
+);
+
+const conditionGroupSchema = new Schema(
+    {
+        match: { type: String, enum: ["all", "any"], required: true },
+        conditions: { type: [formConditionSchema], default: [] },
+    },
+    { _id: false },
+);
+
+const sectionActionSchema = new Schema(
+    {
+        type: { type: String, enum: ["continue", "goto", "submit"], required: true },
+        sectionId: { type: String },
+    },
+    { _id: false },
+);
+
+const sectionFlowRuleSchema = new Schema(
+    {
+        when: { type: conditionGroupSchema, required: true },
+        then: { type: sectionActionSchema, required: true },
+    },
+    { _id: false },
+);
+
+const sectionFlowSchema = new Schema(
+    {
+        rules: { type: [sectionFlowRuleSchema], default: undefined },
+        default: { type: sectionActionSchema, required: true },
     },
     { _id: false },
 );
@@ -99,7 +147,7 @@ export const formContentSchema = new Schema(
     {
         id: { type: String, required: true },
         order: { type: Number, required: true },
-        type: { type: String, enum: ["question", "title-description", "image"], required: true },
+        type: { type: String, enum: ["question", "title-description", "image", "video"], required: true },
         activeFeatures: { type: [String], default: [] },
 
         // title-description / image
@@ -109,6 +157,9 @@ export const formContentSchema = new Schema(
         // image
         image: inlineImageDataSchema,
         caption: String,
+
+        // video (título/descrição acima; o arquivo fica no R2, aqui só a referência)
+        video: videoDataSchema,
 
         // question (QuestionStructure)
         questionType: { type: String },
@@ -121,6 +172,12 @@ export const formContentSchema = new Schema(
         optionsConfig: {
             allowOther: Boolean,
             otherLabel: String,
+            // Peso da opção "Outro" (id virtual `__other__` na pontuação).
+            otherWeight: {
+                enabled: Boolean,
+                points: Number,
+                isCorrect: Boolean,
+            },
         },
         validation: Schema.Types.Mixed,
         scale: Schema.Types.Mixed,
@@ -138,7 +195,7 @@ export const formContentSchema = new Schema(
         max: Number,
         step: Number,
         conditional: {
-            visibleIf: { type: [visibilityConditionSchema], default: undefined },
+            visibleIf: { type: conditionGroupSchema, default: undefined },
         },
         weight: questionWeightSchema,
         rubric: questionRubricSchema,
@@ -165,6 +222,7 @@ export const formSectionSchema = new Schema<IFormSection>(
             showProgress: Boolean,
         },
         endAction: { type: String, enum: ["continue", "submit"] },
+        flow: { type: sectionFlowSchema, default: undefined },
     },
     { _id: false },
 );
@@ -247,6 +305,7 @@ export const formSettingsSchema = new Schema(
             averageScore: Number,
             requireJustificationBelowAverage: Boolean,
             showWeightsToEvaluator: Boolean,
+            allowGeneralComment: Boolean,
             requireManualFinalGrade: Boolean,
         },
         submission: {
@@ -294,7 +353,7 @@ const formSchema = new Schema<FormDocument>(
         publishedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
         status: {
             type: String,
-            enum: ["draft", "published", "archived"],
+            enum: ["draft", "published", "archived", "closed"],
             default: "draft",
         },
         formSnapshot: { type: formSnapshotSchema, default: null },

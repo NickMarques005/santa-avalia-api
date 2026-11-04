@@ -13,7 +13,7 @@ import type { Evaluation } from "@app-types/features/evaluation/evaluation.types
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import { deriveEvaluationStatus, evaluateAvailability, type SessionWindow } from "../utils/evaluationAvailability.helper";
 import { resolveEvaluationEditBlock } from "../utils/evaluationEditAccess.helper";
-import { toEvaluatorView } from "../utils/evaluationVisibility.helper";
+import { resolveProjectResultAccess, toEvaluatorView } from "../utils/evaluationVisibility.helper";
 import {
     buildAssignmentView,
     buildAvailabilityView,
@@ -94,6 +94,8 @@ export const getEvaluationDetailService = async (id: string, requesterUid: strin
           })()
         : null;
 
+    const projectResultAccess = canManage ? "released" : resolveProjectResultAccess(event, isSelf && found.status === "completed");
+
     return {
         // O motivo de um descarte é do organizador: sai da visão do avaliador (também quando ele nem gerencia).
         evaluation: isSelf && !canManage ? toEvaluatorView(evaluation) : evaluation,
@@ -115,6 +117,13 @@ export const getEvaluationDetailService = async (id: string, requesterUid: strin
         assignedEvaluators,
         availability: buildAvailabilityView(sessionContext, now),
         edit,
-        viewer: { isEvaluator: isSelf, canManage },
+        // `projectResultAccess`: por que o avaliador pode (ou ainda não pode) abrir o resultado consolidado do projeto
+        // (evaluation.resultsVisibleToEvaluators); a gestão sempre pode.
+        viewer: {
+            isEvaluator: isSelf,
+            canManage,
+            canViewProjectResult: projectResultAccess === "released",
+            projectResultAccess,
+        },
     };
 };

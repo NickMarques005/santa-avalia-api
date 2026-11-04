@@ -103,11 +103,13 @@ const DisciplineCreateSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
   isTemplate: z.boolean().optional(),
+  templateId: z.string().optional(),
 });
 
 const SimpleProjectSchema = z.object({
   tempId: z.string(),
   name: z.string(),
+  leaderName: z.string().max(100).optional(),
 });
 
 // Alinhado com CreateEventFormValues do frontend
@@ -134,6 +136,8 @@ export interface CreateEventResponse {
   id: string;
   name: string;
   slug: string;
+  // itens do painel de criação (membros/disciplinas/projetos) que não puderam ser criados
+  warnings?: string[];
 }
 
 export const UpdateEventInfoDto = z.object({

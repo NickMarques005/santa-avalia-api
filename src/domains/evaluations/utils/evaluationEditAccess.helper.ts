@@ -5,7 +5,6 @@ import { getEvaluationEditBlock } from "./evaluationStateGuard.helper";
 import {
     evaluateAvailability,
     isNotStartedStatus,
-    type AvailabilityReason,
     type SessionWindow,
 } from "./evaluationAvailability.helper";
 
@@ -32,10 +31,8 @@ export interface EditAccessInput {
     now?: Date;
 }
 
-export const availabilityBlockedMessage = (reason: AvailabilityReason, window: SessionWindow): string =>
-    reason === "before_session"
-        ? `Esta avaliação só abre quando a sessão começar (${formatEventDateTime(window.startsAt)}).`
-        : `A sessão desta avaliação terminou em ${formatEventDateTime(window.endsAt)} e a avaliação não foi iniciada — fale com um organizador.`;
+export const availabilityBlockedMessage = (window: SessionWindow): string =>
+    `Esta avaliação só abre quando a sessão começar (${formatEventDateTime(window.startsAt)}).`;
 
 export const resolveEvaluationEditBlock = (input: EditAccessInput): EditAccessBlock | null => {
     const { event, evaluation, session } = input;
@@ -68,15 +65,15 @@ export const resolveEvaluationEditBlock = (input: EditAccessInput): EditAccessBl
         };
     }
 
-    // A janela da sessão só impede COMEÇAR (scheduled/available): quem já iniciou termina depois que ela fecha.
-    // Sem sessão vinculada não há janela (aberta).
+    // A janela da sessão só impede COMEÇAR ANTES de abrir: depois que fecha a avaliação fica atrasada (`overdue`) e
+    // segue respondível até o fim do evento (guarda de evento acima). Sem sessão vinculada não há janela (aberta).
     if (session?.window && isNotStartedStatus(evaluation.status)) {
         const availability = evaluateAvailability(session.restricted, session.window, input.now);
-        if (!availability.open && availability.reason) {
+        if (availability.reason === "before_session") {
             return {
                 httpStatus: 409,
                 code: "EVALUATION_OUTSIDE_SESSION",
-                message: availabilityBlockedMessage(availability.reason, session.window),
+                message: availabilityBlockedMessage(session.window),
                 details: {
                     reason: availability.reason,
                     sessionStartsAt: session.window.startsAt.toISOString(),

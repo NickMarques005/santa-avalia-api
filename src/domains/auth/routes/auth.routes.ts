@@ -8,7 +8,6 @@ import {
     customTokenController,
     accountReactivationController,
 } from "../controllers";
-import { identifyCurrentUserSessionMiddleware } from "@middlewares/identifyCurrentUserSession.middleware";
 import { requireActiveAccountMiddleware } from "@middlewares/requireActiveAccount.middleware";
 import { authRateLimitMiddleware, apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
 
@@ -25,7 +24,7 @@ authRouter.post("/check-account", authRateLimitMiddleware, signInController.chec
 authRouter.post("/session", authRateLimitMiddleware, signInController.createSession);
 
 /** Sign-out ocorre pós-login (usuário já autenticado) — categoria ESCRITA, chave = userId */
-authRouter.post("/sign-out", isAuthenticatedMiddleware, identifyCurrentUserSessionMiddleware, apiRateLimitMiddleware, signInController.signOut);
+authRouter.post("/sign-out", isAuthenticatedMiddleware, apiRateLimitMiddleware, signInController.signOut);
 
 /** Single Sign-On (AUTH — pré-login, chave = IP) */
 authRouter.post("/sso/sign-up", authRateLimitMiddleware, singleSignOnController.ssoSignUp);

@@ -1,7 +1,8 @@
 import { WithAudit } from "@app-types/audit/audit.types";
 import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
+import type { IFormCondition, ISectionFlow, IVisibilityRule } from "@app-types/models/form.model.types";
 
-export type FormStatus = "draft" | "published" | "archived";
+export type FormStatus = "draft" | "published" | "archived" | "closed";
 
 /** Reservado: só "single"/"event" têm endpoints nesta tarefa (ver form.model.types.ts). */
 export type FormType = "single" | "event" | "presentation";
@@ -47,6 +48,8 @@ export interface FormSettings {
     averageScore?: number;
     requireJustificationBelowAverage: boolean;
     showWeightsToEvaluator: boolean;
+    /** Campo opcional de comentário geral no passo de conclusão da avaliação. Ausente = true. */
+    allowGeneralComment?: boolean;
     /** Opt-in: com `scoringMode: "none"`, o avaliador informa uma nota ao finalizar. Ausente = false. */
     requireManualFinalGrade?: boolean;
   };
@@ -91,6 +94,7 @@ export type FormQuestionFeature =
   | "validation"
   | "randomizeOptions"
   | "limitOneResponsePerColumn"
+  | "conditionalLogic"
   | "includeTime"
   | "includeYear";
 export type FormTitleDescriptionFeature = FormGenericFeature;
@@ -147,11 +151,7 @@ export interface GridWeightConfig {
   weights: Record<string, number>;
 }
 
-export interface VisibilityCondition {
-  questionId: string;
-  operator: "equals" | "not_equals" | "contains" | "not_contains" | "gt" | "lt";
-  value: string | number | boolean;
-}
+export type VisibilityCondition = IFormCondition;
 
 export interface FormContentBase {
   id: string;
@@ -174,6 +174,24 @@ export interface FormImage extends FormContentBase {
   activeFeatures: FormImageFeature[];
 }
 
+export interface FormVideo extends FormContentBase {
+  type: "video";
+  title?: string;
+  description?: string;
+  video?: {
+    videoId: string;
+    mimeType: string;
+    size: number;
+    durationSec: number;
+    codecWarning?: boolean;
+    audioWarning?: boolean;
+    alignment?: "start" | "center" | "end";
+    width?: number;
+    caption?: string;
+  };
+  activeFeatures: FormImageFeature[];
+}
+
 export interface QuestionStructure {
   questionType: FormQuestionType;
   question: string;
@@ -186,6 +204,7 @@ export interface QuestionStructure {
   optionsConfig?: {
     allowOther?: boolean;
     otherLabel?: string;
+    otherWeight?: { enabled: boolean; points: number; isCorrect?: boolean };
   };
   validation?: Record<string, unknown>;
   scale?: Record<string, unknown>;
@@ -203,7 +222,7 @@ export interface QuestionStructure {
   max?: number;
   step?: number;
   conditional?: {
-    visibleIf?: VisibilityCondition[];
+    visibleIf?: IVisibilityRule;
   };
   weight?: QuestionWeight;
   rubric?: QuestionRubric;
@@ -216,7 +235,7 @@ export type FormQuestion = FormContentBase &
     activeFeatures: FormQuestionFeature[];
   };
 
-export type FormContent = FormQuestion | FormTitleDescription | FormImage;
+export type FormContent = FormQuestion | FormTitleDescription | FormImage | FormVideo;
 
 export interface SectionWeight {
   enabled: boolean;
@@ -238,6 +257,7 @@ export interface FormSection {
     showProgress?: boolean;
   };
   endAction?: SectionEndAction;
+  flow?: ISectionFlow;
 }
 
 export interface FormBase {
@@ -278,6 +298,12 @@ export interface FormBase {
    * "event"; "single" sempre `[]`.
    */
   projects?: FormLinkedProjectSummary[];
+  /**
+   * Avaliações concluídas (não descartadas) deste form — via `enrichWithResponsesCount`
+   * em form.services.ts, nunca persistido. Só nas leituras de gestão (listagem/detalhe)
+   * e só pra forms type "event"; ausente em "single" e na leitura do Form Builder.
+   */
+  responsesCount?: number;
 }
 
 /**

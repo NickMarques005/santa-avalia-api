@@ -54,6 +54,7 @@ describe("unlockEvaluation", () => {
       lockedAt: null,
       lockedById: null,
       status: "in_progress",
+      submittedAt: null,
       finalGrade: null,
       finalPercentage: null,
       gradeSource: null,
@@ -159,6 +160,12 @@ describe("submitEvaluation", () => {
     await submitEvaluation("eval-1", { answers: [], finalGrade: 8.5, finalPercentage: 85, gradeSource: "manual" });
 
     expect(lastUpdate()).toMatchObject({ status: "completed", finalGrade: 8.5, finalPercentage: 85, gradeSource: "manual" });
+  });
+
+  it("carimba submittedAt com o momento do envio", async () => {
+    await submitEvaluation("eval-1", { answers: [], finalGrade: null, finalPercentage: null, gradeSource: null });
+
+    expect(lastUpdate().submittedAt).toBeInstanceOf(Date);
   });
 
   it("sem nota grava null (não 0) nos três campos", async () => {

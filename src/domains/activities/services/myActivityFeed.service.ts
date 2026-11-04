@@ -49,8 +49,10 @@ const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\
 const resolveActiveSources = (entityFilter?: ActivityEntityType): ActivitySource[] => {
   if (!entityFilter) return ["event", "user", "app"];
   if (entityFilter === "user") return ["user"];
-  if (entityFilter === "system" || entityFilter === "notification") return ["app"];
-  return ["event"]; // qualquer EventActivityScope, incl. "task"
+  if (entityFilter === "system") return ["app"];
+  if (entityFilter === "notification") return ["app", "user"];
+  // Qualquer EventActivityScope: as UserActivity vindas de notificações usam o mesmo vocabulário.
+  return ["event", "user"];
 };
 
 type UnreadCtx = { lastSeenAt: Date; unmarkedActivityIds: string[] };
@@ -73,6 +75,7 @@ const buildUserMatch = (
   filters: MyActivityFeedFilters,
 ): Record<string, unknown> => {
   const match: Record<string, unknown> = { userId: new Types.ObjectId(userObjectId) };
+  if (filters.entityFilter) match["entity.type"] = filters.entityFilter;
   if (filters.unreadOnly) match.isRead = false;
   applyCommonMatch(match, filters);
   return match;
@@ -323,7 +326,7 @@ export const getMyActivityStatsService = async (actorUid: string): Promise<MyAct
     eventTotal,
     eventUnread,
     eventToday,
-    userTotal,
+    userTypeRows,
     userUnread,
     appTypeRows,
     appTotal,
@@ -336,7 +339,7 @@ export const getMyActivityStatsService = async (actorUid: string): Promise<MyAct
     eventMatch ? EventActivityModel.countDocuments(eventMatch) : Promise.resolve(0),
     unreadEventMatch ? EventActivityModel.countDocuments(unreadEventMatch) : Promise.resolve(0),
     eventMatch ? EventActivityModel.countDocuments({ ...eventMatch, createdAt: { $gte: startOfToday } }) : Promise.resolve(0),
-    UserActivityModel.countDocuments({ userId: userObjectId }),
+    UserActivityModel.aggregate([{ $match: { userId: userObjectId } }, { $group: { _id: "$entity.type", count: { $sum: 1 } } }]),
     UserActivityModel.countDocuments({ userId: userObjectId, isRead: false }),
     AppActivityModel.aggregate([{ $group: { _id: "$entity.type", count: { $sum: 1 } } }]),
     AppActivityModel.countDocuments({}),
@@ -347,9 +350,17 @@ export const getMyActivityStatsService = async (actorUid: string): Promise<MyAct
   ]);
 
   const byEntityType: Partial<Record<ActivityEntityType, number>> = {};
-  for (const row of eventScopeRows as { _id: EventActivityScope; count: number }[]) byEntityType[row._id] = row.count;
-  for (const row of appTypeRows as { _id: "system" | "notification"; count: number }[]) byEntityType[row._id] = row.count;
-  if (userTotal > 0) byEntityType.user = userTotal;
+  const addCount = (type: ActivityEntityType, count: number) => {
+    byEntityType[type] = (byEntityType[type] ?? 0) + count;
+  };
+  let userTotal = 0;
+  for (const row of eventScopeRows as { _id: EventActivityScope; count: number }[]) addCount(row._id, row.count);
+  for (const row of appTypeRows as { _id: "system" | "notification"; count: number }[]) addCount(row._id, row.count);
+  // UserActivity entra por entity.type (notificações herdam o tipo do domínio de origem).
+  for (const row of userTypeRows as { _id: ActivityEntityType; count: number }[]) {
+    addCount(row._id, row.count);
+    userTotal += row.count;
+  }
 
   const latestTimestamps = [latestEvent, latestUser, latestApp]
     .filter((d): d is NonNullable<typeof d> => !!d)

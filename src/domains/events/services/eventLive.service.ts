@@ -13,8 +13,14 @@ import {
   previewLiveMembers,
   toLiveOccurrences,
 } from "../helpers/eventLive.helper";
+import { buildDisciplinesBucket, buildProjectsBucket } from "../helpers/eventViewResources.helper";
 import { loadLiveDashboard } from "./eventLiveDashboard.service";
 import { getEventLifecycleInfo } from "./eventTransition.service";
+
+/** Projetos do slider da aba Geral. */
+const LIVE_PROJECTS_PREVIEW_LIMIT = 6;
+/** Disciplinas da aba Geral (pills + popover do "+X"); o total real vem em `total`. */
+const LIVE_DISCIPLINES_PREVIEW_LIMIT = 30;
 
 const iso = (value: unknown): string | null => toDate(value as Date | string | null | undefined)?.toISOString() ?? null;
 
@@ -38,12 +44,14 @@ export const getEventLive = async (event: AcademicEvent, uid: string): Promise<E
   const permissions = buildLivePermissions(event, uid);
   const me = (event.members ?? []).find((member) => member.uid === uid);
 
-  const [dashboard, completedByUser, sessionDocs, presence, lifecycle] = await Promise.all([
+  const [dashboard, completedByUser, sessionDocs, presence, lifecycle, projects, disciplines] = await Promise.all([
     loadLiveDashboard(eventId),
     me ? EvaluationsRepository.aggregateCompletedByProjectForEvaluator(eventId, me.id) : Promise.resolve([]),
     EventSessionRepository.findAllByEventId(eventId),
     loadPresence(eventId),
     permissions.canManageLifecycle ? getEventLifecycleInfo(eventId) : Promise.resolve(null),
+    buildProjectsBucket(eventId, LIVE_PROJECTS_PREVIEW_LIMIT),
+    buildDisciplinesBucket(eventId, { limit: LIVE_DISCIPLINES_PREVIEW_LIMIT }),
   ]);
 
   const sessions = sessionDocs.map(
@@ -65,12 +73,14 @@ export const getEventLive = async (event: AcademicEvent, uid: string): Promise<E
     extendedEndAt: iso(event.extendedEndAt),
 
     memberCount: (event.memberIds ?? []).length,
-    projectCount: (event.projectIds ?? []).length,
+    projectCount: projects.total,
     members: previewLiveMembers(event.members),
     activeNowCount: presence.onlineCount,
     onlineMembers: presence.onlineMembers,
 
     occurrences: toLiveOccurrences(sessions, event.period),
+
+    resources: { projects, disciplines },
 
     settings: pickLiveSettings(event.settings),
     permissions,
@@ -80,6 +90,7 @@ export const getEventLive = async (event: AcademicEvent, uid: string): Promise<E
     publishedAt: iso(event.publishedAt),
     startedAt: iso(event.actualStartAt),
     completedAt: iso(event.actualEndAt),
+    resultsPublishedAt: iso(event.lifecycle?.resultsPublishedAt),
 
     lifecycle,
 

@@ -1,5 +1,6 @@
 import { EditProfileValues } from "@app-types/profile/profile.types";
 import { UserRoleType } from "@app-types/user/role.types";
+import { ProfileAbout } from "@app-types/profile/profile.types";
 
 
 /**
@@ -9,8 +10,16 @@ export interface ResponsePublicProfileDto {
   name: string;
   username: string;
   avatar: string | null;
+  /** O perfil é privado (vale para qualquer visitante, inclusive o dono). */
+  isPrivate: boolean;
+  /** Quem pede é o dono do perfil. */
+  isOwner: boolean;
+  /** Só para quem enxerga o perfil completo; `id` só para logado (precisa para convidar). */
+  id?: string;
+  role?: UserRoleType;
   createdAt?: Date;
-  role: UserRoleType;
+  /** Só para quem enxerga o perfil completo; campos não preenchidos vêm como string vazia. */
+  about?: ProfileAbout;
 }
 
 /**

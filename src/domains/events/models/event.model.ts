@@ -120,6 +120,10 @@ const EventLifecycleSchema = new Schema(
   {
     startEffectsDoneAt: { type: Date, default: null },
     endEffectsDoneAt: { type: Date, default: null },
+    rankFrozenAt: { type: Date, default: null },
+    resultsPublishedAt: { type: Date, default: null },
+    resultsPublishedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    resultsNoticeSentAt: { type: Date, default: null },
     jobsSyncedAt: { type: Date, default: null },
     lastTransitionError: {
       type: new Schema(
@@ -183,7 +187,7 @@ const AcademicEventSchema = new Schema<AcademicEventDocument>(
     isFeatured: { type: Boolean, default: false },
     status: {
       type: String,
-      enum: ["draft", "upcoming", "in_progress", "completed", "cancelled"],
+      enum: ["draft", "upcoming", "in_progress", "closed", "completed", "cancelled"],
       default: "draft",
     },
     // Idempotência dos toasts de marco/fase concluídos (EventMainTask) — ver IAcademicEvent.
@@ -220,6 +224,8 @@ AcademicEventSchema.index(
 
 // Índices de relacionamento (arrays)
 AcademicEventSchema.index({ organizerIds: 1 });
+// "Colaboradores recentes": varredura dos eventos mais novos por cursor (createdAt, _id).
+AcademicEventSchema.index({ createdAt: -1, _id: -1 });
 AcademicEventSchema.index({ memberIds: 1 });
 AcademicEventSchema.index({ disciplineIds: 1 });
 AcademicEventSchema.index({ projectIds: 1 });

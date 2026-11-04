@@ -13,10 +13,10 @@ export const createUserSession = async (sessionData: UserSessionData): Promise<S
 };
 
 /**
- * Busca sessões ativas por uid (não revogadas)
+ * Busca as sessões vivas (cookie ainda válido) de um uid
  */
 export const findActiveUserSessionsByUid = async (uid: string): Promise<StoredUserSession[]> => {
-  const sessions = await UserSessionModel.find({ uid, isRevoked: false }).lean();
+  const sessions = await UserSessionModel.find({ uid, expiresAt: { $gt: new Date() } }).lean();
   return sessions.map((s) => ({
     ...s,
     _id: s._id.toString(),
@@ -24,52 +24,39 @@ export const findActiveUserSessionsByUid = async (uid: string): Promise<StoredUs
 };
 
 /**
- * Busca uma sessão por ID
+ * Busca a sessão viva de um uid pelo sessionId.
+ * `sessionId` vem de cookie: só string entra na query (cookie-parser pode entregar objeto → injeção NoSQL).
  */
-export const findUserSessionBySessionId = async (sessionId: string): Promise<StoredUserSession | null> => {
-  const session = await UserSessionModel.findOne({ sessionId }).lean();
+export const findLiveSession = async (sessionId: unknown, uid: string): Promise<StoredUserSession | null> => {
+  if (typeof sessionId !== "string") return null;
+  const session = await UserSessionModel.findOne({ sessionId, uid, expiresAt: { $gt: new Date() } }).lean();
   return session ? { ...session, _id: session._id.toString() } : null;
 };
 
 /**
- * Revoga uma sessão específica
+ * Encerra uma sessão do uid (apaga o documento). Idempotente: inexistente/expirada/de outro uid não apaga nada.
  */
-export const revokeUserSessionById = async (sessionId: string): Promise<StoredUserSession | null> => {
-  const updated = await UserSessionModel.findOneAndUpdate(
-    { sessionId },
-    { $set: { isRevoked: true } },
-    { new: true }
-  ).lean();
-
-  return updated ? { ...updated, _id: updated._id.toString() } : null;
+export const deleteUserSession = async (uid: string, sessionId: unknown): Promise<void> => {
+  if (typeof sessionId !== "string") return;
+  await UserSessionModel.deleteOne({ uid, sessionId });
 };
 
 /**
- * Revoga todas as sessões de um usuário, exceto a atual
+ * Encerra todas as sessões do usuário, exceto a atual
  */
-export const revokeAllOtherSessions = async (
-  uid: string,
-  currentSessionId: string
-): Promise<{ modifiedCount: number }> => {
-  const result = await UserSessionModel.updateMany(
-    { uid, sessionId: { $ne: currentSessionId } },
-    { $set: { isRevoked: true } }
-  );
-  return { modifiedCount: result.modifiedCount };
+export const deleteAllOtherSessions = async (uid: string, currentSessionId: string): Promise<void> => {
+  await UserSessionModel.deleteMany({ uid, sessionId: { $ne: currentSessionId } });
+};
+
+/**
+ * Encerra todas as sessões do usuário (inclui a atual), ex.: troca de senha
+ */
+export const deleteAllSessionsByUid = async (uid: string): Promise<void> => {
+  await UserSessionModel.deleteMany({ uid });
 };
 
 /**
  * Atualiza o lastAccess de uma sessão
  */
-export const updateSessionLastAccess = async (
-  sessionId: string,
-  date: Date = new Date()
-): Promise<StoredUserSession | null> => {
-  const updated = await UserSessionModel.findOneAndUpdate(
-    { sessionId },
-    { $set: { lastAccess: date } },
-    { new: true }
-  ).lean();
-
-  return updated ? { ...updated, _id: updated._id.toString() } : null;
-};
+export const updateSessionLastAccess = (sessionId: string) =>
+  UserSessionModel.updateOne({ sessionId }, { $set: { lastAccess: new Date() } });

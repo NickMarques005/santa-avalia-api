@@ -1,4 +1,4 @@
-export type StorageCategory = "images"; // pode crescer para: "docs", "videos", etc.
+export type StorageCategory = "images" | "videos"; // pode crescer para: "docs", etc.
 
 export type StorageImageFolderType =
   | "profile"
@@ -26,11 +26,24 @@ export const UPLOAD_CONTEXTS = [
   "form-screenshot",
   "form-inline",
   "form-reference",
+  "report-logo",
 ] as const;
 
 export type UploadContext = (typeof UPLOAD_CONTEXTS)[number];
 
 export const TEMP_FOLDER = "santaavalia/temp";
+
+// --- Vídeos (bloco de vídeo do formulário) ---
+// Contextos próprios, FORA de UPLOAD_CONTEXTS: o endpoint de imagens (`POST /storage/upload`) nunca deve aceitá-los.
+// Vídeo vai direto ao R2 por URL pré-assinada (ver videoStorage.service) e é entregue por URL assinada, sem ImageKit.
+export const VIDEO_CONTEXTS = ["form-video"] as const;
+export type VideoContext = (typeof VIDEO_CONTEXTS)[number];
+
+export const VIDEO_TEMP_FOLDER = `${TEMP_FOLDER}/videos`;
+
+export const VIDEO_FOLDER_MAP: Record<VideoContext, string> = {
+  "form-video": "santaavalia/forms/videos",
+};
 
 export const CONTEXT_FOLDER_MAP: Record<UploadContext, string> = {
   profile: "santaavalia/profile",
@@ -43,6 +56,7 @@ export const CONTEXT_FOLDER_MAP: Record<UploadContext, string> = {
   "form-screenshot": "santaavalia/forms/screenshots",
   "form-inline": "santaavalia/forms/inline-images",
   "form-reference": "santaavalia/forms/reference-images",
+  "report-logo": "santaavalia/reports/logos",
 };
 
 /**
@@ -69,4 +83,5 @@ export const CONTEXT_MAX_DIMENSIONS: Record<
   "form-screenshot": { width: 1200, height: 900, crop: "limit" },
   "form-inline": { width: 1200, height: 1200, crop: "limit" },
   "form-reference": { width: 400, height: 400, crop: "fill" },
+  "report-logo": { width: 600, height: 300, crop: "limit" },
 };

@@ -1,10 +1,13 @@
+import { isEventFinished } from "@app-types/features/event/event.structure.types";
 export interface EvaluationEventState {
     status?: string | null;
     isArchived?: boolean | null;
+    /** Resultados publicados (Fase 6) — `lifecycle.resultsPublishedAt` do evento. Só barra descartar/restaurar. */
+    resultsPublishedAt?: Date | string | null;
 }
 
 export interface EvaluationEventBlock {
-    code: "EVENT_ALREADY_FINISHED" | "EVENT_ARCHIVED" | "EVENT_NOT_IN_PROGRESS";
+    code: "EVENT_ALREADY_FINISHED" | "EVENT_ARCHIVED" | "EVENT_NOT_IN_PROGRESS" | "RESULTS_PUBLISHED";
     message: string;
 }
 
@@ -16,7 +19,7 @@ export interface EvaluationEventBlock {
  * é "encerrado". `null` = pode editar.
  */
 export const getEvaluationEventBlock = (event: EvaluationEventState): EvaluationEventBlock | null => {
-    if (event.status === "completed") {
+    if (isEventFinished(event.status)) {
         return { code: "EVENT_ALREADY_FINISHED", message: "O evento foi encerrado — não é mais possível editar ou enviar avaliações." };
     }
     if (event.status === "cancelled") {
@@ -32,9 +35,20 @@ export const getEvaluationEventBlock = (event: EvaluationEventState): Evaluation
 };
 
 /**
- * Guarda do evento sobre descartar/restaurar: além de `in_progress`, aceita evento `completed` — o descarte é
- * justamente a correção que o organizador faz olhando o resultado. (O corte "ranking congelado" é da Fase 5.)
- * Cancelado, arquivado e não iniciado seguem barrados.
+ * Guarda do evento sobre descartar/restaurar: além de `in_progress`, aceita evento encerrado (`closed`/`completed`) — o descarte é
+ * justamente a correção que o organizador faz olhando o resultado. Fase 5 (D5.3): o congelamento NÃO barra o
+ * descarte — a nota que mudar depois dele fica marcada como "revisada" (`revisedAt`/`revision` em `Project_Results`).
+ * Fase 6 (D6.3): com os resultados PUBLICADOS o descarte/restauração é barrado (`RESULTS_PUBLISHED`) — o número público
+ * não pode mudar em silêncio; para revisar, retire a publicação. Cancelado, arquivado e não iniciado seguem barrados.
  */
-export const getEvaluationDiscardEventBlock = (event: EvaluationEventState): EvaluationEventBlock | null =>
-    getEvaluationEventBlock(event.status === "completed" ? { ...event, status: "in_progress" } : event);
+export const getEvaluationDiscardEventBlock = (event: EvaluationEventState): EvaluationEventBlock | null => {
+    const base = getEvaluationEventBlock(isEventFinished(event.status) ? { ...event, status: "in_progress" } : event);
+    if (base) return base;
+    if (isEventFinished(event.status) && event.resultsPublishedAt) {
+        return {
+            code: "RESULTS_PUBLISHED",
+            message: "Os resultados deste evento estão publicados — retire a publicação para descartar ou restaurar avaliações.",
+        };
+    }
+    return null;
+};

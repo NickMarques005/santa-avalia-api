@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Types } from "mongoose";
 import { SCHEDULE_FREQUENCIES } from "@app-types/models/reportSchedule.model.types";
-import { ReportFiltersDto, ReportAppearanceDto } from "./generateReport.dto";
+import { ReportFiltersDto, ReportAppearanceDto, refineReportScope } from "./generateReport.dto";
 import { REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES } from "@app-types/models/report.model.types";
 
 const objectIdField = z.string().refine((v) => Types.ObjectId.isValid(v), {
@@ -17,7 +17,7 @@ const ReportScheduleConfigDto = z.object({
     blockParams: z.record(z.string(), z.number().int()).optional(),
     groupBy: z.enum(REPORT_GROUP_BY_TYPES).nullable().optional(),
     appearance: ReportAppearanceDto.optional(),
-});
+}).superRefine(refineReportScope);
 
 /**
  * `frequency` bate com os campos presentes (spec técnica §8): "weekly" exige

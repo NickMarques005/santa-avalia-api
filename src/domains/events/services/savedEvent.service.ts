@@ -4,6 +4,7 @@ import * as eventCoreRepo from "../repositories/eventCore.repository";
 import * as userRepo from "../../users/repositories/user.repository";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@utils/errors";
 import { mapToMyEventItem } from "../helpers/eventItemMapper.helper";
+import { countProjectsByEventIds } from "../../projects/repositories/project.repository";
 
 const resolveUserObjectId = async (uid: string): Promise<Types.ObjectId> => {
   const user = await userRepo.findUserByUid(uid);
@@ -60,8 +61,9 @@ export const listSavedEvents = async (uid: string, page = 1, limit = 10) => {
   // Todo evento retornado aqui já está salvo por definição — isSaved sempre true.
   const savedIds = new Set(result.events.map((doc: any) => String(doc._id)));
 
+  const projectCounts = await countProjectsByEventIds(result.events.map((doc: any) => doc._id));
   const events = result.events.map((doc) =>
-    mapToMyEventItem(doc, userObjectId, userRole, savedIds),
+    mapToMyEventItem(doc, userObjectId, userRole, savedIds, projectCounts),
   );
 
   return { ...result, events };

@@ -147,12 +147,15 @@ const NotificationSchema = new Schema<NotificationDocument>(
     read: { type: Boolean, default: false },
     readAt: { type: Date, default: null },
     requiresAction: { type: Boolean, default: false },
+    // Aviso do andamento do evento (política `liveOnly`): só aparece no painel do evento, nunca na lista global.
+    liveOnly: { type: Boolean, default: false },
   },
   { timestamps: true },
 );
 
 NotificationSchema.index({ userId: 1, createdAt: -1 });
 NotificationSchema.index({ userId: 1, read: 1 });
+NotificationSchema.index({ userId: 1, "content.eventId": 1, createdAt: -1 });
 
 export const NotificationModel: Model<NotificationDocument> = model(
   "Notification",

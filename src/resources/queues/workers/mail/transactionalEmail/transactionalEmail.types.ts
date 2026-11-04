@@ -26,6 +26,11 @@ export interface AccountRestoredEmailPayload {
   email: string;
 }
 
+export interface PasswordUpdatedEmailPayload {
+  name: string;
+  email: string;
+}
+
 export interface AccountReactivationLinkEmailPayload {
   name: string;
   email: string;
@@ -66,6 +71,7 @@ export type TransactionalEmailJobData =
   | { type: "reset-password"; payload: ResetPasswordEmailPayload }
   | { type: "account-deactivated"; payload: AccountDeactivatedEmailPayload }
   | { type: "account-restored"; payload: AccountRestoredEmailPayload }
+  | { type: "password-updated"; payload: PasswordUpdatedEmailPayload }
   | { type: "account-reactivation-link"; payload: AccountReactivationLinkEmailPayload }
   | { type: "account-reactivation-request"; payload: AccountReactivationRequestEmailPayload }
   | { type: "event-invite"; payload: EventInviteEmailPayload }

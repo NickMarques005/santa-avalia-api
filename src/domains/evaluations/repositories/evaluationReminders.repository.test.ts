@@ -48,13 +48,14 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("findLiveEvents", () => {
   it("só evento EM ANDAMENTO, vivo e não arquivado; devolve id e nome", async () => {
-    mocks.eventFind.mockReturnValue(chain([{ _id: OID(1), name: "Feira" }, { _id: OID(2) }]));
+    const settings = { notifications: { reminders: { pendingEvaluations: false } } };
+    mocks.eventFind.mockReturnValue(chain([{ _id: OID(1), name: "Feira", settings }, { _id: OID(2) }]));
 
     const events = await findLiveEvents();
 
     expect(mocks.eventFind).toHaveBeenCalledWith({ status: "in_progress", isDeleted: { $ne: true }, isArchived: { $ne: true } });
     expect(events).toEqual([
-      { id: OID(1), name: "Feira" },
+      { id: OID(1), name: "Feira", settings: { notifications: { reminders: { pendingEvaluations: false } } } },
       { id: OID(2), name: "" },
     ]);
   });
@@ -164,7 +165,7 @@ describe("#16 — findPendingReminderGroups / claim / release", () => {
     const [pipeline] = mocks.evaluationAggregate.mock.calls[0] as unknown as [Record<string, any>[]];
     const match = pipeline[0].$match;
     expect(ids(match.eventId.$in)).toEqual([OID(1)]);
-    expect(match.status).toEqual({ $in: ["available", "in_progress"] });
+    expect(match.$or).toEqual([{ status: { $in: ["available", "in_progress"] } }, { status: "scheduled", availableNotifiedAt: { $ne: null } }]);
     expect(match.discarded).toEqual({ $ne: true });
     expect(match.createdAt).toEqual({ $lte: cutoffs.createdBefore });
     expect(pipeline[1].$group._id).toEqual({ eventId: "$eventId", evaluatorId: "$evaluatorId" });
@@ -185,8 +186,11 @@ describe("#16 — findPendingReminderGroups / claim / release", () => {
 
     expect(claimed).toBe(3);
     const [filter, update] = mocks.evaluationUpdateMany.mock.calls[0] as unknown as [Record<string, any>, Record<string, any>];
-    expect(filter.status).toEqual({ $in: ["available", "in_progress"] });
-    expect(filter.$or).toEqual([{ pendingReminderSentAt: null }, { pendingReminderSentAt: { $lte: cutoffs.remindedBefore } }]);
+    // aberta = available/in_progress OU scheduled que já abriu (atrasadas entram até o evento acabar) E sem lembrete recente
+    expect(filter.$and).toEqual([
+      { $or: [{ status: { $in: ["available", "in_progress"] } }, { status: "scheduled", availableNotifiedAt: { $ne: null } }] },
+      { $or: [{ pendingReminderSentAt: null }, { pendingReminderSentAt: { $lte: cutoffs.remindedBefore } }] },
+    ]);
     expect(update).toEqual({ $set: { pendingReminderSentAt: NOW } });
     expect(await claimPendingReminder([], NOW, cutoffs.remindedBefore)).toBe(0);
   });

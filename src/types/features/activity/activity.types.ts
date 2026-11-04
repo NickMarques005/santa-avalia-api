@@ -42,7 +42,9 @@ export type EventActivityKind =
   | "evaluation-discarded"
   | "evaluation-discard-restored"
   | "evaluation-round-opened"
+  | "evaluation-claimed"
   | "evaluation-no-show"
+  | "evaluation-started"
   | "external-evaluation-completed"
   | "external-invite-created"
   | "external-invite-revoked"
@@ -92,7 +94,12 @@ export type EventActivityKind =
   | "event-completed"
   | "event-cancelled"
   | "event-extended"
-  | "event-lifecycle-failed";
+  | "event-results-published"
+  | "event-results-unpublished"
+  | "event-lifecycle-failed"
+  | "event-all-evaluations-completed"
+  | "session-started"
+  | "session-completed";
 
 export type EventActivityScope =
   | "event-info"
@@ -180,6 +187,8 @@ export const EVENT_ACTIVITY_SEVERITY_BASE: Partial<
   "event-completed": "info",
   "event-cancelled": "critical",
   "event-extended": "warning",
+  "event-results-published": "info",
+  "event-results-unpublished": "warning",
   "event-lifecycle-failed": "critical",
   "task-created": "info",
   "task-completed": "info",
@@ -191,8 +200,39 @@ export const EVENT_ACTIVITY_SEVERITY_BASE: Partial<
   "evaluation-unlocked": "info",
   "evaluation-reopened": "warning",
   "evaluation-round-opened": "info",
+  "evaluation-claimed": "info",
   "evaluation-no-show": "warning",
+  "evaluation-started": "info",
+  "event-all-evaluations-completed": "info",
+  "session-started": "info",
+  "session-completed": "info",
 };
+
+/**
+ * Feed do evento EM ANDAMENTO (`GET /events/:id/activities?feed=live`): só o que acontece enquanto ele roda —
+ * ciclo de vida, sessões e avaliações. Preparação (publicar, editar formulário, membros…) fica de fora.
+ */
+export const LIVE_FEED_ACTIVITY_KINDS: readonly EventActivityKind[] = [
+  "event-started",
+  "event-extended",
+  "event-completed",
+  "event-cancelled",
+  "event-lifecycle-failed",
+  "event-all-evaluations-completed",
+  "session-started",
+  "session-completed",
+  "evaluation-started",
+  "evaluation-claimed",
+  "evaluation-completed",
+  "evaluation-no-show",
+  "evaluation-locked",
+  "evaluation-unlocked",
+  "evaluation-reopened",
+  "evaluation-round-opened",
+  "evaluation-discarded",
+  "evaluation-discard-restored",
+  "external-evaluation-completed",
+];
 
 // =====================================================================
 // AppActivity — sistema, sem ator humano. Broadcast: visível a qualquer
@@ -240,7 +280,8 @@ export type UserActivityKind =
   | "user-message-received";
 
 export interface UserActivityEntity extends ActivityEntityBase {
-  type: "user" | "task" | "notification";
+  /** Notificações viram UserActivity tipada pelo domínio de origem (ver notification.processor); "notification" é o fallback. */
+  type: "user" | "notification" | EventActivityScope;
 }
 
 /** 1 leitor só — `isRead` mora na própria atividade (sem contention, sem watermark). */

@@ -78,6 +78,7 @@ export const signInService = {
     ipAddress: string,
     userAgent: string,
     sessionOnly?: boolean,
+    previousSessionId?: unknown,
   ): Promise<{ sessionCookie: string; sessionId: string; options: CookieOptions; userStatus: string }> {
     const expiresIn = sessionOnly
       ? sessionCookieDuration.SHORT
@@ -103,6 +104,8 @@ export const signInService = {
         uid: decodedIdToken.uid,
         ipAddress,
         userAgent,
+        expiresIn,
+        previousSessionId,
       });
 
       const options: CookieOptions = {

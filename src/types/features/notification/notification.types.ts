@@ -155,6 +155,8 @@ export interface NotificationData<T extends NotificationType = NotificationType>
   read: boolean;
   readAt: string | null;
   requiresAction: boolean;
+  /** Aviso do andamento do evento: só no painel do evento (fora da lista e do contador globais). */
+  liveOnly?: boolean;
   properties: NotificationProperties<T>;
   createdAt: string;
   updatedAt?: string;

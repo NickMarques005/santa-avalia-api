@@ -3,11 +3,13 @@ import { getBullMQRedisConnection } from "@resources/database/redis/redis.connec
 import type { SchedulerOptions } from "@resources/queues/queueFactory";
 import { scheduleCleanupOrphanTempImagesJob } from "./workers/system/cleanupOrphanTempImages/cleanupOrphanTempImages.job";
 import { scheduleCleanupUnconfirmedAdminUsersJob } from "./workers/system/cleanupUnconfirmedAdminUsers/cleanupUnconfirmedAdminUsers.job";
+import { scheduleAnonymizeDeletedUsersJob } from "./workers/system/anonymizeDeletedUsers/anonymizeDeletedUsers.job";
 import { scheduleCleanupDesyncedAccountsJob } from "./workers/system/cleanupDesyncedAccounts/cleanupDesyncedAccounts.job";
 import { scheduleCleanupExpiredEventInvitationsJob } from "./workers/system/cleanupExpiredEventInvitations/cleanupExpiredEventInvitations.job";
 import { scheduleCleanupPendingDeletionAssetsJob } from "./workers/system/cleanupPendingDeletionAssets/cleanupPendingDeletionAssets.job";
 import { scheduleCleanupEphemeralReportsJob } from "./workers/reports/cleanupEphemeralReports/cleanupEphemeralReports.job";
 import { scheduleCleanupExpiredReportRecordsJob } from "./workers/reports/cleanupExpiredReportRecords/cleanupExpiredReportRecords.job";
+import { schedulePurgeTrashedReportsJob } from "./workers/reports/purgeTrashedReports/purgeTrashedReports.job";
 import { scheduleCleanupExpiredShareLinksJob } from "./workers/reports/cleanupExpiredShareLinks/cleanupExpiredShareLinks.job";
 import { scheduleCheckReportSchedulesJob } from "./workers/reports/checkReportSchedules/checkReportSchedules.job";
 
@@ -23,11 +25,13 @@ import { scheduleCheckReportSchedulesJob } from "./workers/reports/checkReportSc
 const REPEATABLE_SCHEDULERS: { name: string; ensure: (opts?: SchedulerOptions) => Promise<void> }[] = [
   { name: "cleanup-orphan-temp-images", ensure: scheduleCleanupOrphanTempImagesJob },
   { name: "cleanup-unconfirmed-admin-users", ensure: scheduleCleanupUnconfirmedAdminUsersJob },
+  { name: "anonymize-deleted-users", ensure: scheduleAnonymizeDeletedUsersJob },
   { name: "cleanup-desynced-accounts", ensure: scheduleCleanupDesyncedAccountsJob },
   { name: "cleanup-expired-event-invitations", ensure: scheduleCleanupExpiredEventInvitationsJob },
   { name: "cleanup-pending-deletion-assets", ensure: scheduleCleanupPendingDeletionAssetsJob },
   { name: "cleanup-ephemeral-reports", ensure: scheduleCleanupEphemeralReportsJob },
   { name: "cleanup-expired-report-records", ensure: scheduleCleanupExpiredReportRecordsJob },
+  { name: "purge-trashed-reports", ensure: schedulePurgeTrashedReportsJob },
   { name: "cleanup-expired-share-links", ensure: scheduleCleanupExpiredShareLinksJob },
   { name: "check-report-schedules", ensure: scheduleCheckReportSchedulesJob },
 ];

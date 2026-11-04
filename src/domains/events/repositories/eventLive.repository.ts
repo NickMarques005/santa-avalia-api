@@ -15,7 +15,7 @@ export const findLiveProjectCards = (eventId: string) =>
     isDeleted: { $ne: true },
     isArchived: { $ne: true },
   })
-    .select("name image.url disciplineIds")
+    .select("name description image.url disciplineIds groupMembers.id groupMembers.name groupMembers.avatar groupMembers.isLeader")
     .lean()
     .exec();
 

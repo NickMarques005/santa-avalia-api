@@ -31,13 +31,14 @@ type FormQueryOpts = {
   /** Forms onde este usuário já participou de pelo menos uma edição (RDN Fase O, §3). */
   editorId?: string | null;
   /**
-   * Restrição de segurança do catálogo cross-dono (`scope: "all"` de
-   * `listMyFormsService`): só forms `visibility: "public"` + `status:
-   * "published"` OU forms do próprio `ownerId` (rascunho incluso) podem
-   * aparecer — nunca o rascunho de outro usuário, mesmo que `visibility`
-   * já esteja `"public"` (o autor pode ter marcado isso antes de publicar).
+   * Tudo que o usuário pode ver (`scope: "all"` de `listMyFormsService`): os próprios (`ownerId`, rascunho incluso), os
+   * forms `event` dos eventos de que participa (`eventIds`) e os `visibility: "public"` + `status: "published"` de
+   * qualquer dono — nunca o rascunho público de outro usuário fora dos seus eventos (o autor pode ter marcado
+   * `public` antes de publicar).
    */
-  publicOrOwnedBy?: string | null;
+  visibleTo?: { ownerId: string; eventIds: string[] } | null;
+  /** Catálogo público de qualquer dono (`scope: "public"`): só `visibility: "public"` + `status: "published"` — nunca rascunho. */
+  publicOnly?: boolean | null;
   /**
    * Filtro de autorização para telas de importação (Import Questions): forms
    * que o requester pode "enxergar" pra reutilizar questões — os próprios
@@ -61,7 +62,8 @@ const buildFormQuery = ({
   needsAttention,
   ids,
   editorId,
-  publicOrOwnedBy,
+  visibleTo,
+  publicOnly,
   ownerIdOrEventIds,
   excludeId,
 }: FormQueryOpts): FilterQuery<FormDocument> => {
@@ -89,11 +91,16 @@ const buildFormQuery = ({
 
   const andClauses: FilterQuery<FormDocument>[] = [];
 
-  if (publicOrOwnedBy) {
+  if (publicOnly) {
+    andClauses.push({ "settings.visibility": "public", status: "published" });
+  }
+
+  if (visibleTo) {
     andClauses.push({
       $or: [
         { "settings.visibility": "public", status: "published" },
-        { ownerId: publicOrOwnedBy },
+        { ownerId: visibleTo.ownerId },
+        { type: "event", eventId: { $in: visibleTo.eventIds } },
       ],
     });
   }
@@ -142,6 +149,14 @@ export const countForms = async (opts: FormQueryOpts) => {
   return FormModel.countDocuments(query).exec();
 };
 
+const FORM_STATUSES = ["draft", "published", "archived", "closed"] as const;
+
+/** Contagem por status do mesmo recorte de `opts` (ignora `opts.status`) — chips de status da Biblioteca. */
+export const countFormsByStatus = async (opts: FormQueryOpts) => {
+  const counts = await Promise.all(FORM_STATUSES.map((status) => countForms({ ...opts, status })));
+  return Object.fromEntries(FORM_STATUSES.map((status, i) => [status, counts[i]])) as Record<(typeof FORM_STATUSES)[number], number>;
+};
+
 /**
  * Todos os forms que batem em search/type/eventId/status, sem paginação —
  * usada só quando o sort "mostFields" está ativo: como a contagem de campos
@@ -172,7 +187,7 @@ export const findAllFormsForComputedSort = async (opts: FormQueryOpts) => {
 export const findRecentForms = async (cutoff: Date, userOid?: Types.ObjectId | null) =>
   FormModel.find({
     isDeleted: false,
-    status: { $ne: "archived" },
+    status: { $nin: ["archived", "closed"] },
     updatedAt: { $gte: cutoff },
     $or: [
       { "settings.visibility": { $ne: "private" } },
@@ -263,8 +278,72 @@ export const unsetFormViewToken = (id: string) =>
 /** `{ _id, status }` de vários forms de uma vez — checagem de prontidão de publicação do evento (sem N+1). */
 export const findFormStatusesByIds = (ids: Array<string | Types.ObjectId>) =>
   FormModel.find({ _id: { $in: ids } })
-    .select("_id status")
+    .select("_id status title settings.evaluation.scoringMode settings.evaluation.requireManualFinalGrade")
     .lean();
+
+export interface FormsOverviewAggregate {
+  published: number;
+  drafts: number;
+  archived: number;
+  closed: number;
+  /** Publicados criados desde `weekAgo`. */
+  publishedSinceWeekAgo: number;
+  /** Rascunhos sem edição desde `staleBefore`. */
+  staleDrafts: number;
+  /** Forms `event` (qualquer status) — base das respostas; `single` não tem avaliações. */
+  eventFormIds: string[];
+  publishedEventFormIds: string[];
+}
+
+/**
+ * Contagens do painel de "Formulários" num único aggregate, no escopo do usuário: forms `single` dele
+ * (`ownerId`) + forms `event` dos eventos em que é membro (mesmo critério de `buildFormQuery`).
+ */
+export const aggregateFormsOverview = async (
+  ownerOid: Types.ObjectId | null,
+  eventIds: string[],
+  weekAgo: Date,
+  staleBefore: Date,
+): Promise<FormsOverviewAggregate> => {
+  const scope = [
+    ...(ownerOid ? [{ type: "single", ownerId: ownerOid }] : []),
+    { type: "event", eventId: { $in: eventIds.map((id) => new Types.ObjectId(id)) } },
+  ];
+  const countIf = (cond: unknown) => ({ $sum: { $cond: [cond, 1, 0] } });
+  const is = (status: string) => ({ $eq: ["$status", status] });
+  const idsIf = (cond: unknown) => ({ $push: { $cond: [cond, { $toString: "$_id" }, "$$REMOVE"] } });
+  const isEvent = { $eq: ["$type", "event"] };
+
+  const [row] = await FormModel.aggregate<FormsOverviewAggregate>([
+    { $match: { isDeleted: false, $or: scope } },
+    {
+      $group: {
+        _id: null,
+        published: countIf(is("published")),
+        drafts: countIf(is("draft")),
+        archived: countIf(is("archived")),
+        closed: countIf(is("closed")),
+        publishedSinceWeekAgo: countIf({ $and: [is("published"), { $gte: ["$createdAt", weekAgo] }] }),
+        staleDrafts: countIf({ $and: [is("draft"), { $lt: ["$updatedAt", staleBefore] }] }),
+        eventFormIds: idsIf(isEvent),
+        publishedEventFormIds: idsIf({ $and: [isEvent, is("published")] }),
+      },
+    },
+  ]);
+
+  return (
+    row ?? {
+      published: 0,
+      drafts: 0,
+      archived: 0,
+      closed: 0,
+      publishedSinceWeekAgo: 0,
+      staleDrafts: 0,
+      eventFormIds: [],
+      publishedEventFormIds: [],
+    }
+  );
+};
 
 export const FormRepository = {
   findStatusesByIds: findFormStatusesByIds,
@@ -274,6 +353,8 @@ export const FormRepository = {
   findByViewToken: findFormByViewToken,
   findPaged: findForms,
   count: countForms,
+  countByStatus: countFormsByStatus,
+  aggregateOverview: aggregateFormsOverview,
   findAllForComputedSort: findAllFormsForComputedSort,
   findRecent: findRecentForms,
   findFormsPreview: findFormsPreviewByEventIds,

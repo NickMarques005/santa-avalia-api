@@ -3,7 +3,7 @@ import { FormRepository } from "@domains/forms/repositories/form.repository";
 import { FormTemplate } from "@app-types/features/formTemplate/formTemplate.types";
 import { TemplateVisibility } from "@app-types/features/template/template.types";
 import { Form, FormTheme } from "@app-types/features/form/form.types";
-import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
+import { BadRequestError, ConflictError, NotFoundError, userSafeMessage } from "@utils/errors";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { assertTemplatePermission } from "@domains/templates/shared/templatePermission.helper";
 import { normalizeFormSettings } from "@domains/forms/helpers/normalizeFormSettings";
@@ -369,7 +369,7 @@ export const bulkArchiveFormTemplatesService = async (
       await archiveFormTemplateService(id, actorUid, isAdmin);
       archived.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao arquivar template" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao arquivar template") });
     }
   }
 
@@ -390,7 +390,7 @@ export const bulkDeleteFormTemplatesService = async (
       await deleteFormTemplateService(id, actorUid, isAdmin, hard);
       deleted.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao remover template" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao remover template") });
     }
   }
 

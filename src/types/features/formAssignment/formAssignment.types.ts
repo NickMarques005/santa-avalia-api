@@ -19,6 +19,7 @@ export interface FormAssignmentBase {
   eventId: string;
   gradedEvaluators: FormAssignedEvaluator[];
   accessMode: FormAssignmentAccessMode;
+  openEvaluatorsLimit?: number | null;
   restrictedToSessionPeriod: boolean;
   relativeWeight?: number | null;
 }
@@ -40,6 +41,7 @@ export interface SessionFormAssignmentItem {
   formThemeColor?: string;
   formStatus?: string;
   accessMode: FormAssignmentAccessMode;
+  openEvaluatorsLimit?: number | null;
   restrictedToSessionPeriod: boolean;
   relativeWeight?: number | null;
   gradedEvaluators: FormAssignedEvaluator[];
@@ -48,4 +50,6 @@ export interface SessionFormAssignmentItem {
   projectAvatarUrl?: string;
   /** null = não designado a nenhuma sessão. */
   currentSessionId: string | null;
+  /** Só no detalhe de 1 vínculo: avaliadores com avaliação iniciada/concluída — não podem ser removidos dele. */
+  startedEvaluatorIds?: string[];
 }

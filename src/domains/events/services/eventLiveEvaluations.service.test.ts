@@ -90,6 +90,7 @@ vi.mock("../repositories/eventLive.repository", () => ({
 import {
   getLiveActiveEvaluations,
   getLiveEvaluationGroups,
+  getLiveEvaluations,
   getLiveProjectSessions,
   resolveLiveEvaluationScope,
 } from "./eventLiveEvaluations.service";
@@ -180,6 +181,63 @@ describe("getLiveEvaluationGroups", () => {
   it("avaliador inválido → 400 (não consulta o banco)", async () => {
     await expect(getLiveEvaluationGroups(event, "uid-org", "isso-nao-e-objectid")).rejects.toMatchObject({ statusCode: 400 });
     expect(state.summaryCalls).toHaveLength(0);
+  });
+});
+
+const boardQuery = (extra: object = {}) => ({ scope: "all" as const, page: 1, pageSize: 50, ...extra });
+
+describe("getLiveEvaluations", () => {
+  it("organizador vê todos os avaliadores, com totais e canViewAll", async () => {
+    const page = await getLiveEvaluations(event, "uid-org", boardQuery());
+
+    expect(page.canViewAll).toBe(true);
+    expect(page.total).toBe(2);
+    expect(page.groups[0].section).toBeDefined();
+    expect(page.groups[0].projects[0].formAssignments[0].summary).toEqual({ total: 2, completed: 1, overdue: 0, inProgress: 1 });
+    expect(page.facets.sessions.map((session) => session.id)).toEqual([SESSION]);
+  });
+
+  it("scope=mine restringe ao próprio avaliador, mesmo para quem vê todos", async () => {
+    const page = await getLiveEvaluations(event, "uid-eval", boardQuery({ scope: "mine" }));
+    expect(page.total).toBe(1);
+    expect(state.summaryCalls[0].opts.evaluatorId).toBe(EVALUATOR);
+  });
+
+  it("quem não gerencia é forçado a mine (scope=all) e canViewAll avisa o front", async () => {
+    const page = await getLiveEvaluations(event, "uid-eval", boardQuery({ scope: "all" }));
+    expect(page.canViewAll).toBe(false);
+    expect(page.total).toBe(1);
+    expect(JSON.stringify(page)).not.toContain("Outro");
+    expect(state.summaryCalls[0].opts.evaluatorId).toBe(EVALUATOR);
+  });
+
+  it("só o andamento sai: nem respostas, nem comentário, nem nota", async () => {
+    const serialized = JSON.stringify(await getLiveEvaluations(event, "uid-org", boardQuery()));
+    expect(serialized).not.toContain(SECRET);
+    expect(serialized).not.toContain("answers");
+    expect(serialized).not.toContain("finalGrade");
+  });
+
+  it("aplica os filtros no servidor e pagina por avaliação", async () => {
+    const completed = await getLiveEvaluations(event, "uid-org", boardQuery({ status: "completed" }));
+    expect(completed.total).toBe(2);
+
+    const none = await getLiveEvaluations(event, "uid-org", boardQuery({ search: "inexistente" }));
+    expect(none.total).toBe(0);
+    expect(none.groups).toEqual([]);
+    expect(none.facets.sessions).toHaveLength(1);
+
+    const page2 = await getLiveEvaluations(event, "uid-org", boardQuery({ pageSize: 1, page: 2 }));
+    expect(page2.groups[0].projects[0].formAssignments[0].evaluators).toHaveLength(1);
+    expect(page2.groups[0].projects[0].formAssignments[0].summary.total).toBe(2);
+  });
+
+  it("asOf congela o relógio entre as páginas; futuro é ignorado", async () => {
+    const frozen = "2026-10-10T08:00:00.000Z";
+    expect((await getLiveEvaluations(event, "uid-org", boardQuery({ asOf: frozen }))).asOf).toBe(frozen);
+
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    expect((await getLiveEvaluations(event, "uid-org", boardQuery({ asOf: future }))).asOf).not.toBe(future);
   });
 });
 

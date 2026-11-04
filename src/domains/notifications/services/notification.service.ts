@@ -17,7 +17,7 @@ const dispatchNotification = async (
 
 const listForUser = async (
   userId: Types.ObjectId,
-  opts: { page?: number; limit?: number; types?: NotificationType[]; isRead?: boolean },
+  opts: { page?: number; limit?: number; types?: NotificationType[]; isRead?: boolean; eventId?: string },
 ): Promise<ListNotificationsResult> => {
   const page = Math.max(1, opts.page ?? 1);
   const limit = Math.min(Math.max(1, opts.limit ?? 20), 50);
@@ -25,12 +25,13 @@ const listForUser = async (
 
   const filter: NotificationListFilter = {};
   if (opts.types?.length) filter.types = opts.types;
+  if (opts.eventId) filter.eventId = opts.eventId;
   if (opts.isRead !== undefined) filter.isRead = opts.isRead;
 
   const [notifications, total, unread] = await Promise.all([
     NotificationRepository.findByUser(userId, skip, limit, filter),
     NotificationRepository.countByUser(userId, filter),
-    NotificationRepository.countUnread(userId),
+    NotificationRepository.countUnread(userId, opts.eventId),
   ]);
 
   return {
@@ -39,8 +40,8 @@ const listForUser = async (
   };
 };
 
-const getUnreadCount = async (userId: Types.ObjectId): Promise<number> => {
-  return NotificationRepository.countUnread(userId);
+const getUnreadCount = async (userId: Types.ObjectId, eventId?: string): Promise<number> => {
+  return NotificationRepository.countUnread(userId, eventId);
 };
 
 /** Uma notificação do próprio usuário — usada pelo link de clique do Web Push (`/notificacoes/abrir/:id`). */
@@ -60,8 +61,8 @@ const markAsRead = async (notificationId: string, userId: Types.ObjectId) => {
   return updated;
 };
 
-const markAllAsRead = async (userId: Types.ObjectId) => {
-  return NotificationRepository.markAllAsRead(userId);
+const markAllAsRead = async (userId: Types.ObjectId, eventId?: string) => {
+  return NotificationRepository.markAllAsRead(userId, eventId);
 };
 
 const markBatchAsRead = async (ids: string[], userId: Types.ObjectId) => {

@@ -1,5 +1,5 @@
 import { AssetModel } from "../models/asset.model";
-import { UploadContext } from "@app-types/storage/storagePaths.types";
+import { UploadContext, VideoContext } from "@app-types/storage/storagePaths.types";
 import { ExtractedImageRef } from "../helpers/extractImageIdsFromDocument.helper";
 
 /**
@@ -11,14 +11,14 @@ import { ExtractedImageRef } from "../helpers/extractImageIdsFromDocument.helper
  */
 export const incrementAssetReference = async (
     publicId: string,
-    context: UploadContext,
+    context: UploadContext | VideoContext,
 ): Promise<void> => {
     await AssetModel.findOneAndUpdate(
         { public_id: publicId },
         {
             $inc: { reference_count: 1 },
             $set: { status: "active", pending_deletion_at: null },
-            $setOnInsert: { public_id: publicId, scope: "form", context },
+            $setOnInsert: { public_id: publicId, scope: context === "report-logo" ? "report" : "form", context },
         },
         { upsert: true, new: true },
     );

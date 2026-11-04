@@ -153,6 +153,38 @@ describe("session_without_evaluator", () => {
     const served = [group("s1", "active", -10, 50, [assignmentGroup("fa1", [{ evaluatorId: "u1", status: "available" }])])];
     expect(deriveLiveAlerts(input({ groups: served, presence: { onlineIds: new Set(["u1"]), lastSeenAt: {} } }))).toEqual([]);
   });
+
+  it("vínculo ABERTO sem avaliador não é 'sem avaliador': vira só o aviso de acesso aberto", () => {
+    const open = assignmentGroup("fa1", []);
+    open.formAssignment.accessMode = "open";
+    const [alert, ...rest] = deriveLiveAlerts(input({ groups: [group("s1", "active", -10, 50, [open], { title: "Sessão A" })] }));
+
+    expect(rest).toEqual([]);
+    expect(alert).toMatchObject({
+      id: "open_assignment_unclaimed:s1",
+      kind: "open_assignment_unclaimed",
+      severity: "warning",
+      data: { sessionId: "s1", total: 1 },
+    });
+    expect(alert.message).toBe('Existe 1 avaliação com acesso aberto em "Sessão A" e nenhum avaliador começou ainda.');
+  });
+
+  it("aberto e restrito na mesma sessão geram um alerta de cada tipo, com contagens separadas", () => {
+    const openOnes = [assignmentGroup("o1", []), assignmentGroup("o2", [])];
+    openOnes.forEach((fa) => (fa.formAssignment.accessMode = "open"));
+    const alerts = deriveLiveAlerts(input({ groups: [group("s1", "active", -10, 50, [...openOnes, assignmentGroup("r1", [])])] }));
+
+    expect(kinds(alerts)).toEqual(["session_without_evaluator", "open_assignment_unclaimed"]);
+    expect(alerts[0]).toMatchObject({ data: { total: 1 } });
+    expect(alerts[1].message).toBe("Existem 2 avaliações com acesso aberto e nenhum avaliador começou ainda.");
+  });
+
+  it("o aviso de acesso aberto só vale com a sessão em andamento", () => {
+    const open = assignmentGroup("fa1", []);
+    open.formAssignment.accessMode = "open";
+    expect(deriveLiveAlerts(input({ groups: [group("s1", "future", 30, 90, [open])] }))).toEqual([]);
+    expect(deriveLiveAlerts(input({ groups: [group("s1", "ended", -120, -60, [open])] }))).toEqual([]);
+  });
 });
 
 describe("evaluator_absent", () => {

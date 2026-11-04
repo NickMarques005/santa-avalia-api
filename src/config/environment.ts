@@ -69,4 +69,6 @@ export const ENV = {
      * O plano gratuito tem 30 MB (padrão). `0` desliga o alerta de percentual.
      */
     REDIS_MAX_MEMORY_MB: numberFromEnv(process.env.REDIS_MAX_MEMORY_MB, 30),
+    /** Teto de armazenamento (MB) mostrado no painel de arquivos — só informativo. O plano gratuito do R2 tem 10 GB (padrão). */
+    R2_STORAGE_LIMIT_MB: numberFromEnv(process.env.R2_STORAGE_LIMIT_MB, 10240),
 };

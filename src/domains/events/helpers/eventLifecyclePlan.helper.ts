@@ -3,7 +3,7 @@
  * (`eventLifecyclePlan.helper.test.ts`). Quem tem efeito colateral (jobs, transições) só aplica o que estas
  * funções decidem: o Mongo é a fonte da verdade e o BullMQ é apenas o "acelerador" de precisão (plano D2).
  */
-import type { EventStatus } from "@app-types/features/event/event.structure.types";
+import { isEventFinished, type EventStatus } from "@app-types/features/event/event.structure.types";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -50,6 +50,8 @@ export interface LifecycleEventSnapshot {
   lifecycle?: {
     startEffectsDoneAt?: DateLike;
     endEffectsDoneAt?: DateLike;
+    rankFrozenAt?: DateLike;
+    resultsPublishedAt?: DateLike;
     lastTransitionError?: { attempts?: number | null; at?: DateLike } | null;
   } | null;
 }
@@ -189,7 +191,7 @@ export const hasPendingStartEffects = (
   !event.lifecycle?.startEffectsDoneAt &&
   isOlderThan(event.actualStartAt, now, minAgeMs);
 
-/** Idem para o encerramento (`completed` sem o marcador de efeitos finais). */
+/** Idem para o encerramento (`closed`/`completed` sem o marcador de efeitos finais). */
 export const hasPendingEndEffects = (
   event: LifecycleEventSnapshot,
   now: Date = new Date(),
@@ -197,7 +199,7 @@ export const hasPendingEndEffects = (
 ): boolean =>
   event.isDeleted !== true &&
   event.isArchived !== true &&
-  event.status === "completed" &&
+  isEventFinished(event.status as EventStatus | null | undefined) &&
   !event.lifecycle?.endEffectsDoneAt &&
   isOlderThan(event.actualEndAt, now, minAgeMs);
 

@@ -8,6 +8,7 @@ import {
   mapToAppUser,
   mapToCompactAppUser,
 } from "../helpers/format.helpers";
+import { ProfileAbout } from "@app-types/profile/profile.types";
 
 /* ==============================
     Busca paginada (startsWith)
@@ -186,6 +187,15 @@ export const findUsersByIdsLean = async (ids: string[]): Promise<Map<string, App
   return new Map(users.map((u: any) => [String(u._id), mapToAppUser(u)]));
 };
 
+/** Ids (string) dos usuários ativos de `ids` cuja conta tem um dos `roles`. */
+export const findUserIdsByRoles = async (ids: string[], roles: string[]): Promise<string[]> => {
+  if (ids.length === 0 || roles.length === 0) return [];
+  const rows = await UserModel.find({ _id: { $in: ids }, role: { $in: roles }, isDeleted: { $ne: true } })
+    .select("_id")
+    .lean();
+  return rows.map((row) => String(row._id));
+};
+
 export const findCollaboratorsMatchingLean = async ({
   search = "",
   skip = 0,
@@ -235,7 +245,8 @@ export const updateUserByUid = (
 
 export const updateUserByUidLean = async (
   uid: string,
-  updates: Partial<Pick<UserData, "name" | "avatar" | "avatarId" | "username">>,
+  updates: Partial<Pick<UserData, "name" | "avatar" | "avatarId" | "username" | "isProfilePrivate">> &
+    Partial<Record<`about.${keyof ProfileAbout}`, string>>,
 ) => {
   const user = await UserModel.findOneAndUpdate(
     { uid },
@@ -261,6 +272,17 @@ export const completeWelcomePopupByUid = (uid: string) =>
     { new: true },
   ).lean();
 
+// Registra o aceite dos documentos legais (versões + data)
+export const acceptLegalByUid = (
+  uid: string,
+  versions: { termsVersion: string; privacyVersion: string },
+) =>
+  UserModel.findOneAndUpdate(
+    { uid },
+    { $set: { legal: { ...versions, acceptedAt: new Date() } } },
+    { new: true },
+  ).lean();
+
 /**
  * ========================================
  *        Soft Delete / Reativação
@@ -281,6 +303,12 @@ export const softDeleteUserByUid = (uid: string) =>
     },
     { new: true },
   );
+
+/** Contas excluídas há mais tempo que o corte e ainda não anonimizadas (job de retenção). */
+export const findUsersPendingAnonymization = (cutoff: Date) =>
+  UserModel.find({ isDeleted: true, isAnonymized: { $ne: true }, deletedAt: { $lte: cutoff } })
+    .select("_id uid email")
+    .lean();
 
 export const reactivateUserByUid = (uid: string) =>
   UserModel.updateOne(

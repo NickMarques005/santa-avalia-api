@@ -24,6 +24,11 @@ export interface TriggerPolicy {
   pushTtlSeconds?: number;
   /** true = usuário não pode desligar o in-app (segurança/conta). */
   inAppRequired?: boolean;
+  /**
+   * true = aviso do andamento de UM evento (painel "Notificações do Evento" do live): fica fora da lista e do contador
+   * globais e não gera UserActivity — alto volume, interessa só enquanto o evento roda.
+   */
+  liveOnly?: boolean;
 }
 
 const IN_APP = ["inApp"] as const;
@@ -53,12 +58,19 @@ export const NOTIFICATION_POLICY = {
   /** Estendido / encerrado antes / cancelado / despublicado / reagendado. */
   event_schedule_changed: { category: "event", priority: "P0", channels: IN_APP_PUSH_EMAIL },
   event_lifecycle_failed: { category: "event", priority: "P0", channels: ["inApp", "email"], inAppRequired: true },
+  /** Andamento do evento (avaliador começou, não compareceu, todas concluídas, sessão começou/terminou) para quem gerencia: só no painel do evento. */
+  live_event_update: { category: "event", priority: "P3", channels: IN_APP, liveOnly: true },
+  /** Marco/fase do checklist do evento concluído: informativo, sem ação nem prazo — só in-app (o toast sai pelo front). */
+  event_progress: { category: "event", priority: "P3", channels: IN_APP },
 
   // ── Avaliações (Fase 4) ──────────────────────────────────────────────────
   evaluation_assigned: { category: "evaluation", priority: "P1", channels: IN_APP_PUSH },
   evaluation_available: { category: "evaluation", priority: "P1", channels: IN_APP_PUSH },
   evaluation_pending_reminder: { category: "evaluation", priority: "P1", channels: IN_APP_PUSH, pushTtlSeconds: 6 * 3600 },
   evaluation_reopened: { category: "evaluation", priority: "P1", channels: IN_APP_PUSH },
+  /** Organização mudou o horário marcado do avaliador, ou o tirou do projeto, com o evento já em andamento. */
+  evaluation_schedule_changed: { category: "evaluation", priority: "P1", channels: IN_APP_PUSH },
+  evaluation_unassigned: { category: "evaluation", priority: "P1", channels: IN_APP_PUSH },
   /** P3: progresso agregado vai por socket; nunca push. */
   evaluation_submitted: { category: "evaluation", priority: "P3", channels: IN_APP },
 

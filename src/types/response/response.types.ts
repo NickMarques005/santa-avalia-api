@@ -10,7 +10,8 @@ export type ErrorCode =
   | "INSUFFICIENT_EVENT_PERMISSION"
   | "EVENT_ARCHIVED"
   | "ACCOUNT_INACTIVE"
-  | "AWAITING_APPROVAL";
+  | "AWAITING_APPROVAL"
+  | "VALIDATION_ERROR";
 
 export interface HandleErrorOptions {
   res: Response;

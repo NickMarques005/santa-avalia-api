@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { isValidDeadline } from "../helpers/eventDeadline.helper";
+import { ReportColorSchema, ReportLogoImageIdSchema } from "../../reports/dtos/reportAppearanceFields";
 
 /**
  * Permissões por cargo
@@ -25,11 +27,14 @@ export const EventRolePermissionsMapSchema = z.record(z.string(), RolePermission
 /* Notifications */
 export const EventNotificationSettingsSchema = z
   .object({
-    emailOnMemberJoined: z.boolean().optional(),
-    emailOnProjectFinalized: z.boolean().optional(),
     notifyRoles: z.array(z.string()).optional(), // ideal: restringir ao enum de EventRole se disponível
-    pushEnabled: z.boolean().optional(),
-    digestFrequency: z.union([z.literal("immediate"), z.literal("daily"), z.literal("weekly")]).optional(),
+    reminders: z
+      .object({
+        beforeStart: z.boolean().optional(),
+        endingSoon: z.boolean().optional(),
+        pendingEvaluations: z.boolean().optional(),
+      })
+      .optional(),
   })
   .optional();
 
@@ -42,13 +47,16 @@ export const EventDisplaySettingsSchema = z
   })
   .optional();
 
+/* Prazo em data (YYYY-MM-DD, o que o seletor envia) ou data e hora ISO — texto qualquer não passa. */
+const DeadlineSchema = z.string().refine(isValidDeadline, "Data inválida.").nullable().optional();
+
 /* Registration */
 export const EventRegistrationSettingsSchema = z
   .object({
     enabled: z.boolean(),
     requireApproval: z.boolean().optional(),
-    maxParticipants: z.number().nullable().optional(),
-    registrationDeadline: z.string().nullable().optional(),
+    maxParticipants: z.number().int().min(1).nullable().optional(),
+    registrationDeadline: DeadlineSchema,
     allowDirectAdd: z.boolean().optional(),
   })
   .optional();
@@ -68,14 +76,16 @@ export const EventEvaluationSettingsSchema = z
     // de Form.settings.reports.aggregationMethod (agregação dentro do form).
     consolidationMethod: z.enum(["simpleMean", "weightedMean"]).optional(),
     // Threshold de outlier em pontos de nota absolutos, não desvio-padrão.
-    outlierThresholdPoints: z.number().positive().optional(),
+    // null = desligar (o PATCH faz merge: omitir a chave não limparia o valor salvo).
+    outlierThresholdPoints: z.number().positive().nullable().optional(),
+    resultsVisibleToEvaluators: z.boolean().optional(),
   })
   .optional();
 
 /* Submissions */
 export const EventSubmissionSettingsSchema = z
   .object({
-    deadline: z.string().nullable().optional(),
+    deadline: DeadlineSchema,
     allowEditsAfterDeadline: z.boolean().optional(),
   })
   .optional();
@@ -83,9 +93,16 @@ export const EventSubmissionSettingsSchema = z
 /* Form builder */
 export const EventFormBuilderSettingsSchema = z
   .object({
-    requiredFields: z.array(z.string()).optional(),
-    allowEditsAfterSubmit: z.boolean().optional(),
-    maxCollaboratorsPerBuild: z.number().int().positive().optional(),
+    autoVersioningEnabled: z.boolean().nullable().optional(),
+    defaultQuestionsRequired: z.boolean().nullable().optional(),
+    defaultScoringMode: z.enum(["none", "enabled"]).nullable().optional(),
+    defaultMaxScore: z.number().min(1).max(1000).nullable().optional(),
+    defaultSubmissionMode: z.enum(["single", "singleWithRevision", "multiple"]).nullable().optional(),
+    defaultConfirmationMessage: z.string().max(500).nullable().optional(),
+    requireJustificationBelowAverage: z.boolean().nullable().optional(),
+    defaultAverageScore: z.number().min(0).max(1000).nullable().optional(),
+    showWeightsToEvaluator: z.boolean().nullable().optional(),
+    allowGeneralComment: z.boolean().nullable().optional(),
   })
   .optional();
 
@@ -93,7 +110,6 @@ export const EventFormBuilderSettingsSchema = z
 export const EventFeedbackSettingsSchema = z
   .object({
     enabled: z.boolean().optional(),
-    resultsVisibleToAllEvaluators: z.boolean().optional(),
     allowPublicComments: z.boolean().optional(),
     anonymousFeedback: z.boolean().optional(),
   })
@@ -102,8 +118,13 @@ export const EventFeedbackSettingsSchema = z
 /* Collaboration */
 export const EventCollaborationSettingsSchema = z
   .object({
-    presenceEnabled: z.boolean().optional(),
-    showCursors: z.boolean().optional(),
+    presence: z
+      .object({
+        live: z.boolean().optional(),
+        edit: z.boolean().optional(),
+        formBuilder: z.boolean().optional(),
+      })
+      .optional(),
   })
   .optional();
 
@@ -114,8 +135,10 @@ export const EventReportsSettingsSchema = z
     allowEvaluatorSelfReports: z.boolean().optional(),
     appearance: z
       .object({
-        primaryColor: z.string().optional(),
-        logoUrl: z.string().optional(),
+        // null/"" = voltar ao padrão (o PATCH faz merge: omitir a chave não limparia o valor salvo).
+        primaryColor: ReportColorSchema.nullable().optional(),
+        logoImageId: ReportLogoImageIdSchema.nullable().optional(),
+        showLogo: z.boolean().nullable().optional(),
       })
       .optional(),
   })

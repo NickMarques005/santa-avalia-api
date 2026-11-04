@@ -28,7 +28,13 @@ export const REPORT_BLOCK_CATALOG: Record<ReportType, ReportBlockDefinition[]> =
             description: "Respeita event.settings.evaluation.anonymous",
             chart: false,
         },
-        { id: "section_breakdown", label: "Breakdown por seção", description: "Score por formulário e por critério", chart: false },
+        {
+            id: "evaluations_detail",
+            label: "Respostas por avaliação",
+            description: "Uma tabela por avaliação: seção, questão, obrigatória, resposta, nota da questão e nota final",
+            chart: false,
+        },
+        { id: "section_breakdown", label: "Breakdown por seção", description: "Score médio por critério de cada formulário", chart: false },
         { id: "std_deviation", label: "Desvio padrão", description: "Desvio padrão entre avaliadores", chart: false },
         { id: "outliers", label: "Outliers", description: "Indicador de outliers (ConsolidatedResult.outliers)", chart: false },
         { id: "evaluator_feedback", label: "Feedbacks consolidados", description: "Feedbacks consolidados dos avaliadores", chart: false },
@@ -48,6 +54,12 @@ export const REPORT_BLOCK_CATALOG: Record<ReportType, ReportBlockDefinition[]> =
     ],
     event: [
         { id: "project_ranking", label: "Ranking de projetos", description: "Ranking de projetos por nota final", chart: false },
+        {
+            id: "evaluations_list",
+            label: "Avaliações realizadas",
+            description: "Uma linha por avaliação concluída: projeto, avaliador, formulário, nota e situação",
+            chart: false,
+        },
         {
             id: "score_distribution_chart",
             label: "Distribuição de notas",
@@ -81,6 +93,12 @@ export const REPORT_BLOCK_CATALOG: Record<ReportType, ReportBlockDefinition[]> =
             description: "Destaque para os N melhores projetos",
             chart: false,
             param: { key: "top_n_highlight", type: "int", default: 5, min: 1, max: 20 },
+        },
+        {
+            id: "criteria_comparison",
+            label: "Comparação por critério",
+            description: "Aproveitamento médio de cada projeto em cada critério (seção) do formulário",
+            chart: false,
         },
         { id: "attention_flag", label: "Sinalização de atenção", description: "Destaque para os que precisam de atenção", chart: false },
         { id: "scatter_chart", label: "Gráfico de dispersão", description: "Nota x número de avaliações", chart: true },

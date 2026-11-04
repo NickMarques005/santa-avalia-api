@@ -146,6 +146,8 @@ export const createFormVersionService = async (
   formId: string,
   input: CreateFormVersionInput,
   createdBy?: string | null,
+  // Só na rota de form de EVENTO: `settings.formBuilder.autoVersioningEnabled` do evento vence a preferência pessoal.
+  eventAutoVersioning?: boolean | null,
 ): Promise<{ item: FormVersionListItem | null; created: boolean }> => {
   const latest = await FormVersionRepository.findLatest(formId);
 
@@ -153,7 +155,7 @@ export const createFormVersionService = async (
   // Configurações Globais do usuário — `manual`/`publish` são intenção
   // explícita e nunca são afetados por essa flag.
   if (input.trigger === "periodic" || input.trigger === "leave") {
-    const autoVersioningEnabled = await isAutoVersioningEnabled(createdBy);
+    const autoVersioningEnabled = eventAutoVersioning ?? (await isAutoVersioningEnabled(createdBy));
     if (!autoVersioningEnabled) {
       console.warn(
         `(form-version) create ignorado — formId=${formId} trigger=${input.trigger} motivo=auto-versioning-disabled createdBy=${createdBy ?? "desconhecido"}`,

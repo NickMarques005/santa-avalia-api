@@ -6,6 +6,8 @@ import {
   LifecycleErrorAlert,
   LiveAlert,
   LiveAlertKind,
+  OpenAssignmentUnclaimedAlert,
+  ScheduleOutsideWindowAlert,
   SessionWithoutEvaluatorAlert,
 } from "../dtos/eventLiveAlerts.dto";
 
@@ -19,9 +21,19 @@ const MINUTE_MS = 60_000;
 /** Pode ser iniciada/continuada pelo avaliador agora — é quem "deveria estar ali" numa sessão ativa. */
 const ACTIVE_OPEN_STATUSES: EvaluationStatus[] = ["available", "in_progress"];
 /** Ainda sem nota enviada — numa sessão que já acabou isto é atraso. */
-const NOT_DONE_STATUSES: EvaluationStatus[] = ["scheduled", "available", "in_progress"];
+const NOT_DONE_STATUSES: EvaluationStatus[] = ["scheduled", "available", "overdue", "in_progress"];
 
-const KIND_ORDER: LiveAlertKind[] = ["lifecycle_error", "session_without_evaluator", "evaluator_absent", "evaluations_overdue"];
+/** Avaliação concluída/encerrada: o horário marcado já não importa. */
+const DONE_STATUSES: EvaluationStatus[] = ["completed", "not_evaluated", "no_show"];
+
+const KIND_ORDER: LiveAlertKind[] = [
+  "lifecycle_error",
+  "session_without_evaluator",
+  "open_assignment_unclaimed",
+  "schedule_outside_window",
+  "evaluator_absent",
+  "evaluations_overdue",
+];
 
 export interface LiveAlertsInput {
   now: Date;
@@ -71,18 +83,43 @@ export const deriveLiveAlerts = (input: LiveAlertsInput): LiveAlert[] => {
       const startsInMs = Date.parse(occurrence.startsAt) - nowMs;
       const relevant = group.temporalState === "active" || (group.temporalState === "future" && startsInMs <= LIVE_UPCOMING_WINDOW_MS);
       if (relevant) {
-        const orphans = group.projects.flatMap((project) =>
-          project.formAssignments
-            .filter((fa) => fa.formAssignment.gradedEvaluators.length === 0)
-            .map((fa) => ({
-              formAssignmentId: fa.formAssignment.id,
-              projectId: project.projectId,
-              projectName: project.projectName,
-              formName: fa.formName,
-            })),
-        );
+        const live = group.temporalState === "active";
+        // Vínculo restrito sem ninguém designado = ninguém PODE avaliar (falha de configuração). Vínculo aberto sem
+        // ninguém = qualquer avaliador pode entrar, só ainda não entrou — é aviso e só faz sentido com a sessão em curso.
+        const pickWithoutEvaluators = (mode: "restricted" | "open") =>
+          group.projects.flatMap((project) =>
+            project.formAssignments
+              .filter((fa) => fa.formAssignment.gradedEvaluators.length === 0 && fa.formAssignment.accessMode === mode)
+              .map((fa) => ({
+                formAssignmentId: fa.formAssignment.id,
+                projectId: project.projectId,
+                projectName: project.projectName,
+                formName: fa.formName,
+              })),
+          );
+        const orphans = pickWithoutEvaluators("restricted");
+        const unclaimed = live ? pickWithoutEvaluators("open") : [];
+
+        if (unclaimed.length > 0) {
+          const alert: OpenAssignmentUnclaimedAlert = {
+            id: `open_assignment_unclaimed:${occurrence.id}`,
+            kind: "open_assignment_unclaimed",
+            severity: "warning",
+            message: `${unclaimed.length === 1 ? "Existe 1 avaliação" : `Existem ${unclaimed.length} avaliações`} com acesso aberto${title ? ` em "${title}"` : ""} e nenhum avaliador começou ainda.`,
+            data: {
+              sessionId: occurrence.id,
+              sessionTitle: title,
+              startsAt: occurrence.startsAt,
+              endsAt: occurrence.endsAt,
+              live,
+              total: unclaimed.length,
+              formAssignments: unclaimed.slice(0, MAX_LISTED_ASSIGNMENTS),
+            },
+          };
+          alerts.push(alert);
+        }
+
         if (orphans.length > 0) {
-          const live = group.temporalState === "active";
           const alert: SessionWithoutEvaluatorAlert = {
             id: `session_without_evaluator:${occurrence.id}`,
             kind: "session_without_evaluator",
@@ -96,6 +133,52 @@ export const deriveLiveAlerts = (input: LiveAlertsInput): LiveAlert[] => {
               live,
               total: orphans.length,
               formAssignments: orphans.slice(0, MAX_LISTED_ASSIGNMENTS),
+            },
+          };
+          alerts.push(alert);
+        }
+      }
+
+      // 1b) Sessão que ainda vale (em andamento ou futura) com horário de avaliador marcado fora da janela dela.
+      if (group.temporalState !== "ended") {
+        const startMs = Date.parse(occurrence.startsAt);
+        const endMs = Date.parse(occurrence.endsAt);
+        const outside = group.projects.flatMap((project) =>
+          project.formAssignments
+            .filter((fa) => fa.formAssignment.restrictedToSessionPeriod !== false)
+            .flatMap((fa) =>
+              fa.evaluators
+                .filter((row) => {
+                  if (!row.evaluator.scheduledAt || (row.evaluation && DONE_STATUSES.includes(row.evaluation.status))) return false;
+                  const at = Date.parse(row.evaluator.scheduledAt);
+                  return !Number.isNaN(at) && (at < startMs || at > endMs);
+                })
+                .map((row) => ({
+                  formAssignmentId: fa.formAssignment.id,
+                  projectId: project.projectId,
+                  projectName: project.projectName,
+                  formName: fa.formName,
+                  evaluatorId: row.evaluator.userId,
+                  evaluatorName: row.evaluator.name,
+                  scheduledAt: row.evaluator.scheduledAt as string,
+                })),
+            ),
+        );
+        if (outside.length > 0) {
+          const evaluators = new Set(outside.map((item) => item.evaluatorId)).size;
+          const alert: ScheduleOutsideWindowAlert = {
+            id: `schedule_outside_window:${occurrence.id}`,
+            kind: "schedule_outside_window",
+            severity: "warning",
+            message: `${plural(evaluators, "avaliador está", "avaliadores estão")} com horário marcado fora d${title ? `a sessão "${title}"` : "e uma sessão"} (${plural(outside.length, "vínculo", "vínculos")}).`,
+            data: {
+              sessionId: occurrence.id,
+              sessionTitle: title,
+              startsAt: occurrence.startsAt,
+              endsAt: occurrence.endsAt,
+              evaluators,
+              total: outside.length,
+              items: outside.slice(0, MAX_LISTED_ASSIGNMENTS),
             },
           };
           alerts.push(alert);

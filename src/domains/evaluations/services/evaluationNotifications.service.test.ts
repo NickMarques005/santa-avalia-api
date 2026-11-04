@@ -38,6 +38,8 @@ vi.mock("@domains/forms/models/form.model", () => ({
 
 import {
   notifyEvaluationReopened,
+  notifyEvaluationScheduleChanged,
+  notifyEvaluatorsUnassigned,
   notifyEvaluationsAssigned,
   notifyEvaluationsAvailable,
   notifyPendingEvaluations,
@@ -200,5 +202,51 @@ describe("#17 notifyEvaluationReopened (best-effort)", () => {
     state.fail = true;
 
     await expect(notifyEvaluationReopened({ evaluation, event: EVENT, reopenedAt: NOW })).resolves.toBeUndefined();
+  });
+});
+
+describe("mudança de horário / designação removida (best-effort)", () => {
+  it("horário: um aviso por avaliador, trigger evaluation_schedule_changed, link da avaliação quando é uma só", async () => {
+    await notifyEvaluationScheduleChanged({
+      event: EVENT,
+      projectId: "p1",
+      changes: [
+        { evaluatorId: "u1", evaluationIds: ["ev1"], formattedMoment: "10/10 às 15:30" },
+        { evaluatorId: "u2", evaluationIds: ["ev2", "ev3"], formattedMoment: null },
+      ],
+    });
+
+    expect(state.dispatched).toHaveLength(2);
+    expect(state.dispatched[0]).toMatchObject({
+      userId: "u1",
+      trigger: "evaluation_schedule_changed",
+      title: "Horário da avaliação alterado",
+      message: 'O horário da sua avaliação de "Horta Solar" em "Feira de Ciências" agora é 10/10 às 15:30.',
+      content: { redirectTo: "https://app.santa-avalia.test/app/avaliacoes/avaliar/ev1" },
+    });
+    expect(state.dispatched[1].message).toContain("foi removido");
+    expect(state.dispatched[1].content.redirectTo).toBe("https://app.santa-avalia.test/app/avaliacoes");
+  });
+
+  it("designação removida: trigger evaluation_unassigned para cada avaliador", async () => {
+    await notifyEvaluatorsUnassigned({ event: EVENT, projectId: "p1", evaluatorIds: ["u1", "u2"] });
+
+    expect(state.dispatched.map((d) => [d.userId, d.trigger])).toEqual([
+      ["u1", "evaluation_unassigned"],
+      ["u2", "evaluation_unassigned"],
+    ]);
+    expect(state.dispatched[0].message).toBe('Você não é mais avaliador(a) de "Horta Solar" em "Feira de Ciências".');
+  });
+
+  it("lista vazia não avisa e falha ao enfileirar não lança", async () => {
+    await notifyEvaluationScheduleChanged({ event: EVENT, projectId: "p1", changes: [] });
+    await notifyEvaluatorsUnassigned({ event: EVENT, projectId: "p1", evaluatorIds: [] });
+    expect(state.dispatched).toHaveLength(0);
+
+    state.fail = true;
+    await expect(notifyEvaluatorsUnassigned({ event: EVENT, projectId: "p1", evaluatorIds: ["u1"] })).resolves.toBeUndefined();
+    await expect(
+      notifyEvaluationScheduleChanged({ event: EVENT, projectId: "p1", changes: [{ evaluatorId: "u1", evaluationIds: ["ev1"], formattedMoment: null }] }),
+    ).resolves.toBeUndefined();
   });
 });

@@ -5,6 +5,7 @@ import { formatNotifications } from "@utils/helpers/format/formatNotification.he
 import { getSocketIO } from "@resources/socket";
 import { NOTIFICATION_REQUIRES_ACTION } from "@app-types/features/notification/notification.types";
 import { recordUserActivity } from "@domains/activities/services/userActivity.service";
+import type { UserActivityEntity } from "@app-types/features/activity/activity.types";
 import { NotificationJobData } from "./notification.job";
 import {
   NOTIFICATION_POLICY,
@@ -13,7 +14,17 @@ import {
 import { resolveDeliveryChannels } from "@domains/notificationPreferences/services/notificationPreference.service";
 import { addPushNotificationJob } from "./push/pushNotification.job";
 
-export const notificationProcessor = async (job: Job<NotificationJobData>) => {
+/** Categoria da política → tipo da UserActivity (mesmo vocabulário de scope das EventActivity). */
+const USER_ACTIVITY_ENTITY_BY_CATEGORY: Record<string, UserActivityEntity["type"]> = {
+  event: "event-info",
+  invitation: "event-info",
+  evaluation: "evaluation",
+  results: "report",
+  task: "task",
+  account: "user",
+};
+
+export const notificationProcessor =async (job: Job<NotificationJobData>) => {
   const { userId, title, message, type, content, subType } = job.data;
 
   // Ponto único de política: gatilho → canais permitidos ∩ preferências do usuário.
@@ -34,6 +45,7 @@ export const notificationProcessor = async (job: Job<NotificationJobData>) => {
     // campo — antes disso, requiresAction nascia sempre false mesmo para
     // tipos marcados true (ex: event_invitation nunca ficava "não lida até agir").
     requiresAction: NOTIFICATION_REQUIRES_ACTION[type] ?? false,
+    liveOnly: "liveOnly" in policy && policy.liveOnly === true,
     new: true,
   });
 
@@ -47,20 +59,26 @@ export const notificationProcessor = async (job: Job<NotificationJobData>) => {
     // Socket not initialized or user offline — notification persisted, delivery skipped
   }
 
+  // Avisos do andamento do evento são de alto volume e ficam só no painel do evento: sem UserActivity, sem push.
+  if ("liveOnly" in policy && policy.liveOnly) return;
+
   // Toda notificação é, por definição, um fato da esfera pessoal do
   // destinatário — mesmo choke-point que já cobre form/event/solicitation/
   // update/account/event_invitation/event_entry_request/task, sem precisar
   // instrumentar cada domínio individualmente (RDN de Activity §UserActivity).
   try {
     const isTaskAssigned = type === "task" && (content as any)?.kind === "assigned";
-    const assignedBy = isTaskAssigned ? (content as any)?.assignedBy : undefined;
+    // Quem originou, quando o conteúdo carrega (sem ator = vem do sistema, nunca "da própria conta").
+    const c = content as any;
+    const sender = c?.actor ?? c?.assignedBy ?? c?.invitedBy ?? c?.requestedBy ?? c?.sender;
 
     await recordUserActivity({
       userId,
       kind: isTaskAssigned ? "user-task-assigned" : "user-notification-received",
-      message: title,
-      entity: { type: "notification", label: title },
-      actor: assignedBy ? { id: assignedBy.id, name: assignedBy.name, avatarUrl: assignedBy.avatarUrl } : undefined,
+      // Corpo explicativo como mensagem; o título vira o rótulo do card.
+      message: message?.trim() || title,
+      entity: { type: USER_ACTIVITY_ENTITY_BY_CATEGORY[policy.category] ?? "notification", label: title },
+      actor: sender?.id && sender?.name ? { id: sender.id, name: sender.name, avatarUrl: sender.avatarUrl } : undefined,
     });
   } catch (err) {
     console.error("(notificationProcessor) Falha ao registrar activity:", err);

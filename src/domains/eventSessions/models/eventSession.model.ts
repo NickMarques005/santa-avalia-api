@@ -14,6 +14,9 @@ const eventSessionSchema = new Schema<EventSessionDocument>(
     location: { type: String, default: null },
     isVirtual: { type: Boolean, default: null },
     orphaned: { type: Boolean, default: false },
+    // Marcadores da varredura de atividade do evento em andamento (session-started / session-completed): quem grava ganha o aviso.
+    startedActivityAt: { type: Date, default: null },
+    completedActivityAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

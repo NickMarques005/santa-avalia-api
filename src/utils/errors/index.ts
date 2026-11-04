@@ -7,3 +7,4 @@ export * from "./types/conflictError";              // HTTP Status 409
 export * from "./types/unprocessableEntityError"    // HTTP Status 422
 export * from "./types/tooManyRequestsError"        // HTTP Status 429
 export * from "./types/internalServerError";        // HTTP Status 500
+export * from "./safeError";                        // Mensagem segura p/ o usuário e campos de validação

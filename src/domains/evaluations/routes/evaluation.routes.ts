@@ -1,5 +1,8 @@
 import { Router } from "express";
+import multer from "multer";
+import { MAX_ATTACHMENT_BYTES } from "../utils/attachments/evaluationAttachment.helper";
 import { evaluationController } from "../controllers/evaluation.controller";
+import { evaluationOverviewController } from "../controllers/evaluationOverview.controller";
 import { isAuthenticatedMiddleware } from "@middlewares/authenticateUser.middleware";
 import { requireActiveAccountMiddleware } from "@middlewares/requireActiveAccount.middleware";
 import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
@@ -17,17 +20,29 @@ import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
  */
 const evaluationRouter = Router();
 
+// Anexos de respostas (arquivos de terceiros): memória, 1 arquivo por requisição, teto do servidor; o resto é validado no service.
+const attachmentUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_ATTACHMENT_BYTES, files: 1 } });
+
 evaluationRouter.use(isAuthenticatedMiddleware);
 evaluationRouter.use(requireActiveAccountMiddleware);
 evaluationRouter.use(apiRateLimitMiddleware);
 
 // Rotas estáticas — precisam vir antes de "/:id"
 evaluationRouter.get("/mine", evaluationController.listMine);
+evaluationRouter.get("/mine/section", evaluationController.getMySection);
 evaluationRouter.get("/overview-summary", evaluationController.getOverviewSummary);
+// Visão geral agregada dos eventos do usuário (banner, KPIs e gráfico do "Visão geral")
+evaluationRouter.get("/overview/banner", evaluationOverviewController.getBanner);
+evaluationRouter.get("/overview/stats", evaluationOverviewController.getStats);
+evaluationRouter.get("/overview/chart", evaluationOverviewController.getChart);
 
 evaluationRouter.get("/:id", evaluationController.getEvaluationById);
 evaluationRouter.get("/:id/detail", evaluationController.getEvaluationDetail);
 evaluationRouter.patch("/:id", evaluationController.updateEvaluationAnswers);
+evaluationRouter.get("/:id/form-videos/:videoFile/url", evaluationController.getFormVideoUrl);
+evaluationRouter.post("/:id/attachments", attachmentUpload.single("file"), evaluationController.uploadAttachment);
+evaluationRouter.get("/:id/attachments/:attachmentId/url", evaluationController.getAttachmentUrl);
+evaluationRouter.delete("/:id/attachments/:attachmentId", evaluationController.deleteAttachment);
 evaluationRouter.patch("/:id/submit", evaluationController.submitEvaluation);
 evaluationRouter.patch("/:id/no-show", evaluationController.markNoShow);
 evaluationRouter.patch("/:id/lock", evaluationController.lockEvaluation);

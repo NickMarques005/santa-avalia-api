@@ -1,13 +1,18 @@
+import { claimReportLogo } from "../helpers/reportLogoAssets.helper";
+import { isEventFinished } from "@app-types/features/event/event.structure.types";
 import { Types } from "mongoose";
 import { GenerateReportInput } from "../dtos/generateReport.dto";
+import { resolveUniqueReportTitle } from "../helpers/uniqueReportTitle.helper";
 import { resolveReportBlocks } from "./reportBlockCatalog.service";
-import { createReport, updateReportStatus } from "../repositories/report.repository";
+import { createReport, findReportTitlesByEvent, updateReportStatus } from "../repositories/report.repository";
 import { enqueueGenerateReportJob } from "@resources/queues/workers/reports/generateReport/generateReport.job";
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { UserModel } from "@domains/users/models/user.model";
+import { DisciplineModel } from "@domains/discipline/models/discipline.model";
+import { FormModel } from "@domains/forms/models/form.model";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { BadRequestError, ForbiddenError, HttpError, NotFoundError } from "@utils/errors";
 import { ReportGenerationOrigin } from "@app-types/models/report.model.types";
@@ -59,6 +64,33 @@ const resolveEventId = async (input: GenerateReportInput): Promise<string> => {
     throw new BadRequestError("Não foi possível determinar o evento do relatório a partir dos filtros informados.");
 };
 
+/** Nome do recurso que o relatório cobre, gravado no documento pra listagem não precisar de populate. */
+const resolveSubjectName = async (input: GenerateReportInput): Promise<string | null> => {
+    const { type, filters } = input;
+
+    if (type === "project" && filters.projectId) {
+        const project = await ProjectModel.findById(filters.projectId).select("name").lean().exec();
+        return project?.name ?? null;
+    }
+
+    if (type === "evaluation" && filters.evaluationId) {
+        const evaluation = await EvaluationModel.findById(filters.evaluationId).select("formId projectId").lean().exec();
+        if (!evaluation) return null;
+        const [form, project] = await Promise.all([
+            FormModel.findById(evaluation.formId).select("title").lean().exec(),
+            ProjectModel.findById(evaluation.projectId).select("name").lean().exec(),
+        ]);
+        return [form?.title, project?.name].filter(Boolean).join(" · ") || null;
+    }
+
+    if (type === "comparative" && filters.disciplineId) {
+        const discipline = await DisciplineModel.findById(filters.disciplineId).select("name").lean().exec();
+        return discipline?.name ?? null;
+    }
+
+    return null;
+};
+
 /** Rótulo em PT do tipo, pro título padrão ("Relatório de avaliação — Feira X"). */
 const REPORT_TYPE_TITLE_LABEL: Record<GenerateReportInput["type"], string> = {
     evaluation: "avaliação",
@@ -108,19 +140,31 @@ export const generateReportService = async (params: GenerateReportParams): Promi
     }
 
     // Gate de status (RDN §5.2) — só geração ad-hoc; scheduled é isenta (roda internamente via job).
-    if (origin === "adhoc" && event.status !== "completed") {
+    if (origin === "adhoc" && !isEventFinished(event.status)) {
         throw new HttpError(
-            "Relatórios só podem ser gerados manualmente quando o evento estiver concluído.",
+            "Relatórios só podem ser gerados manualmente quando o evento estiver encerrado.",
             409,
             "event_not_completed",
         );
     }
 
+    // A disciplina do filtro tem que ser DESTE evento — senão o relatório sairia vazio sem explicação (D7.6).
+    if (input.filters.disciplineId) {
+        const belongs = await DisciplineModel.exists({ _id: input.filters.disciplineId, eventId, isDeleted: false });
+        if (!belongs) throw new BadRequestError("A disciplina informada não pertence a este evento.", "DISCIPLINE_NOT_IN_EVENT");
+    }
+
     const { blocks, blockParams } = resolveReportBlocks(input.type, input.format, input.blocks, input.blockParams);
     const createdBy = await resolveUserObjectId(requesterUid);
 
+    const requestedTitle = input.title ?? `Relatório de ${REPORT_TYPE_TITLE_LABEL[input.type]} — ${event.name}`;
+    const title = resolveUniqueReportTitle(
+        requestedTitle,
+        await findReportTitlesByEvent(eventId, requestedTitle.replace(/s(d+)$/, "")),
+    );
+
     const report = await createReport({
-        title: input.title ?? `Relatório de ${REPORT_TYPE_TITLE_LABEL[input.type]} — ${event.name}`,
+        title,
         type: input.type,
         format: input.format,
         status: "requested",
@@ -138,9 +182,10 @@ export const generateReportService = async (params: GenerateReportParams): Promi
                 : null,
         },
         // Override do request — o default do evento é resolvido pelo worker no momento da geração (spec técnica §5).
-        appearance: input.appearance ?? null,
+        appearance: (await claimReportLogo(input.appearance)) ?? null,
         eventId: new Types.ObjectId(eventId),
         eventName: event.name,
+        subjectName: await resolveSubjectName(input),
         scheduleId: scheduleId ? new Types.ObjectId(scheduleId) : null,
         autoGenerated: origin === "scheduled",
         restrictedSelfService,

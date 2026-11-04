@@ -4,10 +4,20 @@ export const EVENT_STATUSES = [
   "draft",
   "upcoming",
   "in_progress",
+  "closed",
   "completed",
   "cancelled",
 ] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
+
+/**
+ * `closed` = encerrado (o evento acabou: manual ou pelo agendador); `completed` = concluído (encerrado E com as
+ * tarefas principais 100% — promoção automática, ver `promoteEventToCompleted`). Para as regras ("o evento já
+ * terminou") os dois valem igual: use `isEventFinished`/`EVENT_FINISHED_STATUSES`, nunca `=== "completed"`.
+ */
+export const EVENT_FINISHED_STATUSES: EventStatus[] = ["closed", "completed"];
+export const isEventFinished = (status: string | null | undefined): boolean =>
+  status === "closed" || status === "completed";
 
 /**
  * Cruza dois eixos: listado (aparece em busca/listagem pra usuário logado) e

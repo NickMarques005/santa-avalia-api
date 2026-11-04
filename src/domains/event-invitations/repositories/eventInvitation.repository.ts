@@ -62,6 +62,26 @@ export const findPendingEntryRequestByRequester = async (
   return EventInvitationModel.findOne({ eventId, requesterId, type: "entry_request" }).exec();
 };
 
+/**
+ * Convite de entrada (alvo) ou solicitação de entrada (solicitante) pendentes do usuário, nos eventos dados.
+ * Um registro por convite/solicitação — o TTL de expiresAt remove os vencidos.
+ */
+export const findPendingEntriesForUserInEvents = async (
+  eventIds: Types.ObjectId[],
+  userId: Types.ObjectId,
+) => {
+  return EventInvitationModel.find({
+    eventId: { $in: eventIds },
+    $or: [
+      { type: "entry_invite", targetId: userId },
+      { type: "entry_request", requesterId: userId },
+    ],
+  })
+    .select("eventId type")
+    .lean()
+    .exec();
+};
+
 export const deleteInvitationById = async (id: string | Types.ObjectId) => {
   return EventInvitationModel.findByIdAndDelete(id).exec();
 };

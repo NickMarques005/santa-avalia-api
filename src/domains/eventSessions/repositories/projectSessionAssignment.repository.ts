@@ -67,6 +67,44 @@ export const deleteAssignmentsByEventSessionIds = (eventSessionIds: Array<string
     ? ProjectSessionAssignmentModel.deleteMany({ eventSessionId: { $in: eventSessionIds } }).exec()
     : Promise.resolve(undefined);
 
+export const countAssignmentsByEventSessionId = (eventSessionId: string | Types.ObjectId) =>
+  ProjectSessionAssignmentModel.countDocuments({
+    eventSessionId: new Types.ObjectId(String(eventSessionId)),
+  }).exec();
+
+/**
+ * Move designações de `fromSessionId` para `toSessionId` e devolve os ids (string) dos FormAssignments que de fato
+ * mudaram de sessão. `formAssignmentIds` ausente = todas as da origem. O filtro sempre inclui a origem — um id que
+ * já saiu dela (movido por outro usuário no meio do caminho) é ignorado, não erro. Não mexe no índice único de
+ * `formAssignmentId`: só troca `eventSessionId` de um documento que já existe.
+ */
+export const moveAssignments = async (opts: {
+  eventId: string;
+  fromSessionId: string;
+  toSessionId: string;
+  formAssignmentIds?: string[];
+}): Promise<string[]> => {
+  const { eventId, fromSessionId, toSessionId, formAssignmentIds } = opts;
+  const filter: Record<string, unknown> = {
+    eventId: new Types.ObjectId(eventId),
+    eventSessionId: new Types.ObjectId(fromSessionId),
+  };
+  if (formAssignmentIds) {
+    filter.formAssignmentId = { $in: formAssignmentIds.map((id) => new Types.ObjectId(id)) };
+  }
+
+  const docs = await ProjectSessionAssignmentModel.find(filter).select("formAssignmentId").lean().exec();
+  if (!docs.length) return [];
+
+  const movedIds = docs.map((doc) => doc.formAssignmentId);
+  await ProjectSessionAssignmentModel.updateMany(
+    { ...filter, formAssignmentId: { $in: movedIds } },
+    { $set: { eventSessionId: new Types.ObjectId(toSessionId) } },
+  ).exec();
+
+  return movedIds.map(String);
+};
+
 /** IDs (string) de EventSession com ao menos 1 designação ativa no evento. */
 export const distinctAssignedSessionIdsByEvent = async (eventId: string): Promise<string[]> => {
   const ids = await ProjectSessionAssignmentModel.distinct("eventSessionId", {
@@ -85,5 +123,7 @@ export const ProjectSessionAssignmentRepository = {
   deleteByFormAssignmentId: deleteAssignmentByFormAssignmentId,
   deleteByFormAssignmentIds: deleteAssignmentsByFormAssignmentIds,
   deleteByEventSessionIds: deleteAssignmentsByEventSessionIds,
+  countByEventSessionId: countAssignmentsByEventSessionId,
+  move: moveAssignments,
   distinctAssignedSessionIdsByEvent,
 };

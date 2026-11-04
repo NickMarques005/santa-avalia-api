@@ -41,8 +41,13 @@ describe("toEvaluationProgressSummary", () => {
     expect(summary).not.toHaveProperty("discardReason");
     expect(summary).not.toHaveProperty("discardedById");
     expect(Object.keys(summary).sort()).toEqual(
-      ["answeredCount", "discarded", "evaluationId", "evaluatorId", "formAssignmentId", "locked", "projectId", "round", "status", "updatedAt"].sort(),
+      ["answeredCount", "discarded", "evaluationId", "evaluatorId", "formAssignmentId", "locked", "projectId", "round", "startedLate", "status", "updatedAt"].sort(),
     );
+  });
+
+  it("expõe se foi iniciada com atraso (dado de andamento, não de conteúdo)", () => {
+    expect(toEvaluationProgressSummary(evaluation()).startedLate).toBe(false);
+    expect(toEvaluationProgressSummary(evaluation({ startedLate: true })).startedLate).toBe(true);
   });
 
   it("expõe se foi descartada da consolidação (sem o motivo)", () => {

@@ -22,9 +22,12 @@ reportRouter.use("/schedules", reportScheduleRouter);
 
 reportRouter.post("/generate", reportController.generate);
 reportRouter.get("/", reportController.list);
+reportRouter.get("/counts", reportController.counts);
 reportRouter.get("/:reportId/status", reportController.getStatus);
+reportRouter.get("/:reportId/preview", reportController.getPreview);
 reportRouter.get("/:reportId/download", reportController.download);
 reportRouter.delete("/:reportId", reportController.remove);
+reportRouter.get("/:reportId/share", reportController.listShares);
 reportRouter.post("/:reportId/share", reportController.createShare);
 reportRouter.delete("/:reportId/share/:shareId", reportController.revokeShare);
 

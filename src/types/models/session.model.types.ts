@@ -5,7 +5,7 @@ export interface IUserSession {
   sessionId: string;
   ipAddress: string;
   userAgent: string;
-  isRevoked: boolean;
+  expiresAt: Date;
   deviceLocation?: string;
   createdAt: Date;
   updatedAt: Date;

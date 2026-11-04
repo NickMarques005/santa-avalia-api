@@ -7,7 +7,7 @@ import {
 import { AcademicResponsible } from "@app-types/shared/academicResponsible.types";
 import { TemplateDiscipline } from "@app-types/features/template/template.types";
 import { DisciplineRepository } from "../repositories/discipline.repository";
-import { ConflictError, NotFoundError } from "@utils/errors";
+import { ConflictError, NotFoundError, userSafeMessage } from "@utils/errors";
 import { TemplateDisciplineModel } from "@domains/templates/discipline/models/template-discipline.model";
 import { TemplateDisciplineRepository } from "@domains/templates/discipline/repositories/template-discipline.repository";
 import { ProjectModel } from "@domains/projects/models/project.model";
@@ -36,6 +36,7 @@ import {
   DisciplineLinkageFilterValue,
   DisciplineTypeFilterValue,
 } from "../helpers/parseQuery";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 const fmt = createEntityFormatter<Discipline>(withAvatarUrl);
 
@@ -282,7 +283,7 @@ export const createDisciplineService = async (opts: CreateOpts): Promise<Discipl
     createdBy,
     "discipline_created",
     "discipline-created",
-    `Disciplina "${disciplineOut.name}" foi criada.`,
+    `Disciplina ${bold(disciplineOut.name)} foi criada.`,
   );
   return disciplineOut;
 };
@@ -305,7 +306,7 @@ export const createManyDisciplinesService = async (
       const discipline = await createDisciplineService(item);
       created.push(discipline);
     } catch (err: any) {
-      failed.push({ name: item.name, reason: err?.message || "Erro ao criar disciplina" });
+      failed.push({ name: item.name, reason: userSafeMessage(err, "Erro ao criar disciplina") });
     }
   }
 
@@ -366,7 +367,7 @@ export const applyDisciplineTemplateService = async (
     createdBy,
     "discipline_created",
     "discipline-template-applied",
-    `Disciplina "${disciplineOut.name}" foi criada a partir de um template.`,
+    `Disciplina ${bold(disciplineOut.name)} foi criada a partir de um template.`,
   );
   return disciplineOut;
 };
@@ -629,7 +630,7 @@ export const updateDisciplineService = async (
     updatedBy,
     "discipline_updated",
     "discipline-updated",
-    `Disciplina "${disciplineOut.name}" foi atualizada.`,
+    `Disciplina ${bold(disciplineOut.name)} foi atualizada.`,
   );
   return disciplineOut;
 };
@@ -664,7 +665,7 @@ export const deleteDisciplineService = async (
       deletedBy,
       "discipline_deleted",
       "discipline-deleted",
-      `Disciplina "${disciplineOut.name}" foi removida.`,
+      `Disciplina ${bold(disciplineOut.name)} foi removida.`,
       opts,
     );
     return disciplineOut;
@@ -684,7 +685,7 @@ export const deleteDisciplineService = async (
     deletedBy,
     "discipline_deleted",
     "discipline-deleted",
-    `Disciplina "${disciplineOut.name}" foi removida.`,
+    `Disciplina ${bold(disciplineOut.name)} foi removida.`,
     opts,
   );
   return disciplineOut;
@@ -716,7 +717,7 @@ export const deleteManyDisciplinesService = async (
       await deleteDisciplineService(id, deletedBy, false, { skipActivity: true });
       deleted.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao remover disciplina" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao remover disciplina") });
     }
   }
 
@@ -776,7 +777,7 @@ export const unlinkDisciplineFromProjectsService = async (
     updatedBy,
     "discipline_updated",
     "discipline-updated",
-    `Disciplina "${discipline.name}" foi desvinculada de ${affectedIds.length} projeto(s).`,
+    `Disciplina ${bold(discipline.name)} foi desvinculada de ${affectedIds.length} projeto(s).`,
   );
 
   return { unlinkedCount: affectedIds.length, unlinkedProjectIds: affectedIds };

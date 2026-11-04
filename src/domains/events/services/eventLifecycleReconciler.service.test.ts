@@ -10,7 +10,7 @@ const finders = vi.hoisted(() => ({
   findInProgressEndedBefore: vi.fn(),
   findUpcomingStartedBefore: vi.fn(),
   findInProgressWithoutStartEffects: vi.fn(),
-  findCompletedWithoutEndEffects: vi.fn(),
+  findClosedWithoutEndEffects: vi.fn(),
   findEventsForJobHealing: vi.fn(),
 }));
 const transitions = vi.hoisted(() => ({
@@ -49,7 +49,7 @@ beforeEach(() => {
   finders.findInProgressEndedBefore.mockResolvedValue([]);
   finders.findUpcomingStartedBefore.mockResolvedValue([]);
   finders.findInProgressWithoutStartEffects.mockResolvedValue([]);
-  finders.findCompletedWithoutEndEffects.mockResolvedValue([]);
+  finders.findClosedWithoutEndEffects.mockResolvedValue([]);
   finders.findEventsForJobHealing.mockResolvedValue([]);
   transitions.startEvent.mockResolvedValue({ transitioned: true });
   transitions.completeEvent.mockResolvedValue({ transitioned: true });
@@ -175,7 +175,7 @@ describe("efeitos pendentes", () => {
   });
 
   it("retoma os efeitos finais de um evento encerrado sem o marcador", async () => {
-    finders.findCompletedWithoutEndEffects.mockResolvedValue([ev("e1", { status: "completed", actualEndAt: at(-10 * MIN) })]);
+    finders.findClosedWithoutEndEffects.mockResolvedValue([ev("e1", { status: "closed", actualEndAt: at(-10 * MIN) })]);
 
     const report = await reconcileEventLifecycle(NOW);
 

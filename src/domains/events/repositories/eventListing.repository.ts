@@ -1,5 +1,7 @@
 import { Types } from "mongoose";
 import { AcademicEventModel } from "../models/event.model";
+import { EventMembershipModel } from "../models/eventMembership.model";
+import { EventActivityModel } from "@domains/activities/models/eventActivity.model";
 import { normalizeObjectIds } from "@utils/helpers/convert/normalizeObjectIds.helper";
 import { applyQueryOptsToFilter } from "../helpers/applyQuery";
 import { EventQueryOpts, MyEventsQueryOpts } from "../types/event.query.types";
@@ -138,23 +140,104 @@ export const findAllEventsPaginated = async (page = 1, limit = 10, opts?: EventQ
   return { events, total, page, limit, totalPages: Math.ceil(total / limit) };
 };
 
+/** Item enxuto do widget "Eventos recentes" — só o que o card mostra (nada do documento do evento). */
+export interface RecentUserEventRow {
+  id: string;
+  name: string;
+  slug: string | null;
+  imageUrl: string | null;
+  /** Última interação DO USUÁRIO com o evento (ISO-8601 UTC). */
+  updatedAt: string;
+}
+
 /**
- * Eventos recentes nos quais o usuário participa (sem paginação, apenas limit).
- * Ordenados por updatedAt desc para refletir atividade mais recente.
+ * Eventos recentes do usuário = eventos de que ele participa (membro ou organizador; sem excluídos/arquivados),
+ * do que ele mexeu ou em que entrou há menos tempo. A recência é a maior entre a última atividade registrada pelo
+ * PRÓPRIO usuário no evento e a data em que ele entrou; sem nenhuma das duas (vínculo antigo sem auditoria), cai
+ * no `updatedAt` do evento. Edição de outros membros não puxa o evento para o topo.
  */
 export const findRecentEventsByUserIdentifiers = async (
   userIdentifiers: Array<string | Types.ObjectId>,
-  limit = 20,
-) => {
+  limit = 10,
+): Promise<RecentUserEventRow[]> => {
   const { objectIds: cleanIdentifiers } = normalizeObjectIds(userIdentifiers);
   if (cleanIdentifiers.length === 0) return [];
 
-  return AcademicEventModel.find({
-    memberIds: { $in: cleanIdentifiers },
+  const events = await AcademicEventModel.find({
+    $or: [{ memberIds: { $in: cleanIdentifiers } }, { organizerIds: { $in: cleanIdentifiers } }],
     isDeleted: { $ne: true },
+    isArchived: { $ne: true },
   })
-    .sort({ updatedAt: -1 })
+    .select("name slug image.url updatedAt")
+    .lean()
+    .exec();
+  if (events.length === 0) return [];
+
+  const eventIds = events.map((event) => event._id);
+  const [joins, activities] = await Promise.all([
+    EventMembershipModel.aggregate<{ _id: Types.ObjectId; at: Date }>([
+      { $match: { eventId: { $in: eventIds }, userId: { $in: cleanIdentifiers } } },
+      { $group: { _id: "$eventId", at: { $max: "$joinedAt" } } },
+    ]),
+    EventActivityModel.aggregate<{ _id: Types.ObjectId; at: Date }>([
+      { $match: { eventId: { $in: eventIds }, "actor.id": { $in: cleanIdentifiers.map(String) } } },
+      { $group: { _id: "$eventId", at: { $max: "$createdAt" } } },
+    ]),
+  ]);
+
+  const lastInteraction = new Map<string, number>();
+  for (const row of [...joins, ...activities]) {
+    const key = String(row._id);
+    lastInteraction.set(key, Math.max(lastInteraction.get(key) ?? 0, new Date(row.at).getTime()));
+  }
+
+  return events
+    .map((event) => ({
+      id: String(event._id),
+      name: event.name,
+      slug: event.slug ?? null,
+      imageUrl: event.image?.url ?? null,
+      at: lastInteraction.get(String(event._id)) ?? new Date(event.updatedAt ?? 0).getTime(),
+    }))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, limit)
+    .map(({ at, ...event }) => ({ ...event, updatedAt: new Date(at).toISOString() }));
+};
+
+/**
+ * Eventos "ao vivo" do usuário: publicado, em andamento, não arquivado nem excluído — só os campos que o
+ * widget global precisa (o mapper de listagem carrega permissões/contagens que aqui seriam desperdício).
+ */
+export const findLiveEventsByUserId = async (userId: Types.ObjectId, limit = 20) =>
+  AcademicEventModel.find({
+    memberIds: userId,
+    status: "in_progress",
+    isPublished: true,
+    isDeleted: { $ne: true },
+    isArchived: { $ne: true },
+  })
+    .select("name slug status description image memberIds actualStartAt effectiveEndAt extendedEndAt")
+    .sort({ actualStartAt: -1, _id: 1 })
     .limit(limit)
     .lean()
     .exec();
+
+/** Eventos de `filter` (ver buildAddableEventsFilter) para o seletor "Adicionar a evento", mais recentes primeiro. */
+export const findAddableEventsPaginated = async (
+  filter: Record<string, unknown>,
+  page = 1,
+  limit = 10,
+) => {
+  const [events, total] = await Promise.all([
+    AcademicEventModel.find(filter)
+      .select("name status image period memberIds settings.registration.allowDirectAdd")
+      .sort({ updatedAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean()
+      .exec(),
+    AcademicEventModel.countDocuments(filter).exec(),
+  ]);
+
+  return { events, total, page, limit, totalPages: Math.ceil(total / limit) };
 };

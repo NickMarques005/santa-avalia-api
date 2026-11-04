@@ -7,10 +7,15 @@ import adminUserManagementRouter from "./adminUserManagement.routes";
 import adminUserBinRouter from "./adminUserBin.routes";
 import adminEventManagementRouter from "./adminEventManagement.routes";
 import adminEventBinRouter from "./adminEventBin.routes";
+import adminReportManagementRouter from "./adminReportManagement.routes";
+import adminReportBinRouter from "./adminReportBin.routes";
+import adminLogRouter from "./adminLog.routes";
+import adminSystemRouter from "./adminSystem.routes";
+import adminStorageRouter from "./adminStorage.routes";
+import { adminAuditMiddleware } from "@domains/logs/middlewares/adminAudit.middleware";
 import adminRequestRouter from "@domains/requests/routes/adminRequest.routes";
 import { presentationController } from "@domains/presentations/controllers/presentation.controller";
 import { appActivityController } from "@domains/activities/controllers/appActivity.controller";
-import { reportController } from "@domains/reports/controllers/report.controller";
 
 const adminRouter = Router();
 
@@ -18,6 +23,7 @@ adminRouter.use(isAuthenticatedMiddleware);
 adminRouter.use(requireActiveAccountMiddleware);
 adminRouter.use(checkRoleMiddleware(["administrador"]));
 adminRouter.use(apiRateLimitMiddleware);
+adminRouter.use(adminAuditMiddleware);
 
 // /admin/users/bin — lixeira (deve ser montado antes de /users para não conflitar com /:id)
 adminRouter.use("/users/bin", adminUserBinRouter);
@@ -40,7 +46,19 @@ adminRouter.get("/presentations", presentationController.listAllPresentations);
 // /admin/activities/announcements — publica AppActivity (broadcast, visível em GET /activities/mine)
 adminRouter.post("/activities/announcements", appActivityController.createAnnouncement);
 
-// /admin/reports/stats — estatísticas de uso de Relatórios (RDN Relatórios §14)
-adminRouter.get("/reports/stats", reportController.adminStats);
+// /admin/reports/bin — lixeira (deve ser montado antes de /reports para não conflitar com /:id)
+adminRouter.use("/reports/bin", adminReportBinRouter);
+
+// /admin/reports — gerenciamento administrativo de relatórios (lista, stats, lote, retry)
+adminRouter.use("/reports", adminReportManagementRouter);
+
+// /admin/logs — registros operacionais (erros, falhas de jobs, ações do admin)
+adminRouter.use("/logs", adminLogRouter);
+
+// /admin/system — saúde do sistema
+adminRouter.use("/system", adminSystemRouter);
+
+// /admin/storage — armazenamento de arquivos (uso, navegação, órfãos, exclusão)
+adminRouter.use("/storage", adminStorageRouter);
 
 export default adminRouter;

@@ -25,6 +25,11 @@ router.post(
   storageController.uploadFile,
 );
 
+// POST /api/storage/video/init e /complete — vídeo do formulário: envio direto ao R2 (URL pré-assinada), sem passar pelo multer.
+router.post("/video/init", isAuthenticatedMiddleware, requireActiveAccountMiddleware, storageController.initVideoUpload);
+router.get("/video/preview-url", isAuthenticatedMiddleware, requireActiveAccountMiddleware, storageController.previewVideoUrl);
+router.post("/video/complete", isAuthenticatedMiddleware, requireActiveAccountMiddleware, storageController.completeVideoUpload);
+
 // DELETE /api/storage/image?imageId=santaavalia/temp/abc123 — remove imagem pelo publicId
 router.delete(
   "/image",

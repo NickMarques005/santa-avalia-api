@@ -1,5 +1,6 @@
 import { getSocketIO } from "@resources/socket";
 import { emitToRoom } from "@resources/socket/utils/emit";
+import { emitLiveEventsChanged } from "./emitLiveEventsChanged.helper";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
 import type {
   EventLifecycleSocketPayload,
@@ -29,4 +30,6 @@ export const emitEventLifecycleSocket = (
     ...(extra?.schedule ? { schedule: extra.schedule } : {}),
   };
   emitToRoom(getSocketIO(), `event:${event.id}`, "event:update", payload);
+  // O widget global de "ao vivo" não está na room do evento: avisa cada membro na própria sala.
+  emitLiveEventsChanged(event, subType);
 };

@@ -3,6 +3,11 @@ import { AppEventItemResponse, MyEventItemResponse } from "../dtos/eventListing.
 import { CalendarEventItemResponse } from "../dtos/eventCalendar.dto";
 import { FeaturedEventItemResponse } from "../dtos/eventFeatured.dto";
 import { EventRolePermissions } from "@app-types/features/event/event.permissions.types";
+import { isEventFinished } from "@app-types/features/event/event.structure.types";
+
+// Evento encerrado/concluído/cancelado não aceita novos membros, mesmo com inscrições habilitadas.
+export const isRegistrationOpen = (reg: { enabled?: boolean } | null | undefined, status: string | null | undefined): boolean =>
+  reg?.enabled === true && !isEventFinished(status) && status !== "cancelled";
 
 function toStringId(id: unknown): string {
   return String(id);
@@ -37,10 +42,11 @@ function resolvePermissions(
 
 export function mapToFeaturedEventItem(
   doc: any,
-  userObjectId?: Types.ObjectId
+  userObjectId?: Types.ObjectId,
+  projectCounts?: Map<string, number>,
 ): FeaturedEventItemResponse {
   const reg = doc.settings?.registration;
-  const isOpenForRegistration = reg?.enabled === true;
+  const isOpenForRegistration = isRegistrationOpen(reg, doc.status);
   const allowsDirectJoin = isOpenForRegistration && reg?.requireApproval !== true;
   const maxParticipants = reg?.maxParticipants ?? null;
   const memberCount = (doc.memberIds ?? []).length;
@@ -59,7 +65,7 @@ export function mapToFeaturedEventItem(
     startDate: doc.period?.startDate ?? null,
     endDate: doc.period?.endDate ?? null,
     locationName: doc.location?.name ?? null,
-    projectCount: (doc.projectIds ?? []).length,
+    projectCount: projectCounts?.get(String(doc._id)) ?? 0,
     memberCount,
     shortDescription: doc.shortDescription ?? null,
     isPublished: doc.isPublished ?? false,
@@ -75,8 +81,9 @@ export function mapToMyEventItem(
   userObjectId?: Types.ObjectId,
   userRole?: string,
   savedEventIds?: Set<string>,
+  projectCounts?: Map<string, number>,
 ): MyEventItemResponse {
-  const base = mapToAppEventItem(doc, userObjectId, userRole, savedEventIds);
+  const base = mapToAppEventItem(doc, userObjectId, userRole, savedEventIds, projectCounts);
 
   let alertType: "upcoming_soon" | null = null;
   if (doc.status === "upcoming" && doc.period?.startDate) {
@@ -116,10 +123,11 @@ export function mapToAppEventItem(
   userObjectId?: Types.ObjectId,
   userRole?: string,
   savedEventIds?: Set<string>,
+  projectCounts?: Map<string, number>,
 ): AppEventItemResponse {
   const memberIds: unknown[] = doc.memberIds ?? [];
   const memberCount = memberIds.length;
-  const projectCount = (doc.projectIds ?? []).length;
+  const projectCount = projectCounts?.get(String(doc._id)) ?? 0;
 
   const isEventMember = userObjectId
     ? isInObjectIdArray(memberIds, userObjectId)
@@ -129,7 +137,7 @@ export function mapToAppEventItem(
     : false;
 
   const reg = doc.settings?.registration;
-  const isOpenForRegistration = reg?.enabled === true;
+  const isOpenForRegistration = isRegistrationOpen(reg, doc.status);
   const allowsDirectJoin = isOpenForRegistration && reg?.requireApproval !== true;
 
   const perms =

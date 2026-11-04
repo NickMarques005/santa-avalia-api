@@ -7,8 +7,12 @@ export const createReportSchedule = (payload: Partial<IReportSchedule> & { creat
 
 export const findReportScheduleById = (id: string) => ReportScheduleModel.findById(id);
 
-export const findReportSchedulesByOwner = (createdBy: string) =>
-    ReportScheduleModel.find({ createdBy }).sort({ createdAt: -1 }).lean().exec();
+/** `createdBy` é o `_id` (ObjectId) do usuário — NÃO o uid do Firebase (o cast do Mongoose estoura com o uid). */
+export const findReportSchedulesByOwner = (createdBy: Types.ObjectId, eventId?: string) =>
+    ReportScheduleModel.find({ createdBy, ...(eventId ? { eventId: new Types.ObjectId(eventId) } : {}) })
+        .sort({ createdAt: -1 })
+        .lean()
+        .exec();
 
 export const updateReportSchedule = (id: string, updates: Partial<IReportSchedule>) =>
     ReportScheduleModel.findByIdAndUpdate(id, { $set: updates }, { new: true }).exec();

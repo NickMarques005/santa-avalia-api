@@ -1,3 +1,4 @@
+import { swapReportLogo } from "@domains/reports/helpers/reportLogoAssets.helper";
 import * as eventCoreRepo from "../repositories/eventCore.repository";
 import * as userRepo from "../../users/repositories/user.repository";
 import { Types } from "mongoose";
@@ -7,11 +8,14 @@ import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import { EVENT_ROLE_PERMISSIONS } from "@app-types/features/event/event.permissions.types";
 import { expandPermissionPreset } from "../helpers/defaultEventPermissions";
 import { UpdateEventSettingsInput } from "../dtos/eventSettings.dto";
+import { effectiveEvaluationValue, findFrozenSettingsChanges } from "../helpers/eventSettingsFreeze.helper";
+import { isEventClosedStatus } from "@domains/projects/helpers/projectStatus.helper";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
 import { getSocketIO } from "@resources/socket";
 import { emitToRoom } from "@resources/socket/utils/emit";
 import { EventSettingsUpdatedSocketPayload } from "@app-types/features/event/event.socket.types";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 function deepMerge(
   target: Record<string, any>,
@@ -52,6 +56,19 @@ export const updateEventSettings = async (
   const event = await eventCoreRepo.findEventById(eventId);
   if (!event) throw new NotFoundError("Evento não encontrado.");
 
+  // Evento terminado: congela o que vale só durante o evento e o que define a nota (ver o helper). Fica antes das
+  // travas de publicação porque a mensagem certa aqui não é "despublique" — um evento terminado não despublica.
+  if (isEventClosedStatus((event as any).status)) {
+    const frozen = findFrozenSettingsChanges((event as any).settings, dto);
+    if (frozen.length > 0) {
+      throw new ConflictError(
+        `O evento foi ${(event as any).status === "cancelled" ? "cancelado" : "encerrado"} — estas configurações não podem mais ser alteradas: ${frozen.join(", ")}.`,
+        "EVENT_CLOSED",
+        { frozen },
+      );
+    }
+  }
+
   // RDN Sessões do Evento §7 — sessionMode trava junto com isPublished
   // (mesma regra do período). Só esse campo é travado, o resto de
   // `evaluation` continua livre mesmo publicado.
@@ -67,13 +84,16 @@ export const updateEventSettings = async (
   if ((event as any).isPublished === true) {
     const currentEvaluation = ((event as any).settings?.evaluation ?? {}) as {
       consolidationMethod?: string;
-      outlierThresholdPoints?: number;
+      outlierThresholdPoints?: number | null;
     };
+    // Valor efetivo (ausente/null = média simples / outlier desligado): reenviar o padrão não é mudança.
     const changesConsolidation =
       (dto.evaluation?.consolidationMethod !== undefined &&
-        dto.evaluation.consolidationMethod !== currentEvaluation.consolidationMethod) ||
+        effectiveEvaluationValue("consolidationMethod", dto.evaluation.consolidationMethod) !==
+          effectiveEvaluationValue("consolidationMethod", currentEvaluation.consolidationMethod)) ||
       (dto.evaluation?.outlierThresholdPoints !== undefined &&
-        dto.evaluation.outlierThresholdPoints !== currentEvaluation.outlierThresholdPoints);
+        effectiveEvaluationValue("outlierThresholdPoints", dto.evaluation.outlierThresholdPoints) !==
+          effectiveEvaluationValue("outlierThresholdPoints", currentEvaluation.outlierThresholdPoints));
     if (changesConsolidation) {
       throw new ConflictError(
         "O método de consolidação e o limite de outlier não podem ser alterados após a publicação do evento — despublique primeiro.",
@@ -116,6 +136,13 @@ export const updateEventSettings = async (
         }
       }
     }
+  }
+
+  // Logo dos relatórios: asset com contagem de referências (o evento é um dos donos). `logoImageId` null limpa; ausente não mexe.
+  const incomingAppearance = dtoToApply.reports?.appearance;
+  if (incomingAppearance && "logoImageId" in incomingAppearance) {
+    const appearance = await swapReportLogo(currentSettings.reports?.appearance, incomingAppearance);
+    dtoToApply = { ...dtoToApply, reports: { ...dtoToApply.reports, appearance } as typeof dtoToApply.reports };
   }
 
   const mergedSettings = deepMerge(currentSettings, dtoToApply);
@@ -176,8 +203,8 @@ const notifyEventSettingsUpdated = async (
     kind: "event-settings-updated",
     scope: "event-settings",
     message: actor
-      ? `${actor.name} atualizou as configurações (${groupsLabel}) do evento "${event.name}".`
-      : `As configurações (${groupsLabel}) do evento "${event.name}" foram atualizadas.`,
+      ? `${actor.name} atualizou as configurações (${groupsLabel}) do evento ${bold(event.name)}.`
+      : `As configurações (${groupsLabel}) do evento ${bold(event.name)} foram atualizadas.`,
     entity: {
       type: "event-settings",
       label: event.name,

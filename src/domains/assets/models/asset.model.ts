@@ -1,6 +1,6 @@
 import { Model, Schema, model } from "mongoose";
 import { AssetDocument } from "@app-types/models/asset.model.types";
-import { UPLOAD_CONTEXTS } from "@app-types/storage/storagePaths.types";
+import { UPLOAD_CONTEXTS, VIDEO_CONTEXTS } from "@app-types/storage/storagePaths.types";
 
 /**
  * Reference counting de imagens do Form Builder (Fase 1 do versionamento de
@@ -15,8 +15,8 @@ import { UPLOAD_CONTEXTS } from "@app-types/storage/storagePaths.types";
 const assetSchema = new Schema<AssetDocument>(
     {
         public_id: { type: String, required: true, unique: true },
-        scope: { type: String, enum: ["form"], required: true },
-        context: { type: String, enum: UPLOAD_CONTEXTS, required: true },
+        scope: { type: String, enum: ["form", "report"], required: true },
+        context: { type: String, enum: [...UPLOAD_CONTEXTS, ...VIDEO_CONTEXTS], required: true },
         reference_count: { type: Number, required: true, default: 0 },
         status: {
             type: String,

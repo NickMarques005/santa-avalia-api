@@ -82,7 +82,7 @@ export const reconcileEventLifecycle = async (now: Date = new Date()): Promise<R
     // 2) Efeitos pendentes (marcador ausente): o serviço só refaz o que falta.
     const [startPending, endPending] = await Promise.all([
         eventLifecycleRepo.findInProgressWithoutStartEffects(),
-        eventLifecycleRepo.findCompletedWithoutEndEffects(),
+        eventLifecycleRepo.findClosedWithoutEndEffects(),
     ]);
     for (const event of startPending as unknown as LeanEvent[]) {
         const eventId = String(event._id);

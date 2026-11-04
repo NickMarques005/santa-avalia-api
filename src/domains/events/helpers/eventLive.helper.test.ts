@@ -9,6 +9,7 @@ import {
   canViewAllLiveEvaluations,
   computeLiveDashboard,
   computeLiveUserStats,
+  countOverdueEvaluations,
   pickLiveSettings,
   previewLiveMembers,
   toLiveOccurrence,
@@ -34,6 +35,8 @@ describe("buildLivePermissions", () => {
       canGenerateReports: true,
       canManageLifecycle: true,
       canViewAlerts: true,
+      canViewResults: true,
+      canManageEvaluations: true,
     });
   });
 
@@ -51,6 +54,22 @@ describe("buildLivePermissions", () => {
 
     const publisher = eventWith([member("3", { role: "professor" })], { professor: { canPublish: true } });
     expect(buildLivePermissions(publisher, "uid-3").canManageLifecycle).toBe(true);
+  });
+
+  it("canViewResults é canManageEvaluations (a mesma regra de GET /events/:id/results)", () => {
+    const manager = eventWith([member("4", { role: "professor" })], { professor: { canManageEvaluations: true } });
+    expect(buildLivePermissions(manager, "uid-4").canViewResults).toBe(true);
+    const evaluator = eventWith([member("5", { role: "evaluator" })], { evaluator: { canGrade: true } });
+    expect(buildLivePermissions(evaluator, "uid-5").canViewResults).toBe(false);
+  });
+
+  it("canManageEvaluations vem só dele — canManageResources sozinho não gerencia avaliações de terceiros", () => {
+    const manager = eventWith([member("6", { role: "professor" })], { professor: { canManageEvaluations: true } });
+    expect(buildLivePermissions(manager, "uid-6").canManageEvaluations).toBe(true);
+    const resources = eventWith([member("7", { role: "professor" })], { professor: { canManageResources: true } });
+    const permissions = buildLivePermissions(resources, "uid-7");
+    expect(permissions.canManageResources).toBe(true);
+    expect(permissions.canManageEvaluations).toBe(false);
   });
 
   it("quem não é membro não tem nada", () => {
@@ -92,6 +111,29 @@ describe("canViewAllLiveEvaluations / canViewAlerts", () => {
   });
 });
 
+describe("countOverdueEvaluations", () => {
+  const NOW = new Date("2026-10-10T12:00:00.000Z");
+  const at = (min: number) => new Date(NOW.getTime() + min * 60_000);
+  const windows = new Map([
+    ["ended", { restricted: true, window: { startsAt: at(-120), endsAt: at(-30) } }],
+    ["ongoing", { restricted: true, window: { startsAt: at(-10), endsAt: at(50) } }],
+    ["future", { restricted: true, window: { startsAt: at(30), endsAt: at(90) } }],
+    ["free", { restricted: false, window: { startsAt: at(-120), endsAt: at(-30) } }],
+  ]);
+
+  it("só conta não iniciadas de vínculo restrito cuja sessão já terminou", () => {
+    const rows = [
+      { formAssignmentId: "ended", status: "available" as const, count: 2 },
+      { formAssignmentId: "ended", status: "scheduled" as const, count: 1 },
+      { formAssignmentId: "ongoing", status: "available" as const, count: 4 },
+      { formAssignmentId: "future", status: "scheduled" as const, count: 5 },
+      { formAssignmentId: "free", status: "available" as const, count: 7 },
+      { formAssignmentId: "sem-contexto", status: "available" as const, count: 9 },
+    ];
+    expect(countOverdueEvaluations(rows, windows, NOW)).toBe(3);
+  });
+});
+
 describe("computeLiveDashboard", () => {
   const rows: EvaluationStatusByProjectRow[] = [
     { projectId: "p1", status: "completed", count: 3 },
@@ -109,6 +151,7 @@ describe("computeLiveDashboard", () => {
       totalScheduledEvaluations: 13,
       completedCount: 5,
       pendingCount: 3,
+      overdueCount: 0,
       inProgressCount: 2,
       notEvaluatedCount: 2,
       noShowCount: 1,
@@ -134,12 +177,20 @@ describe("computeLiveDashboard", () => {
       totalScheduledEvaluations: 0,
       completedCount: 0,
       pendingCount: 0,
+      overdueCount: 0,
       inProgressCount: 0,
       notEvaluatedCount: 0,
       noShowCount: 0,
       evaluatedProjectCount: 0,
       evaluatorCount: 0,
     });
+  });
+
+  it("atrasadas saem de pendentes e viram overdueCount (subconjunto das não iniciadas)", () => {
+    const dashboard = computeLiveDashboard(rows, 4, 2);
+    expect(dashboard.pendingCount).toBe(1);
+    expect(dashboard.overdueCount).toBe(2);
+    expect(computeLiveDashboard(rows, 4, 99).pendingCount).toBe(0); // nunca negativo
   });
 
   it("linha com contagem 0 não conta como projeto", () => {

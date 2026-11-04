@@ -1,6 +1,7 @@
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { EventLiveDashboardStats } from "../dtos/eventLive.dto";
-import { computeLiveDashboard } from "../helpers/eventLive.helper";
+import { loadAvailabilityContext } from "@domains/evaluations/services/availabilityContext.service";
+import { computeLiveDashboard, countOverdueEvaluations } from "../helpers/eventLive.helper";
 
 /**
  * Contadores do painel do live — compartilhado pelo `GET /live` e pelo `event:progress` (mesma conta nos dois).
@@ -8,9 +9,11 @@ import { computeLiveDashboard } from "../helpers/eventLive.helper";
  * avaliações) não puxar o grafo do ciclo de vida.
  */
 export const loadLiveDashboard = async (eventId: string): Promise<EventLiveDashboardStats> => {
-  const [rows, evaluatorCount] = await Promise.all([
+  const [rows, evaluatorCount, notStarted] = await Promise.all([
     EvaluationsRepository.aggregateStatusByProjectForEvent(eventId),
     EvaluationsRepository.countDistinctEvaluatorsForEvent(eventId),
+    EvaluationsRepository.aggregateNotStartedByAssignmentForEvent(eventId),
   ]);
-  return computeLiveDashboard(rows, evaluatorCount);
+  const windows = await loadAvailabilityContext(notStarted.map((row) => row.formAssignmentId));
+  return computeLiveDashboard(rows, evaluatorCount, countOverdueEvaluations(notStarted, windows, new Date()));
 };

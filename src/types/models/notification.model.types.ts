@@ -16,6 +16,7 @@ export interface INotification <T extends NotificationType = NotificationType> {
   read: boolean;
   readAt: Date | null;
   requiresAction: boolean;
+  liveOnly?: boolean;
   content: NotificationContentMap[T];
   createdAt: Date;
   updatedAt?: Date;

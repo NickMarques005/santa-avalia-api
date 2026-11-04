@@ -31,8 +31,10 @@ export const findEventSessionsPaged = async (opts: {
   limit: number;
   search?: string;
   status?: EventSessionStatus;
+  /** true = só desatualizadas; false = só as atuais; ausente = todas. */
+  orphaned?: boolean;
 }) => {
-  const { eventId, page, limit, search, status } = opts;
+  const { eventId, page, limit, search, status, orphaned } = opts;
   const skip = (page - 1) * limit;
   const now = new Date();
   const baseQuery = { eventId: new Types.ObjectId(eventId) };
@@ -44,6 +46,10 @@ export const findEventSessionsPaged = async (opts: {
   }
   if (status) {
     conditions.push(statusMatch(status, now));
+  }
+  if (orphaned !== undefined) {
+    // `$ne: true` (e não `false`) — documentos antigos podem não ter o campo gravado.
+    conditions.push(orphaned ? { orphaned: true } : { orphaned: { $ne: true } });
   }
   const filterQuery = conditions.length > 1 ? { $and: conditions } : baseQuery;
 
@@ -63,6 +69,7 @@ export const findEventSessionsPaged = async (opts: {
             },
           },
           ended: { $sum: { $cond: [{ $lt: ["$endsAt", now] }, 1, 0] } },
+          orphaned: { $sum: { $cond: [{ $eq: ["$orphaned", true] }, 1, 0] } },
         },
       },
     ]).exec(),
@@ -74,6 +81,7 @@ export const findEventSessionsPaged = async (opts: {
     upcoming: countsResult?.upcoming ?? 0,
     ongoing: countsResult?.ongoing ?? 0,
     ended: countsResult?.ended ?? 0,
+    orphaned: countsResult?.orphaned ?? 0,
   };
 
   return { items, total, page, limit, totalPages: Math.ceil(total / limit), counts };
@@ -82,6 +90,17 @@ export const findEventSessionsPaged = async (opts: {
 /** Todas as sessões do evento — usado pela reconciliação ao regenerar (RDN §6). */
 export const findAllEventSessionsByEventId = (eventId: string) =>
   EventSessionModel.find({ eventId: new Types.ObjectId(eventId) }).exec();
+
+export const countEventSessionsByEventId = (eventId: string) =>
+  EventSessionModel.countDocuments({ eventId: new Types.ObjectId(eventId) }).exec();
+
+/** Sessões desatualizadas do evento (só o necessário para a prontidão de publicação). */
+export const findOrphanedEventSessionsByEventId = (eventId: string) =>
+  EventSessionModel.find({ eventId: new Types.ObjectId(eventId), orphaned: true })
+    .select("title date startsAt")
+    .sort({ startsAt: 1 })
+    .lean()
+    .exec();
 
 export const findEventSessionsByIds = (ids: Array<string | Types.ObjectId>) =>
   ids.length ? EventSessionModel.find({ _id: { $in: ids } }).lean().exec() : Promise.resolve([]);
@@ -105,6 +124,8 @@ export const EventSessionRepository = {
   findById: findEventSessionById,
   findPaged: findEventSessionsPaged,
   findAllByEventId: findAllEventSessionsByEventId,
+  countByEventId: countEventSessionsByEventId,
+  findOrphanedByEventId: findOrphanedEventSessionsByEventId,
   findByIds: findEventSessionsByIds,
   updateById: updateEventSessionById,
   markOrphaned: markEventSessionsOrphaned,

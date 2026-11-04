@@ -1,10 +1,13 @@
 import { NotificationService } from "@domains/notifications/services/notification.service";
 import type { NotificationTrigger } from "@domains/notifications/policy/notificationPolicy";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
+import { findUserIdsByRoles } from "@domains/users/repositories/user.repository";
 import { EVALUATION_PENDING_STATUSES } from "@app-types/models/evaluation.model.types";
+import { findProjectAuthorsByEvent } from "@domains/projects/services/projectAuthors.service";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
 import { formatEventDateTime } from "../helpers/eventDateFormat.helper";
 import { ENDING_SOON_LEAD_MS, toDate } from "../helpers/eventLifecyclePlan.helper";
+import { resolveEventSettings } from "../helpers/resolveEventSettings";
 
 /**
  * Notificações do ciclo de vida agendado (matriz D3: #7 a #13). Só decide QUEM recebe e COM QUE gatilho; os
@@ -27,8 +30,15 @@ interface Audience {
   everyone: string[];
 }
 
+/** Organizadores + membros cujo cargo (da conta) está em `notifications.notifyRoles` — quem recebe os avisos de gestão. */
+const resolveOrganizers = async (event: AcademicEvent): Promise<string[]> => {
+  const { notifyRoles } = resolveEventSettings(event.settings).notifications;
+  const byRole = await findUserIdsByRoles((event.memberIds ?? []).map(String), notifyRoles ?? []);
+  return unique([...(event.organizerIds ?? []).map(String), ...byRole]);
+};
+
 const resolveAudience = async (event: AcademicEvent): Promise<Audience> => {
-  const organizers = unique((event.organizerIds ?? []).map(String));
+  const organizers = await resolveOrganizers(event);
   const evaluators = unique(await EvaluationsRepository.findEvaluatorIdsByEvent(event.id));
   const everyone = unique([...(event.memberIds ?? []).map(String), ...organizers, ...evaluators]);
   return { organizers, evaluators, everyone };
@@ -40,6 +50,8 @@ interface NotificationDraft {
   title: string;
   message: string;
   dedupeKey: string;
+  /** Contexto extra para o front rotear o clique (ex.: projeto do #21). */
+  metadata?: Record<string, unknown>;
 }
 
 const send = async (
@@ -65,6 +77,7 @@ const send = async (
           eventId: event.id,
           eventName: event.name,
           eventDate: event.effectiveStartAt ?? undefined,
+          ...(draft.metadata ? { metadata: draft.metadata } : {}),
           actor: opts.actor
             ? { id: opts.actor.id, name: opts.actor.name, avatarUrl: opts.actor.avatarUrl ?? undefined }
             : undefined,
@@ -95,12 +108,22 @@ export const notifyEventStarted = async (
   const priority = unique([...audience.organizers, ...audience.evaluators]);
   const others = audience.everyone.filter((userId) => !priority.includes(userId));
 
-  await send(event, priority, { trigger: "event_started", subType, title: "Evento em andamento", message, dedupeKey }, opts);
-  await send(event, others, { trigger: "event_started_info", subType, title: "Evento em andamento", message, dedupeKey }, opts);
+  // `progressKey` coloca o aviso no mesmo fluxo de "visto" dos marcos do evento: o front mostra o popup "O evento
+  // começou" (em vez de toast), uma vez, e marca como visto ao dispensar. Imagem/local alimentam o banner do popup.
+  const metadata = {
+    progressKey: "event-started",
+    kind: "event_started",
+    imageUrl: event.image?.url ?? null,
+    locationName: event.location?.name ?? null,
+  };
+
+  await send(event, priority, { trigger: "event_started", subType, title: "Evento em andamento", message, dedupeKey, metadata }, opts);
+  await send(event, others, { trigger: "event_started_info", subType, title: "Evento em andamento", message, dedupeKey, metadata }, opts);
 };
 
 /** #7 (24h, todos os envolvidos — in-app) e #8 (1h, organizadores e avaliadores — push). */
 export const notifyEventReminder = async (event: AcademicEvent, kind: "24h" | "1h") => {
+  if (!resolveEventSettings(event.settings).notifications.reminders.beforeStart) return;
   const audience = await resolveAudience(event);
   const start = toDate(event.effectiveStartAt);
   if (!start) return;
@@ -159,6 +182,7 @@ export const summarizePendingEvaluations = async (eventId: string): Promise<Pend
  * o organizador recebe o resumo. Sem nenhuma pendência não há o que avisar.
  */
 export const notifyEventEndingSoon = async (event: AcademicEvent) => {
+  if (!resolveEventSettings(event.settings).notifications.reminders.endingSoon) return;
   const end = toDate(event.extendedEndAt) ?? toDate(event.effectiveEndAt);
   const summary = await summarizePendingEvaluations(event.id);
   if (!end || summary.total === 0) return;
@@ -179,7 +203,7 @@ export const notifyEventEndingSoon = async (event: AcademicEvent) => {
     ),
   );
 
-  const organizers = unique((event.organizerIds ?? []).map(String));
+  const organizers = await resolveOrganizers(event);
   await send(event, organizers, {
     trigger: "event_ending_soon",
     subType: "ending_soon",
@@ -270,6 +294,57 @@ export const notifyEventCancelled = async (
   );
 };
 
+/**
+ * #19 — resultados publicados (organizadores, membros, avaliadores e as contas AUTORAS dos projetos — o e-mail do
+ * integrante é o da conta) e #21 — feedback disponível, só para as contas autoras de projetos com ao menos uma
+ * avaliação válida com comentário. Um aviso de cada tipo por pessoa; a dedupeKey não inclui o horário da
+ * publicação (e o chamador só notifica na 1ª publicação do evento).
+ */
+export const notifyResultsPublished = async (
+  event: AcademicEvent,
+  opts: { actor?: LifecycleActor; excludeUserId?: string | null },
+) => {
+  const [audience, authors, projectIdsWithFeedback] = await Promise.all([
+    resolveAudience(event),
+    findProjectAuthorsByEvent(event.id),
+    EvaluationsRepository.findProjectIdsWithFeedback(event.id),
+  ]);
+
+  await send(
+    event,
+    unique([...audience.everyone, ...authors.flatMap((author) => author.userIds)]),
+    {
+      trigger: "results_published",
+      subType: "results_published",
+      title: "Resultados publicados",
+      message: `Os resultados do evento "${event.name}" já estão disponíveis.`,
+      dedupeKey: `results-published:${event.id}`,
+    },
+    opts,
+  );
+
+  const withFeedback = new Set(projectIdsWithFeedback);
+  await Promise.allSettled(
+    authors
+      .filter((author) => author.userIds.length > 0 && withFeedback.has(author.projectId))
+      .map((author) =>
+        send(
+          event,
+          author.userIds,
+          {
+            trigger: "feedback_available",
+            subType: "feedback_available",
+            title: "Você recebeu feedback",
+            message: `Os avaliadores deixaram comentários sobre o projeto "${author.name}" no evento "${event.name}".`,
+            dedupeKey: `feedback-available:${event.id}:${author.projectId}`,
+            metadata: { projectId: author.projectId, projectName: author.name, projectSlug: author.slug },
+          },
+          opts,
+        ),
+      ),
+  );
+};
+
 /** #13 — a transição automática falhou depois de esgotar as tentativas: avisa os organizadores (in-app). */
 export const notifyLifecycleFailure = async (
   event: AcademicEvent,
@@ -293,6 +368,7 @@ export const EventLifecycleNotifications = {
   notifyEventCompleted,
   notifyEventExtended,
   notifyEventCancelled,
+  notifyResultsPublished,
   notifyLifecycleFailure,
   summarizePendingEvaluations,
 };

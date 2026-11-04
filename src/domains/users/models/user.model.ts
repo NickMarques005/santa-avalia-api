@@ -12,6 +12,17 @@ const UserSchema = new Schema<UserDocument>(
     email: { type: String, required: true, unique: true },
     role: { type: String, enum: Object.values(USER_ROLE_ENUM), required: true },
     isEmailVerified: { type: Boolean, default: false },
+    /** Perfil privado: terceiros só veem nome, @username e foto (ver profileAccess.helper). */
+    isProfilePrivate: { type: Boolean, default: false },
+    /** "Sobre" público do perfil — limites de tamanho/URL validados no DTO (UpdateProfileSchema). */
+    about: {
+      bio: { type: String, default: "" },
+      institution: { type: String, default: "" },
+      position: { type: String, default: "" },
+      lattesUrl: { type: String, default: "" },
+      linkedinUrl: { type: String, default: "" },
+      websiteUrl: { type: String, default: "" },
+    },
     avatar: { type: String, default: "" },
     avatarId: { type: String, default: null },
     isDeleted: { type: Boolean, default: false },
@@ -24,6 +35,12 @@ const UserSchema = new Schema<UserDocument>(
       welcome: {
         completedAt: { type: Date, default: null },
       },
+    },
+    /** Último aceite dos Termos de Uso e da Política de Privacidade (versões em users/constants/legalVersions). */
+    legal: {
+      termsVersion: { type: String, default: null },
+      privacyVersion: { type: String, default: null },
+      acceptedAt: { type: Date, default: null },
     },
   },
   { timestamps: true }

@@ -21,7 +21,6 @@ export const findAllProjects = async () => {
 type ProjectQueryOpts = {
   search?: string;
   eventId?: string | null;
-  status?: string | null;
   disciplineId?: string | null;
   isPublished?: boolean | null;
   excludeIds?: string[] | null;
@@ -31,7 +30,6 @@ type ProjectQueryOpts = {
 const buildProjectQuery = ({
   search = "",
   eventId,
-  status,
   disciplineId,
   isPublished,
   excludeIds,
@@ -40,7 +38,6 @@ const buildProjectQuery = ({
   const query: FilterQuery<ProjectDocument> = { isDeleted: false };
 
   if (eventId) query.eventId = eventId;
-  if (status) query.status = status;
   if (disciplineId) query.disciplineIds = disciplineId;
   if (isPublished != null) query.isPublished = isPublished;
 
@@ -68,10 +65,8 @@ const buildProjectQuery = ({
 
 /**
  * Mapeia um sort canônico (recent/nameAsc/nameDesc) para o objeto usado pelo
- * mongoose .sort(). "grade" fica de fora — depende de `totalGrade`, que
- * ainda não é persistido em `Project` (Tarefa 4/Evaluation); até lá, cai no
- * sort default (mesmo tratamento dado a `status`, aceito mas sem efeito
- * observável enquanto o campo não é calculado de verdade).
+ * mongoose .sort(). "grade" ordena por `totalGrade` (denormalizado pela consolidação — Fase 4b): maior nota primeiro,
+ * sem nota por último. `status` é aceito mas sem efeito (derivado, não persistido).
  */
 const mapProjectSortToDatabase = (sort?: string | null): Record<string, SortOrder> | undefined => {
   switch (sort) {
@@ -81,6 +76,8 @@ const mapProjectSortToDatabase = (sort?: string | null): Record<string, SortOrde
       return { name: 1, _id: 1 };
     case "nameDesc":
       return { name: -1, _id: -1 };
+    case "grade":
+      return { totalGrade: -1, _id: -1 };
     default:
       return undefined;
   }
@@ -90,10 +87,10 @@ const mapProjectSortToDatabase = (sort?: string | null): Record<string, SortOrde
 export const findProjectsPaged = async (
   opts: ProjectQueryOpts & { page?: number; limit?: number; skip?: number; sort?: string | null },
 ) => {
-  const { eventId, status, disciplineId, search, sort, isPublished, excludeIds, ids, page = 1, limit = 10 } = opts;
+  const { eventId, disciplineId, search, sort, isPublished, excludeIds, ids, page = 1, limit = 10 } = opts;
   const skip = opts.skip ?? (page - 1) * limit;
 
-  const query = buildProjectQuery({ search, eventId, status, disciplineId, isPublished, excludeIds, ids });
+  const query = buildProjectQuery({ search, eventId, disciplineId, isPublished, excludeIds, ids });
 
   const [items, total] = await Promise.all([
     ProjectModel.find(query)
@@ -199,4 +196,16 @@ export const ProjectRepository = {
   findByLeaderId: findProjectsByLeader,
   setArchived,
   addDisciplineToProject,
+};
+
+/** Total de projetos ativos por evento numa agregação só — `AcademicEvent.projectIds` não é populado. */
+export const countProjectsByEventIds = async (
+  eventIds: Array<string | Types.ObjectId>,
+): Promise<Map<string, number>> => {
+  if (eventIds.length === 0) return new Map();
+  const rows = await ProjectModel.aggregate<{ _id: Types.ObjectId; total: number }>([
+    { $match: { eventId: { $in: eventIds.map((id) => new Types.ObjectId(String(id))) }, isDeleted: false } },
+    { $group: { _id: "$eventId", total: { $sum: 1 } } },
+  ]);
+  return new Map(rows.map((row) => [String(row._id), row.total]));
 };

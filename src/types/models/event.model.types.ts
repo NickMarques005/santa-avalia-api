@@ -22,6 +22,14 @@ export interface IEventLifecycleState {
   startEffectsDoneAt?: Date | null;
   /** Idem para o encerramento (formulários arquivados, relatórios `on_event_complete`, notificações). */
   endEffectsDoneAt?: Date | null;
+  /** Resultados congelados no encerramento (Fase 5): recálculo final + snapshot de fechamento concluídos — set-once. Depois dele, mudança de nota = "revisado". */
+  rankFrozenAt?: Date | null;
+  /** Resultados liberados pelo organizador (Fase 6) — decisão separada do encerramento; reversível ("retirar"). Só evento `completed`. */
+  resultsPublishedAt?: Date | null;
+  /** Quem liberou (informativo; o histórico completo fica nas EventActivity `event-results-*`). */
+  resultsPublishedBy?: Types.ObjectId | string | null;
+  /** Avisos #19/#21 já disparados (set-once): retirar e republicar os resultados não notifica de novo. */
+  resultsNoticeSentAt?: Date | null;
   /** Última vez que os jobs BullMQ foram (re)criados a partir do Mongo. */
   jobsSyncedAt?: Date | null;
   /** Última transição automática que falhou após esgotar as tentativas — some quando a transição conclui. */

@@ -1,4 +1,4 @@
-import { ConflictError, NotFoundError } from "@utils/errors";
+import { ConflictError, NotFoundError, userSafeMessage } from "@utils/errors";
 import { TemplateDisciplineRepository } from "../repositories/template-discipline.repository";
 import { TemplateDiscipline, TemplateVisibility } from "@app-types/features/template/template.types";
 import { AcademicResponsible } from "@app-types/shared/academicResponsible.types";
@@ -325,7 +325,7 @@ export const bulkArchiveTemplatesService = async (
       await archiveTemplateService(id, actorId, isAdmin);
       archived.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao arquivar template" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao arquivar template") });
     }
   }
 
@@ -346,7 +346,7 @@ export const bulkDeleteTemplatesService = async (
       await deleteTemplateService(id, actorId, isAdmin, hard);
       deleted.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao remover template" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao remover template") });
     }
   }
 

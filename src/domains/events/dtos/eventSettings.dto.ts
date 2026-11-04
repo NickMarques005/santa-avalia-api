@@ -10,6 +10,7 @@ import {
   EventFormBuilderSettingsSchema,
   EventFeedbackSettingsSchema,
   EventCollaborationSettingsSchema,
+  EventReportsSettingsSchema,
 } from "../validations/event.settings.schema";
 
 // Validação da estrutura das configurações do evento
@@ -25,6 +26,7 @@ export const UpdateEventSettingsDto = z.object({
   formBuilder: EventFormBuilderSettingsSchema,
   feedback: EventFeedbackSettingsSchema,
   collaboration: EventCollaborationSettingsSchema,
+  reports: EventReportsSettingsSchema,
 });
 
 export type UpdateEventSettingsInput = z.infer<typeof UpdateEventSettingsDto>;

@@ -12,7 +12,7 @@ import { FormAssignmentRepository } from "@domains/formAssignments/repositories/
 import { FormAssignmentService } from "@domains/formAssignments/services/formAssignment.service";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, userSafeMessage } from "@utils/errors";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { withFormSnapshotUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
 import { createEntityFormatter } from "@utils/helpers/format/entityFormatter.helper";
@@ -39,7 +39,10 @@ import { Types } from "mongoose";
 import crypto from "crypto";
 import { resolveImageField, resolveFormSnapshotField, syncSectionImages, referenceSectionImages, referenceSingleImage } from "../helpers/syncSectionImages.helper";
 import { normalizeFormSections } from "../helpers/normalizeFormContent.helper";
+import { collectFormFlowIssues, FlowIssueSection } from "../helpers/formFlowIssues.helper";
+import { collectQuestionConfigIssues, ConfigIssueQuestion } from "../helpers/questionConfigIssues.helper";
 import {
+  assertFormNotClosed,
   assertFormStructureEditable,
   isFormStructureLocked,
   pickScoringSettings,
@@ -48,6 +51,7 @@ import { flushActiveFormDoc, syncFormDocLock } from "@resources/yjs/formYjsDoc";
 import { decrementAssetReference } from "@domains/assets/services/asset.service";
 import { extractImageIdsFromDocument } from "@domains/assets/helpers/extractImageIdsFromDocument.helper";
 import * as formBuilderPresenceStore from "@resources/socket/presence/formBuilderPresence.store";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 /**
  * `sectionsCount`/`fieldCount` nunca são persistidos — computados aqui pra
@@ -84,6 +88,25 @@ const enrichWithProjects = async (items: Form[]): Promise<Form[]> => {
       : new Map<string, FormLinkedProjectSummary[]>();
   return items.map((item) => ({ ...item, projects: projectsByForm.get(item.id) ?? [] }));
 };
+
+/**
+ * Enriquece itens `type:"event"` com `responsesCount` (avaliações concluídas
+ * do form, 1 aggregate pro lote). Só nas leituras de GESTÃO (listagem e
+ * detalhe) — a leitura do Form Builder (`assertFormViewAccess`) não usa e não
+ * paga a query. Forms `single` não têm avaliações: ficam sem o campo.
+ */
+const enrichWithResponsesCount = async (items: Form[]): Promise<Form[]> => {
+  const eventFormIds = items.filter((i) => i.type === "event").map((i) => i.id);
+  if (eventFormIds.length === 0) return items;
+  const countByForm = await EvaluationsRepository.countCompletedByForms(eventFormIds);
+  return items.map((item) =>
+    item.type === "event" ? { ...item, responsesCount: countByForm.get(item.id) ?? 0 } : item,
+  );
+};
+
+/** Join de gestão: projetos vinculados + quantidade de respostas. */
+const enrichForManagement = async (items: Form[]): Promise<Form[]> =>
+  enrichWithResponsesCount(await enrichWithProjects(items));
 
 /**
  * Form ligado a projeto PUBLICADO fica congelado quanto a excluir/arquivar/
@@ -146,7 +169,8 @@ type ListOpts = {
   limit?: number;
   ids?: string[] | null;
   editorId?: string | null;
-  publicOrOwnedBy?: string | null;
+  visibleTo?: { ownerId: string; eventIds: string[] } | null;
+  publicOnly?: boolean | null;
   ownerIdOrEventIds?: { ownerId: string | null; eventIds: string[] } | null;
   excludeId?: string | null;
 };
@@ -238,7 +262,7 @@ export const createFormService = async (opts: CreateOpts): Promise<Form> => {
 
   const created = await FormRepository.create(payload);
   const formOut = fmt<Form>(created);
-  notifyFormChange(formOut, createdBy, "form_created", "form-created", `Formulário "${formOut.title}" foi criado.`);
+  notifyFormChange(formOut, createdBy, "form_created", "form-created", `Formulário ${bold(formOut.title)} foi criado.`);
   // forms (EventMainTask) pode ter virado true com essa criação — só se for form de evento.
   if (formOut.eventId) checkAndNotifyMainTaskProgress(formOut.eventId, createdBy);
   return formOut;
@@ -264,19 +288,20 @@ export const listFormsService = async ({
   limit = 10,
   ids = null,
   editorId = null,
-  publicOrOwnedBy = null,
+  visibleTo = null,
+  publicOnly = null,
   ownerIdOrEventIds = null,
   excludeId = null,
 }: ListOpts): Promise<ListResult> => {
   const skip = (page - 1) * limit;
-  const baseOpts = { search, type, eventId, eventIds, ownerId, status, visibility, needsAttention, ids, editorId, publicOrOwnedBy, ownerIdOrEventIds, excludeId };
+  const baseOpts = { search, type, eventId, eventIds, ownerId, status, visibility, needsAttention, ids, editorId, visibleTo, publicOnly, ownerIdOrEventIds, excludeId };
 
   if (sort === "mostFields") {
     const all = await FormRepository.findAllForComputedSort(baseOpts);
     const sorted = [...all].sort((a, b) => countFormFields(b) - countFormFields(a));
     const total = sorted.length;
     return {
-      items: await enrichWithProjects(sorted.slice(skip, skip + limit).map((f) => fmt<Form>(f))),
+      items: await enrichForManagement(sorted.slice(skip, skip + limit).map((f) => fmt<Form>(f))),
       total,
       page,
       limit,
@@ -289,7 +314,7 @@ export const listFormsService = async ({
     FormRepository.count(baseOpts),
   ]);
   return {
-    items: await enrichWithProjects(rawItems.map((f) => fmt<Form>(f))),
+    items: await enrichForManagement(rawItems.map((f) => fmt<Form>(f))),
     total,
     page,
     limit,
@@ -337,7 +362,11 @@ const enrichWithCreatedBy = async <T extends { createdBy?: string | null }>(
   }));
 };
 
-type MyFormsScope = "individual" | "project" | "all";
+/**
+ * `all` = públicos ou meus; `mine` = tudo que sou dono (avulso e de evento); `individual` = só os avulsos meus (usado ao
+ * escolher um form para o evento); `project` = forms dos eventos de que participo; `public` = públicos publicados de qualquer dono.
+ */
+type MyFormsScope = "individual" | "project" | "all" | "mine" | "public";
 
 type ListMyFormsOpts = {
   uid: string;
@@ -359,12 +388,10 @@ type ListMyFormsOpts = {
  * Agrega os 3 escopos de "Meus Formulários" (RDN Fase G, 2.2):
  * - `individual`: exatamente `GET /forms` de hoje (`ownerId: uid, type: "single"`).
  * - `project`: forms `event` de todos os eventos em que o usuário é membro.
- * - `all`: forms `visibility:"public"` + `status:"published"` de qualquer
- *   dono, cross-evento, MAIS os do próprio requester em qualquer status
- *   (rascunho incluso) — nunca o rascunho de outro usuário, mesmo que já
- *   esteja marcado `public` (ver `publicOrOwnedBy` em FormRepository); nunca
- *   inclui `unlisted` de terceiros (visibilidade não listada, só acessível
- *   por link direto).
+ * - `all`: a união do que o usuário vê — os próprios (qualquer status), os `event` dos eventos de que
+ *   participa e os `visibility:"public"` + `status:"published"` de qualquer dono (ver `visibleTo` em FormRepository);
+ *   nunca o rascunho público de terceiros fora dos seus eventos, nem `unlisted` de terceiros (só por link direto).
+ * - `mine`: tudo de que é dono (avulso e de evento). `public`: o catálogo público de qualquer dono.
  * `counts` roda os 3 escopos em paralelo sempre, independente do `scope`
  * ativo, pro toggle de abas no frontend não precisar de 3 requisições — nunca
  * aplica `editedByMe` (é só um filtro extra da listagem ativa, não do badge).
@@ -378,7 +405,7 @@ export const listMyFormsService = async ({
   page = 1,
   limit = 10,
   editedByMe = false,
-}: ListMyFormsOpts): Promise<ListResult & { counts: Record<MyFormsScope, number> }> => {
+}: ListMyFormsOpts): Promise<ListResult & { counts: Record<MyFormsScope, number>; statusCounts: Record<"draft" | "published" | "archived" | "closed", number> }> => {
   const requesterOid = await resolveUserObjectId(uid);
   const ownerId = requesterOid ? String(requesterOid) : uid;
   const eventIds = requesterOid ? await findEventIdsForMember(requesterOid) : [];
@@ -386,14 +413,20 @@ export const listMyFormsService = async ({
   const scopedOpts: Record<MyFormsScope, ListOpts> = {
     individual: { type: "single", ownerId },
     project: { type: "event", eventIds, editorId: editedByMe ? ownerId : null },
-    all: { publicOrOwnedBy: ownerId },
+    all: { visibleTo: { ownerId, eventIds } },
+    mine: { ownerId },
+    public: { publicOnly: true },
   };
 
-  const [activeResult, individualCount, projectCount, allCount] = await Promise.all([
+  const [activeResult, individualCount, projectCount, allCount, mineCount, publicCount, statusCounts] = await Promise.all([
     listFormsService({ ...scopedOpts[scope], search, status, sort, page, limit }),
     FormRepository.count({ type: "single", ownerId }),
     FormRepository.count({ type: "event", eventIds }),
-    FormRepository.count({ publicOrOwnedBy: ownerId }),
+    FormRepository.count({ visibleTo: { ownerId, eventIds } }),
+    FormRepository.count({ ownerId }),
+    FormRepository.count({ publicOnly: true }),
+    // Só do escopo ativo e sem `status`/`search`: os chips de status mostram o total de cada status da aba.
+    FormRepository.countByStatus(scopedOpts[scope]),
   ]);
 
   const withEventNames = await enrichWithEventNames(activeResult.items);
@@ -402,7 +435,8 @@ export const listMyFormsService = async ({
   return {
     ...activeResult,
     items: items as unknown as Form[],
-    counts: { individual: individualCount, project: projectCount, all: allCount },
+    counts: { individual: individualCount, project: projectCount, all: allCount, mine: mineCount, public: publicCount },
+    statusCounts,
   };
 };
 
@@ -658,7 +692,7 @@ export const getFormDetailService = async (
   Omit<Form, "sections"> & { sections: FormSectionSummaryDto[]; recentActivity: EventActivityLogEntry[] }
 > => {
   const form = await assertEventFormOwnership(formId, eventId);
-  const [enrichedForm] = await enrichWithProjects([form]);
+  const [enrichedForm] = await enrichForManagement([form]);
   const recentActivity = await getRecentActivityForResource(eventId, "formId", form.id);
   return {
     ...enrichedForm,
@@ -700,11 +734,13 @@ export const updateFormService = async (
 ): Promise<Form> => {
   const { settings: rawSettings, formSnapshot: rawSnapshot, ...rest } = updates;
 
-  // Estrutura só é editável em draft (ver formStructureLock.helper.ts). Metadados
-  // (título, descrição, tema, header, miniatura) passam livres em qualquer status.
-  if (rest.sections !== undefined || rest.scoring !== undefined) {
-    const lockCheck = await FormRepository.findByIdLean(id);
-    if (lockCheck) assertFormStructureEditable(lockCheck.status);
+  // Form de evento encerrado não aceita nenhuma edição. Fora isso, a estrutura só é editável em draft
+  // (ver formStructureLock.helper.ts); metadados (título, descrição, tema, header, miniatura) passam
+  // livres nos demais status.
+  const lockCheck = await FormRepository.findByIdLean(id);
+  if (lockCheck) {
+    assertFormNotClosed(lockCheck.status, "editado");
+    if (rest.sections !== undefined || rest.scoring !== undefined) assertFormStructureEditable(lockCheck.status);
   }
 
   // Remove de cada item de content os campos que não se aplicam ao seu
@@ -818,7 +854,7 @@ export const updateFormService = async (
   }
 
   const formOut = fmt<Form>(updated);
-  notifyFormChange(formOut, updatedBy, "form_updated", "form-updated", `Formulário "${formOut.title}" foi atualizado.`);
+  notifyFormChange(formOut, updatedBy, "form_updated", "form-updated", `Formulário ${bold(formOut.title)} foi atualizado.`);
   return formOut;
 };
 
@@ -828,6 +864,8 @@ export const deleteFormService = async (
   hard = false,
   opts?: { skipActivity?: boolean },
 ): Promise<Form | null> => {
+  const current = await FormRepository.findByIdLean(id);
+  if (current) assertFormNotClosed(current.status, "excluído");
   await assertFormNotLinkedToPublishedProject(id, "excluir");
   await assertFormHasNoStartedEvaluations(id);
 
@@ -850,7 +888,7 @@ export const deleteFormService = async (
     await Promise.all(imageRefs.map((ref) => decrementAssetReference(ref.imageId)));
 
     const formOut = fmt<Form>(deleted);
-    notifyFormChange(formOut, deletedBy, "form_deleted", "form-deleted", `Formulário "${formOut.title}" foi removido.`, opts);
+    notifyFormChange(formOut, deletedBy, "form_deleted", "form-deleted", `Formulário ${bold(formOut.title)} foi removido.`, opts);
     return formOut;
   }
   const deletedByOid = await resolveUserObjectId(deletedBy);
@@ -862,7 +900,7 @@ export const deleteFormService = async (
   await FormAssignmentService.cascadeUnlinkFormAssignmentsByForm(id);
 
   const formOut = fmt<Form>(deleted);
-  notifyFormChange(formOut, deletedBy, "form_deleted", "form-deleted", `Formulário "${formOut.title}" foi removido.`, opts);
+  notifyFormChange(formOut, deletedBy, "form_deleted", "form-deleted", `Formulário ${bold(formOut.title)} foi removido.`, opts);
   return formOut;
 };
 
@@ -894,7 +932,7 @@ export const deleteManyFormsService = async (
       await deleteFormService(id, deletedBy, hard, { skipActivity: true });
       deleted.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao remover formulário" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao remover formulário") });
     }
   }
 
@@ -984,7 +1022,7 @@ export const duplicateFormService = async (
   });
 
   const formOut = fmt<Form>(created);
-  notifyFormChange(formOut, createdBy, "form_created", "form-duplicated", `Formulário "${formOut.title}" foi criado por duplicação.`);
+  notifyFormChange(formOut, createdBy, "form_created", "form-duplicated", `Formulário ${bold(formOut.title)} foi criado por duplicação.`);
   // forms (EventMainTask) pode ter virado true com essa duplicação — só se for form de evento.
   if (formOut.eventId) checkAndNotifyMainTaskProgress(formOut.eventId, createdBy);
   return formOut;
@@ -1010,6 +1048,21 @@ export const publishFormService = async (
     throw new BadRequestError("Formulário precisa de ao menos 1 seção para ser publicado.");
   }
 
+  // Regras de resposta incoerentes (min > max, regex inválida...) não podem ir para o ar: o respondente ficaria
+  // sem como responder ou com uma regra que nunca vale.
+  const configIssues = collectQuestionConfigIssues(
+    form.sections.flatMap((section) => section.content.filter((content) => content.type === "question")) as ConfigIssueQuestion[],
+  );
+  if (configIssues.length > 0) {
+    throw new BadRequestError(`Corrija a configuração das perguntas antes de publicar: ${configIssues.join(" ")}`);
+  }
+
+  // Lógica condicional que aponta para pergunta/seção inexistente ou que volta no fluxo nunca decidiria nada de verdade.
+  const flowIssues = collectFormFlowIssues(form.sections as unknown as FlowIssueSection[]);
+  if (flowIssues.length > 0) {
+    throw new BadRequestError(`Corrija a lógica condicional antes de publicar: ${flowIssues.join(" ")}`);
+  }
+
   const actorOid = await resolveUserObjectId(actorId);
   const updated = await FormRepository.updateById(id, {
     status: "published",
@@ -1019,7 +1072,7 @@ export const publishFormService = async (
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
   syncFormDocLock(id, "published");
   const formOut = fmt<Form>(updated);
-  notifyFormChange(formOut, actorId, "form_published", "form-published", `Formulário "${formOut.title}" foi publicado.`, opts);
+  notifyFormChange(formOut, actorId, "form_published", "form-published", `Formulário ${bold(formOut.title)} foi publicado.`, opts);
   return formOut;
 };
 
@@ -1036,6 +1089,7 @@ export const publishFormService = async (
 export const unpublishFormService = async (id: string, actorId?: string | null): Promise<Form> => {
   const form = await FormRepository.findById(id);
   if (!form) throw new NotFoundError("Formulário não encontrado.");
+  assertFormNotClosed(form.status, "despublicado");
   if (form.status !== "published") {
     throw new ConflictError("Só é possível despublicar um formulário publicado.");
   }
@@ -1050,7 +1104,7 @@ export const unpublishFormService = async (id: string, actorId?: string | null):
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
   syncFormDocLock(id, "draft");
   const formOut = fmt<Form>(updated);
-  notifyFormChange(formOut, actorId, "form_unpublished", "form-unpublished", `Formulário "${formOut.title}" foi despublicado.`);
+  notifyFormChange(formOut, actorId, "form_unpublished", "form-unpublished", `Formulário ${bold(formOut.title)} foi despublicado.`);
   return formOut;
 };
 
@@ -1058,16 +1112,15 @@ export const unpublishFormService = async (id: string, actorId?: string | null):
 export const archiveFormService = async (
   id: string,
   actorId?: string | null,
-  // `bypassPublishedProjectGuard`: só o job de encerramento do evento (archivePublishedEventFormsService)
-  // — ao fim do evento as avaliações já estão travadas, então os forms arquivam mesmo com projeto publicado.
-  opts?: { skipActivity?: boolean; bypassPublishedProjectGuard?: boolean },
+  opts?: { skipActivity?: boolean },
 ): Promise<Form> => {
   const form = await FormRepository.findById(id);
   if (!form) throw new NotFoundError("Formulário não encontrado.");
+  assertFormNotClosed(form.status, "arquivado");
   if (form.status !== "published") {
     throw new ConflictError("Só é possível arquivar um formulário publicado.");
   }
-  if (!opts?.bypassPublishedProjectGuard) await assertFormNotLinkedToPublishedProject(id, "arquivar");
+  await assertFormNotLinkedToPublishedProject(id, "arquivar");
 
   const updated = await FormRepository.updateById(id, {
     status: "archived",
@@ -1076,7 +1129,7 @@ export const archiveFormService = async (
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
   syncFormDocLock(id, "archived");
   const formOut = fmt<Form>(updated);
-  notifyFormChange(formOut, actorId, "form_archived", "form-archived", `Formulário "${formOut.title}" foi arquivado.`, opts);
+  notifyFormChange(formOut, actorId, "form_archived", "form-archived", `Formulário ${bold(formOut.title)} foi arquivado.`, opts);
   return formOut;
 };
 
@@ -1090,7 +1143,6 @@ export const archiveManyFormsService = async (
   ids: string[],
   eventId: string,
   actorId?: string | null,
-  opts?: { bypassPublishedProjectGuard?: boolean },
 ): Promise<ArchiveManyFormsResult> => {
   const archived: string[] = [];
   const failed: { id: string; reason: string }[] = [];
@@ -1098,10 +1150,10 @@ export const archiveManyFormsService = async (
   for (const id of ids) {
     try {
       await assertEventFormOwnership(id, eventId);
-      await archiveFormService(id, actorId, { skipActivity: true, ...opts });
+      await archiveFormService(id, actorId, { skipActivity: true });
       archived.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao arquivar formulário" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao arquivar formulário") });
     }
   }
 
@@ -1142,7 +1194,7 @@ export const publishManyFormsService = async (
       await publishFormService(id, actorId, { skipActivity: true });
       published.push(id);
     } catch (err: any) {
-      failed.push({ id, reason: err?.message || "Erro ao publicar formulário" });
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao publicar formulário") });
     }
   }
 
@@ -1160,20 +1212,26 @@ export const publishManyFormsService = async (
 };
 
 /**
- * Chamado por `eventScheduleLifecycleProcessor` (job `event-end`), ANTES da
- * transição do evento pra `completed` — arquiva todos os forms `event`
- * publicados daquele evento, sem ação manual do organizador (RDN
- * Relatórios §16 / "Tarefa 6" — job de encerramento). Forms em `draft`
- * ficam de fora (não fazem parte do fluxo "publicado, respostas
- * preservadas") — `archiveManyFormsService` já lida com isso sozinho,
- * jogando cada um pra `failed` sem abortar o lote.
+ * Chamado no encerramento do evento, ANTES da transição pra `completed` — passa todos os forms `event`
+ * publicados do evento para `closed`: foram usados nas avaliações e não mudam mais (nem editar, arquivar ou
+ * excluir). Respostas preservadas. Forms em `draft` ficam de fora; é idempotente (só pega os `published`).
+ * Só emite o socket de cada form — o encerramento do evento já registra a activity.
  */
-export const archivePublishedEventFormsService = async (eventId: string, actorId?: string | null): Promise<ArchiveManyFormsResult> => {
+export const closePublishedEventFormsService = async (eventId: string): Promise<string[]> => {
   const forms = await FormRepository.findAllForComputedSort({ eventId, type: "event", status: "published" });
-  if (forms.length === 0) return { archived: [], failed: [] };
+  const closed: string[] = [];
 
-  const ids = forms.map((f: any) => String(f._id));
-  return archiveManyFormsService(ids, eventId, actorId, { bypassPublishedProjectGuard: true });
+  for (const form of forms) {
+    const id = String((form as any)._id);
+    const updated = await FormRepository.updateById(id, { status: "closed", isPublished: false });
+    if (!updated) continue;
+    syncFormDocLock(id, "closed");
+    const formOut = fmt<Form>(updated);
+    notifyFormChange(formOut, null, "form_updated", "form-updated", `Formulário ${bold(formOut.title)} foi encerrado.`, { skipActivity: true });
+    closed.push(id);
+  }
+
+  return closed;
 };
 
 /** `archived → draft`. Nunca volta direto pra `published`. */
@@ -1191,7 +1249,7 @@ export const restoreFormService = async (id: string, actorId?: string | null): P
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
   syncFormDocLock(id, "draft");
   const formOut = fmt<Form>(updated);
-  notifyFormChange(formOut, actorId, "form_restored", "form-restored", `Formulário "${formOut.title}" foi restaurado para rascunho.`);
+  notifyFormChange(formOut, actorId, "form_restored", "form-restored", `Formulário ${bold(formOut.title)} foi restaurado para rascunho.`);
   return formOut;
 };
 
@@ -1300,43 +1358,81 @@ export const getFormBuilderStatsService = async (_uid: string) => {
   };
 };
 
-/**
- * Stats do banner da FormsOverviewPage ("Meus Formulários") — escopadas ao
- * usuário autenticado, cobrindo os dois tipos de form que ele "possui":
- * `single` (`ownerId` = ele) e `event` (dos eventos em que ele é membro —
- * mesmo critério de "projeto" usado em `listMyFormsService`/`counts.project`,
- * não só os que ele criou dentro do evento).
- * `totalResponsesCount` fica fixo em 0: não existe hoje nenhum model de
- * resposta/submissão vinculado a Form (`Evaluation` ainda não tem `formId`
- * nem `Answer` existe) — depende da Fase 3 (ver memória
- * project_event_lifecycle_phase2_deferred).
- */
-export const getFormsUserStatsService = async (uid: string) => {
-  const requesterOid = await resolveUserObjectId(uid);
-  const ownerId = requesterOid ? String(requesterOid) : uid;
-  const eventIds = requesterOid ? await findEventIdsForMember(requesterOid) : [];
+const OVERVIEW_WINDOW_DAYS = 14;
+const OVERVIEW_STALE_DRAFT_DAYS = 14;
+const OVERVIEW_TIMEZONE = "America/Sao_Paulo";
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-  const [
-    publishedIndividual,
-    publishedProject,
-    draftsIndividual,
-    draftsProject,
-    archivedIndividual,
-    archivedProject,
-  ] = await Promise.all([
-    FormRepository.count({ type: "single", ownerId, status: "published" }),
-    FormRepository.count({ type: "event", eventIds, status: "published" }),
-    FormRepository.count({ type: "single", ownerId, status: "draft" }),
-    FormRepository.count({ type: "event", eventIds, status: "draft" }),
-    FormRepository.count({ type: "single", ownerId, status: "archived" }),
-    FormRepository.count({ type: "event", eventIds, status: "archived" }),
-  ]);
+const toDayKey = (date: Date) => date.toLocaleDateString("en-CA", { timeZone: OVERVIEW_TIMEZONE });
+const toPercent = ({ completed, eligible }: { completed: number; eligible: number }) =>
+  eligible > 0 ? Math.round((completed / eligible) * 100) : null;
+
+/**
+ * Painel da FormsOverviewPage ("Meus Formulários") — escopado ao usuário autenticado, cobrindo os dois
+ * tipos de form que ele "possui": `single` (`ownerId` = ele) e `event` (dos eventos em que é membro —
+ * mesmo critério de `listMyFormsService`/`counts.project`).
+ *
+ * "Respostas" = avaliações concluídas dos forms `event` (forms `single` não têm avaliações).
+ * Taxa de resposta = concluídas / elegíveis (tudo que já abriu: exclui agendadas); `deltaPoints` compara
+ * a atividade dos últimos 14 dias com os 14 anteriores (`null` se alguma janela não teve avaliações).
+ * "Precisam de atenção" = forms `event` publicados sem nenhuma resposta + rascunhos parados há 14+ dias.
+ */
+export const getFormsOverviewService = async (uid: string) => {
+  const requesterOid = await resolveUserObjectId(uid);
+  const eventIds = requesterOid ? await findEventIdsForMember(requesterOid) : [];
+  const now = Date.now();
+  const currentStart = new Date(now - OVERVIEW_WINDOW_DAYS * DAY_MS);
+  const previousStart = new Date(now - 2 * OVERVIEW_WINDOW_DAYS * DAY_MS);
+
+  const counts = await FormRepository.aggregateOverview(
+    requesterOid,
+    eventIds,
+    new Date(now - 7 * DAY_MS),
+    new Date(now - OVERVIEW_STALE_DRAFT_DAYS * DAY_MS),
+  );
+  const responses = await EvaluationsRepository.aggregateResponsesSummaryByForms(
+    counts.eventFormIds,
+    currentStart,
+    previousStart,
+    OVERVIEW_TIMEZONE,
+  );
+
+  const answered = new Set(responses.completedFormIds);
+  const withoutResponses = counts.publishedEventFormIds.filter((id) => !answered.has(id)).length;
+  const countByDay = new Map(responses.daily.map((d) => [d.day, d.count]));
+  const daily = Array.from({ length: OVERVIEW_WINDOW_DAYS }, (_, i) =>
+    countByDay.get(toDayKey(new Date(now - (OVERVIEW_WINDOW_DAYS - 1 - i) * DAY_MS))) ?? 0,
+  );
+  const rate = toPercent(responses.totals);
+  const currentRate = toPercent(responses.current);
+  const previousRate = toPercent(responses.previous);
 
   return {
-    publishedCount: publishedIndividual + publishedProject,
-    draftsCount: draftsIndividual + draftsProject,
-    archivedCount: archivedIndividual + archivedProject,
-    totalResponsesCount: 0,
+    forms: {
+      published: counts.published,
+      drafts: counts.drafts,
+      archived: counts.archived,
+      closed: counts.closed,
+      total: counts.published + counts.drafts + counts.archived + counts.closed,
+      publishedThisWeek: counts.publishedSinceWeekAgo,
+    },
+    responses: {
+      total: responses.totals.completed,
+      periodDays: OVERVIEW_WINDOW_DAYS,
+      currentPeriod: responses.current.completed,
+      previousPeriod: responses.previous.completed,
+      daily,
+    },
+    responseRate: {
+      percent: rate,
+      deltaPoints: currentRate !== null && previousRate !== null ? currentRate - previousRate : null,
+    },
+    attention: {
+      total: withoutResponses + counts.staleDrafts,
+      withoutResponses,
+      staleDrafts: counts.staleDrafts,
+      staleDraftDays: OVERVIEW_STALE_DRAFT_DAYS,
+    },
   };
 };
 
@@ -1366,7 +1462,7 @@ export const FormService = {
   restoreFormService,
   attachFormToEventsService,
   getFormBuilderStatsService,
-  getFormsUserStatsService,
+  getFormsOverviewService,
   getOrCreateViewLinkService,
   regenerateViewLinkService,
   revokeViewLinkService,

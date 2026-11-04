@@ -26,8 +26,11 @@ import { EventInfoUpdatedSocketPayload } from "@app-types/features/event/event.s
 import { normalizeEventSettings } from "../helpers/normalizeEventSettings";
 import { normalizePeriodOutput } from "../helpers/normalizePeriodOutput.helper";
 import { deepEqual } from "@utils/helpers/compare/deepEqual.helper";
+import { isEventClosedStatus } from "@domains/projects/helpers/projectStatus.helper";
 import { CreateEventInput, UpdateEventInfoInput } from "../dtos/eventCore.dto";
 import { checkAndNotifyMainTaskProgress } from "./eventMainTasks.service";
+import { seedEventCreationExtras } from "./eventCreationExtras.service";
+import { bold } from "@domains/activities/helpers/activityMarkup.helper";
 
 /**
  * Cria um evento a partir do DTO validado pelo Zod.
@@ -83,6 +86,8 @@ export const createEvent = async (userId: string, dto: CreateEventInput) => {
     createdBy: user._id,
   };
 
+  let createdEvent: AcademicEvent | undefined;
+  let warnings: string[] = [];
   try {
     const created = await eventCoreRepo.createEvent(toSave);
     await eventMembersRepo.createEventMembership(
@@ -93,11 +98,17 @@ export const createEvent = async (userId: string, dto: CreateEventInput) => {
     if (period?.slots?.length) {
       await syncEventSessionsForPeriod(String(created._id), period, userId);
     }
-    return formatEntityId(created, {
+    const event = formatEntityId(created, {
       removeV: true,
       dateToIso: true,
       deep: true,
     }) as AcademicEvent;
+    createdEvent = event;
+    // o evento já existe: falha ao criar os extras vira aviso, não erro
+    warnings = await seedEventCreationExtras(event, user, userId, dto).catch((err) => {
+      console.error("(createEvent) Falha ao criar membros/disciplinas/projetos:", err);
+      return ["Não foi possível criar membros, disciplinas e projetos do evento."];
+    });
   } catch (err: any) {
     if (err?.code === 11000 || err?.code === 11001) {
       throw new ConflictError(
@@ -106,6 +117,7 @@ export const createEvent = async (userId: string, dto: CreateEventInput) => {
     }
     throw err;
   }
+  return { event: createdEvent!, warnings };
 };
 
 /**
@@ -163,6 +175,14 @@ export const updateEventInfo = async (
     comparableUpdates.description = dto.description;
   }
   if (dto.period !== undefined) {
+    // Depois do fim o período é um fato histórico: mexer nele reescreveria quando o evento aconteceu e bagunçaria
+    // sessões, relatórios e a janela das avaliações já feitas. Nome, descrição, imagem e local seguem editáveis.
+    if (isEventClosedStatus(currentPlain.status as string)) {
+      throw new ConflictError(
+        "O período não pode ser alterado depois que o evento foi encerrado ou cancelado.",
+        "EVENT_CLOSED",
+      );
+    }
     if (currentPlain.isPublished === true) {
       throw new ConflictError(
         "Período não pode ser alterado após a publicação do evento — despublique primeiro.",
@@ -273,8 +293,8 @@ const notifyEventInfoUpdated = async (event: AcademicEvent, userId: string) => {
     kind: "event-info-updated",
     scope: "event-info",
     message: actor
-      ? `${actor.name} editou as informações do evento "${event.name}".`
-      : `As informações do evento "${event.name}" foram editadas.`,
+      ? `${actor.name} editou as informações do evento ${bold(event.name)}.`
+      : `As informações do evento ${bold(event.name)} foram editadas.`,
     entity: {
       type: "event-info",
       label: event.name,
