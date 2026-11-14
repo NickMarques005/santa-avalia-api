@@ -1,10 +1,12 @@
 import { IFormSection } from "@app-types/models/form.model.types";
 import { FormRepository } from "@domains/forms/repositories/form.repository";
+import { FormModel } from "@domains/forms/models/form.model";
 import { syncSectionImages } from "@domains/forms/helpers/syncSectionImages.helper";
 import { isFormStructureLocked } from "@domains/forms/helpers/formStructureLock.helper";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { applyResolvedSectionImages, readSectionsFromYMap } from "./formYjsSchema";
 import type { WSSharedDoc } from "./formYjsDoc";
+import { recordFormEdit } from "@domains/admin/services/usageRecorder.service";
 
 /**
  * Debounce de 2s. Escreve direto via
@@ -93,6 +95,23 @@ export async function flushFormPersistence(doc: WSSharedDoc): Promise<void> {
 async function persistFormDoc(doc: WSSharedDoc): Promise<void> {
   const sectionsFromDoc = readSectionsFromYMap(doc);
 
+  // Revisão aberta (form publicado): o builder edita o RASCUNHO — grava em `revisionDraft.sections`, com as imagens
+  // contadas contra o próprio rascunho (que tem referências próprias desde a abertura), nunca contra o publicado.
+  const withDraft = await FormModel.findById(doc.formId).select("+revisionDraft revisionState").lean();
+  if (withDraft?.revisionState && withDraft.revisionDraft) {
+    const resolvedDraft = (await syncSectionImages(
+      sectionsFromDoc as unknown as Record<string, unknown>[],
+      withDraft.revisionDraft.sections as IFormSection[] | undefined,
+    )) as unknown as IFormSection[];
+    await FormModel.updateOne(
+      { _id: doc.formId, revisionState: { $ne: null } },
+      { $set: { "revisionDraft.sections": resolvedDraft } },
+    );
+    applyResolvedSectionImages(doc, sectionsFromDoc, resolvedDraft);
+    recordFormEdit(doc.formId);
+    return;
+  }
+
   const current = await FormRepository.findByIdLean(doc.formId); // persistência Yjs só é pra forms do tipo "event", que sempre têm `_id` no Mongo
   if (!current) {
     console.warn(`(Yjs) Persistência abortada: form ${doc.formId} não encontrado no Mongo.`);
@@ -112,6 +131,7 @@ async function persistFormDoc(doc: WSSharedDoc): Promise<void> {
   )) as unknown as IFormSection[];
 
   await FormRepository.updateById(doc.formId, { sections: resolved });
+  recordFormEdit(doc.formId);
 
   // Se houver usuários ainda conectados (mesmo que não estejam editando nada), garante que eles constem como editores do form no Mongo.
   if (doc.editingUids.size > 0) {

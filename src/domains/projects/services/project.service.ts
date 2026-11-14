@@ -20,6 +20,8 @@ import { EventResourceSubType } from "@app-types/features/event/event.socket.typ
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
 import { FormAssignmentService } from "@domains/formAssignments/services/formAssignment.service";
 import { FormModel } from "@domains/forms/models/form.model";
+import { AcademicEventModel } from "@domains/events/models/event.model";
+import { ProjectSessionAssignmentRepository } from "@domains/eventSessions/repositories/projectSessionAssignment.repository";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { EVALUATION_PENDING_STATUSES, EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
 import { createEvaluationsForProject } from "@domains/evaluations/services/evaluation.service";
@@ -28,7 +30,7 @@ import { withAvatarUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
 import { generateProjectSlug } from "@utils/helpers/generate/generateResourceSlug.helper";
 import { resolveSlugOnRename } from "@utils/helpers/generate/slugLifecycle.helper";
 import { createEntityFormatter } from "@utils/helpers/format/entityFormatter.helper";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 const fmt = createEntityFormatter<Project>(withAvatarUrl);
 
@@ -440,6 +442,47 @@ const discardPendingEvaluationsOnUnpublish = async (projectId: string): Promise<
   }
 };
 
+/**
+ * Republicar devolve ao avaliador as `in_progress` bloqueadas pela retirada. Se um form do projeto estiver com a revisão
+ * pausando as respostas, as avaliações dele voltam para a pausa da revisão (inclusive as recém-criadas).
+ */
+const releaseWithdrawalLocksOnPublish = async (projectId: string, formIds: string[]): Promise<void> => {
+  try {
+    await EvaluationsRepository.unlockProjectWithdrawalLocks(projectId);
+    const paused = await FormModel.find({ _id: { $in: formIds }, "revisionState.pauseResponses": true })
+      .select("_id revisionState.startedById")
+      .lean();
+    for (const form of paused) {
+      await EvaluationsRepository.lockOpenEvaluationsForFormRevision(String(form._id), form.revisionState?.startedById ?? null);
+    }
+  } catch (err) {
+    console.error("(publishProjectService) Falha ao liberar as avaliações do projeto retirado:", err);
+  }
+};
+
+/**
+ * Evento em andamento com sessões designadas (`sessionMode: "assigned"`): o projeto só entra se cada vínculo restrito ao
+ * período da sessão já estiver numa sessão — a mesma exigência da prontidão (`sessions_unassigned`) que vale ao
+ * publicar o evento. Sem isso as avaliações nasceriam sem janela de sessão. Antes do início a prontidão cobre.
+ */
+const assertSessionsAssignedForLivePublish = async (
+  eventId: string,
+  assignments: { _id: unknown; restrictedToSessionPeriod?: boolean }[],
+): Promise<void> => {
+  const event = await AcademicEventModel.findById(eventId).select("status settings.evaluation.sessionMode").lean();
+  if (event?.status !== "in_progress" || (event.settings?.evaluation?.sessionMode ?? "free") !== "assigned") return;
+  const sessionBound = assignments.filter((a) => a.restrictedToSessionPeriod !== false);
+  if (sessionBound.length === 0) return;
+  const psa = await ProjectSessionAssignmentRepository.findByFormAssignmentIds(sessionBound.map((a) => String(a._id)));
+  const assigned = new Set(psa.map((s) => String(s.formAssignmentId)));
+  if (sessionBound.some((a) => !assigned.has(String(a._id)))) {
+    throw new BadRequestError(
+      "O evento usa sessões designadas — coloque cada vínculo deste projeto restrito ao período da sessão em uma sessão antes de publicá-lo.",
+      "SESSIONS_UNASSIGNED",
+    );
+  }
+};
+
 export const publishProjectService = async (
   id: string,
   actorId?: string | null,
@@ -470,9 +513,12 @@ export const publishProjectService = async (
     }
   }
 
+  await assertSessionsAssignedForLivePublish(String(project.eventId), assignments);
+
   const updated = await ProjectRepository.updateById(id, { isPublished: true, publishedAt: new Date() });
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
   await materializeEvaluationsOnPublish(String(updated.eventId), id);
+  await releaseWithdrawalLocksOnPublish(id, assignments.map((a) => String(a.formId)));
   const projectOut = fmt<Project>(updated);
   notifyProjectChange(projectOut, actorId, "project_published", "project-published", `Projeto ${bold(projectOut.name)} foi publicado.`, opts);
   return projectOut;
@@ -553,7 +599,9 @@ export const unpublishProjectService = async (id: string, actorId?: string | nul
  * Despublica ignorando a checagem de Evaluation completed — ação de risco
  * elevado, só organizer/admin (garantido pelo middleware de rota, não
  * `canManageResources`). Sempre grava EventActivity com kind próprio para
- * ficar destacado no histórico.
+ * ficar destacado no histórico. É a "retirada" do projeto no evento em andamento:
+ * as `completed` seguem contando (ver `isRankableProject`), as `in_progress` ficam
+ * bloqueadas até republicar e as pendentes são descartadas.
  */
 export const emergencyUnpublishProjectService = async (id: string, actorId?: string | null): Promise<Project> => {
   const project = await getProjectByIdService(id);
@@ -562,6 +610,7 @@ export const emergencyUnpublishProjectService = async (id: string, actorId?: str
   const updated = await ProjectRepository.updateById(id, { isPublished: false, publishedAt: null });
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
   await discardPendingEvaluationsOnUnpublish(id);
+  await EvaluationsRepository.lockStartedEvaluationsForProjectWithdrawal(id, await resolveUserObjectId(actorId ?? null));
   const projectOut = fmt<Project>(updated);
   notifyProjectChange(
     projectOut,

@@ -9,7 +9,7 @@ import { canViewAllLiveEvaluations } from "../helpers/eventLive.helper";
  * Best-effort: o fato já aconteceu, então falha aqui nunca derruba (nem repete) quem chamou.
  */
 export interface LiveEventNotificationDraft {
-  subType: "evaluation_started" | "evaluation_no_show" | "all_evaluations_completed" | "session_started" | "session_completed";
+  subType: "evaluation_started" | "evaluation_no_show" | "evaluation_no_show_undone" | "all_evaluations_completed" | "session_started" | "session_completed";
   title: string;
   message: string;
   /** Idempotência por fato (ex.: uma vez por avaliação iniciada). */

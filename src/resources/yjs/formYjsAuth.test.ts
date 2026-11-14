@@ -3,11 +3,13 @@ import type { IncomingMessage } from "http";
 
 /** Handshake do Yjs: a sessão encerrada é barrada ANTES de qualquer leitura de formulário/evento. */
 
-const mocks = vi.hoisted(() => ({ verifySessionCookie: vi.fn(), resolveLiveSession: vi.fn(), findByIdLean: vi.fn() }));
+const mocks = vi.hoisted(() => ({ verifySessionCookie: vi.fn(), resolveLiveSession: vi.fn(), findByIdLean: vi.fn(), findEvent: vi.fn() }));
 vi.mock("@resources/firebase", () => ({ firebaseAuthService: { sessionCookies: { verifySessionCookie: mocks.verifySessionCookie } } }));
 vi.mock("@domains/sessions/internal/resolveLiveSession.internal.service", () => ({ resolveLiveSession: mocks.resolveLiveSession }));
 vi.mock("@domains/forms/repositories/form.repository", () => ({ FormRepository: { findByIdLean: mocks.findByIdLean } }));
-vi.mock("@domains/events/models/event.model", () => ({ AcademicEventModel: {} }));
+vi.mock("@domains/events/models/event.model", () => ({
+  AcademicEventModel: { findById: () => ({ select: () => ({ populate: () => ({ lean: () => ({ exec: mocks.findEvent }) }) }) }) },
+}));
 
 import { authenticateFormYjsHandshake } from "./formYjsAuth";
 
@@ -37,5 +39,36 @@ describe("authenticateFormYjsHandshake — sessão no banco", () => {
 
     expect(mocks.findByIdLean).toHaveBeenCalledWith("f1");
     expect(result).toMatchObject({ ok: false, status: 404 });
+  });
+});
+
+describe("authenticateFormYjsHandshake — permissão de editar (canManageResources)", () => {
+  const event = (member: { role?: string; organizer?: boolean }, roles: Record<string, Record<string, boolean>> = {}) => ({
+    memberIds: [{ _id: "m1", uid: "u1", role: member.role ?? "" }],
+    organizerIds: member.organizer ? ["m1"] : [],
+    settings: { roles },
+  });
+
+  beforeEach(() => {
+    mocks.resolveLiveSession.mockResolvedValue({ sessionId: "s1" });
+    mocks.findByIdLean.mockResolvedValue({ type: "event", eventId: "e1" });
+  });
+
+  it("organizador edita", async () => {
+    mocks.findEvent.mockResolvedValue(event({ organizer: true }));
+    const result = await authenticateFormYjsHandshake(request("__session=fb; __sessionId=s1"));
+    expect(result).toMatchObject({ ok: true, context: { canEdit: true } });
+  });
+
+  it("papel com canManageResources edita", async () => {
+    mocks.findEvent.mockResolvedValue(event({ role: "manager" }, { manager: { canManageResources: true } }));
+    const result = await authenticateFormYjsHandshake(request("__session=fb; __sessionId=s1"));
+    expect(result).toMatchObject({ ok: true, context: { canEdit: true } });
+  });
+
+  it("membro sem a permissão entra só para ver (canEdit false)", async () => {
+    mocks.findEvent.mockResolvedValue(event({ role: "evaluator" }, { evaluator: { canManageResources: false } }));
+    const result = await authenticateFormYjsHandshake(request("__session=fb; __sessionId=s1"));
+    expect(result).toMatchObject({ ok: true, context: { canEdit: false } });
   });
 });

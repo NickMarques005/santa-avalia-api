@@ -43,7 +43,7 @@ export const findOverviewEvaluationRows = (scope: OverviewRowsScope) => {
   if (!branches.length) return Promise.resolve([]);
 
   return EvaluationModel.find({ contextType: "event", discarded: { $ne: true }, $or: branches })
-    .select("eventId evaluatorId status createdAt updatedAt submittedAt finalPercentage")
+    .select("eventId evaluatorId external invite status createdAt updatedAt submittedAt finalPercentage")
     .lean()
     .exec();
 };

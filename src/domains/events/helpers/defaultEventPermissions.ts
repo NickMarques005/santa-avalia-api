@@ -146,21 +146,16 @@ export const DefaultEventSettings = {
   },
   evaluation: {
     anonymous: false,
-    multipleRounds: 1,
     feedbackVisibleToPublic: false,
     sessionMode: "free",
     resultsVisibleToEvaluators: false,
+    resultMaxScore: null,
   },
   submissions: {
     deadline: null,
     allowEditsAfterDeadline: false,
   },
   formBuilder: {}, // sem padrão do evento: cada campo ausente = preferência pessoal
-  feedback: {
-    enabled: false,
-    allowPublicComments: false,
-    anonymousFeedback: false,
-  },
   collaboration: {
     presence: { live: true, edit: true, formBuilder: true },
   },

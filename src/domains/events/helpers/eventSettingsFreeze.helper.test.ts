@@ -53,7 +53,6 @@ describe("findFrozenSettingsChanges", () => {
       findFrozenSettingsChanges(current, {
         evaluation: { anonymous: true, feedbackVisibleToPublic: true },
         display: { showProjects: false },
-        feedback: { enabled: true },
       }),
     ).toEqual([]);
   });

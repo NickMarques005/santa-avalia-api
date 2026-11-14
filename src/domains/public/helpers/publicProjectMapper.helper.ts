@@ -1,5 +1,6 @@
 import { PublicDisciplineItem } from "../dtos/publicEvent.dto";
 import {
+  PublicEvaluationsAccess,
   PublicGroupMember,
   PublicProjectDetails,
   PublicProjectEvaluation,
@@ -76,6 +77,8 @@ export interface MapPublicProjectDetailsContext {
   result?: PublicProjectResult;
   /** Já filtradas pela visibilidade (publicação, `feedbackVisibleToPublic`, autor, anonimato). */
   evaluations?: PublicProjectEvaluation[];
+  /** Motivo do estado da lista (ver `resolveEvaluationVisibility`). */
+  evaluationsAccess: PublicEvaluationsAccess;
 }
 
 export function mapPublicProjectDetails(
@@ -93,5 +96,6 @@ export function mapPublicProjectDetails(
       mapPublicGroupMember(member, projectId, index),
     ),
     evaluations: ctx.evaluations ?? [],
+    evaluationsAccess: ctx.evaluationsAccess,
   };
 }

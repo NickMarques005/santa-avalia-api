@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({
     form: { status: "published" } as any,
     pushResult: {} as any,
     createError: null as any,
-    latestRound: 0,
+    deletedCount: 1,
 }));
 
 const calls = vi.hoisted(() => ({
@@ -22,11 +22,17 @@ const calls = vi.hoisted(() => ({
     create: vi.fn(),
     notify: vi.fn(),
     conflict: vi.fn(),
+    deleteOne: vi.fn(),
 }));
 
 const chain = <T>(value: () => T) => ({ select: () => ({ lean: async () => value() }), lean: async () => value() });
 
-vi.mock("../models/evaluation.model", () => ({ EvaluationModel: { findOne: vi.fn(() => ({ lean: async () => state.existingEvaluation })) } }));
+vi.mock("../models/evaluation.model", () => ({
+    EvaluationModel: {
+        findOne: vi.fn(() => ({ lean: async () => state.existingEvaluation, select: () => ({ lean: async () => state.existingEvaluation }) })),
+        deleteOne: calls.deleteOne,
+    },
+}));
 vi.mock("@domains/projects/models/project.model", () => ({ ProjectModel: { findOne: vi.fn(() => chain(() => state.project)) } }));
 vi.mock("@domains/forms/models/form.model", () => ({ FormModel: { findOne: vi.fn(() => chain(() => state.form)) } }));
 vi.mock("@domains/formAssignments/repositories/formAssignment.repository", () => ({
@@ -43,7 +49,6 @@ vi.mock("@domains/eventSessions/repositories/projectSessionAssignment.repository
 vi.mock("@domains/eventSessions/repositories/eventSession.repository", () => ({ EventSessionRepository: { findById: vi.fn() } }));
 vi.mock("../repositories/evaluations.repository", () => ({
     EvaluationsRepository: {
-        findLatestRoundByFormAssignment: vi.fn(async () => state.latestRound),
         createEvaluation: calls.create,
     },
 }));
@@ -56,11 +61,11 @@ vi.mock("./availabilityContext.service", () => ({ loadAvailabilityContext: vi.fn
 vi.mock("./evaluation.service", () => ({
     fmt: (doc: any) => ({ ...doc, id: String(doc._id ?? doc.id ?? "ev-new") }),
     notifyEvaluationChange: calls.notify,
-    buildEvaluationPayloadsForAssignment: (_eventId: string, assignment: any, round: number) =>
-        assignment.gradedEvaluators.map((e: any) => ({ evaluatorId: e.userId, round, status: "available" })),
+    buildEvaluationPayloadsForAssignment: (_eventId: string, assignment: any) =>
+        assignment.gradedEvaluators.map((e: any) => ({ evaluatorId: e.userId, status: "available" })),
 }));
 
-import { claimEvaluationService } from "./openAssignment.service";
+import { claimEvaluationService, releaseClaimService } from "./openAssignment.service";
 
 const USER_ID = "507f1f77bcf86cd799439011";
 const member = (overrides: Record<string, unknown> = {}) => ({ id: USER_ID, uid: "u-1", name: "Ana", role: "avaliador", isOrganizer: false, ...overrides });
@@ -97,7 +102,9 @@ beforeEach(() => {
     state.form = { status: "published" };
     state.pushResult = {};
     state.createError = null;
+    state.deletedCount = 1;
     state.latestRound = 0;
+    calls.deleteOne.mockImplementation(async () => ({ deletedCount: state.deletedCount }));
     calls.push.mockImplementation(async () => state.pushResult);
     calls.create.mockImplementation(async (payload: any) => {
         if (state.createError) throw state.createError;
@@ -106,21 +113,15 @@ beforeEach(() => {
 });
 
 describe("claimEvaluationService", () => {
-    it("vínculo aberto: entra na lista, cria a avaliação no round 1 e avisa o live", async () => {
+    it("vínculo aberto: entra na lista, cria a avaliação e avisa o live", async () => {
         const result = await run();
 
         expect(result.created).toBe(true);
         expect(calls.push).toHaveBeenCalledTimes(1);
         expect(calls.push.mock.calls[0][2]).toBe(10);
         expect(calls.create).toHaveBeenCalledTimes(1);
-        expect(calls.create.mock.calls[0][0]).toMatchObject({ round: 1 });
+        expect(calls.create.mock.calls[0][0]).toMatchObject({ status: "available" });
         expect(calls.notify).toHaveBeenCalledWith(expect.objectContaining({ kind: "evaluation-claimed", subType: "evaluation_claimed" }));
-    });
-
-    it("usa o round vigente quando já existem rounds", async () => {
-        state.latestRound = 2;
-        await run();
-        expect(calls.create.mock.calls[0][0]).toMatchObject({ round: 2 });
     });
 
     it("é idempotente: avaliação já existente volta sem criar nem ocupar vaga", async () => {
@@ -150,7 +151,7 @@ describe("claimEvaluationService", () => {
         expect(calls.push).not.toHaveBeenCalled();
     });
 
-    it("designado sem avaliação (round novo): cria sem pedir vaga", async () => {
+    it("designado sem avaliação: cria sem pedir vaga", async () => {
         state.assignment = assignment({ accessMode: "restricted", gradedEvaluators: [{ userId: USER_ID }] });
         const result = await run();
 
@@ -204,5 +205,49 @@ describe("claimEvaluationService", () => {
         calls.conflict.mockRejectedValueOnce(Object.assign(new Error("conflito"), { statusCode: 400, code: "EVALUATOR_IS_PROJECT_MEMBER" }));
         await expect(run()).rejects.toMatchObject({ code: "EVALUATOR_IS_PROJECT_MEMBER" });
         expect(calls.push).not.toHaveBeenCalled();
+    });
+});
+
+describe("releaseClaimService (desistir da vaga)", () => {
+    const release = (ev = event()) => releaseClaimService({ event: ev, formAssignmentId: "fa1", uid: "u-1" });
+
+    it("antes de responder: apaga a avaliação, libera a vaga e avisa o live", async () => {
+        state.existingEvaluation = { _id: "ev-1", status: "available" };
+        await release();
+
+        expect(calls.deleteOne).toHaveBeenCalledWith({ _id: "ev-1", status: { $in: ["scheduled", "available"] } });
+        expect(calls.pull).toHaveBeenCalledWith(["fa1"], USER_ID);
+        expect(calls.notify).toHaveBeenCalledWith(expect.objectContaining({ kind: "evaluation-released", subType: "evaluation_released" }));
+    });
+
+    it("já respondendo: 409 e nada é apagado", async () => {
+        state.existingEvaluation = { _id: "ev-1", status: "in_progress" };
+        await expect(release()).rejects.toMatchObject({ statusCode: 409, code: "EVALUATION_ALREADY_STARTED" });
+        expect(calls.deleteOne).not.toHaveBeenCalled();
+        expect(calls.pull).not.toHaveBeenCalled();
+    });
+
+    it("perdeu a corrida para o primeiro autosave: 409 sem tirar da lista", async () => {
+        state.existingEvaluation = { _id: "ev-1", status: "available" };
+        state.deletedCount = 0;
+        await expect(release()).rejects.toMatchObject({ code: "EVALUATION_ALREADY_STARTED" });
+        expect(calls.pull).not.toHaveBeenCalled();
+    });
+
+    it("vínculo restrito: 409 ASSIGNMENT_NOT_OPEN", async () => {
+        state.assignment = assignment({ accessMode: "restricted" });
+        state.existingEvaluation = { _id: "ev-1", status: "available" };
+        await expect(release()).rejects.toMatchObject({ statusCode: 409, code: "ASSIGNMENT_NOT_OPEN" });
+        expect(calls.deleteOne).not.toHaveBeenCalled();
+    });
+
+    it("sem avaliação no vínculo: 404", async () => {
+        await expect(release()).rejects.toMatchObject({ statusCode: 404 });
+    });
+
+    it("evento fora de andamento: 409", async () => {
+        state.existingEvaluation = { _id: "ev-1", status: "available" };
+        await expect(release(event({ status: "closed" }))).rejects.toMatchObject({ statusCode: 409 });
+        expect(calls.deleteOne).not.toHaveBeenCalled();
     });
 });

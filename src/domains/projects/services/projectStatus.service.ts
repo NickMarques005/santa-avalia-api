@@ -1,7 +1,7 @@
 import { ProjectStatus } from "@app-types/features/project/project.types";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { tallyProjectEvaluations } from "@domains/events/helpers/eventLiveProjects.helper";
-import { latestEvaluationByKey, LiveRawFormAssignment } from "@domains/events/helpers/eventLiveEvaluations.helper";
+import { evaluationByKey, LiveRawFormAssignment } from "@domains/events/helpers/eventLiveEvaluations.helper";
 import { toEvaluationSummary, toRawFormAssignment } from "@domains/events/services/eventLiveEvaluations.service";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
@@ -19,7 +19,7 @@ export const loadProjectStatusResolver = async (eventId: string): Promise<(proje
   ]);
 
   const eventClosed = isEventClosedStatus(event?.status);
-  const latest = latestEvaluationByKey(evaluationDocs.map(toEvaluationSummary));
+  const byKey = evaluationByKey(evaluationDocs.map(toEvaluationSummary));
 
   const assignmentsByProject = new Map<string, LiveRawFormAssignment[]>();
   for (const doc of assignmentDocs) {
@@ -30,5 +30,5 @@ export const loadProjectStatusResolver = async (eventId: string): Promise<(proje
   }
 
   return (projectId) =>
-    resolveProjectStatus(tallyProjectEvaluations(assignmentsByProject.get(projectId) ?? [], latest), eventClosed);
+    resolveProjectStatus(tallyProjectEvaluations(assignmentsByProject.get(projectId) ?? [], byKey), eventClosed);
 };

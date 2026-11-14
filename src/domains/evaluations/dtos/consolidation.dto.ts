@@ -6,8 +6,13 @@ import type { ProjectResultStatus } from "@app-types/models/projectResult.model.
 
 export interface ConsolidatedEntryDto {
     evaluationId: string;
+    /** Id do User, ou `external:<inviteId>` para avaliador externo (magic link). */
     evaluatorId: string;
     evaluatorName: string | null;
+    /** Avaliador externo: sem perfil/avatar — a UI mostra o selo "Externo". */
+    isExternal: boolean;
+    /** Avaliou por convite (magic link) com a própria conta — selo "Convidado". */
+    isInvited: boolean;
     /** Nota na escala do formulário. */
     grade: number;
     percentage: number;
@@ -21,34 +26,21 @@ export interface ConsolidatedEntryDto {
     discardedAt: string | null;
     /** Comentário geral que o avaliador deixou ao enviar (só a gestão enxerga esta visão). */
     generalFeedback: string | null;
+    /** Comentário escondido da página pública do projeto pela gestão. */
+    publicFeedbackHidden: boolean;
     submittedAt: string | null;
 }
 
 /** Avaliação concluída sem nota (formulário sem nota): fica fora da média, mas a gestão vê quem avaliou. */
 export type UngradedEntryDto = Omit<ConsolidatedEntryDto, "grade" | "percentage"> & { grade: null; percentage: null };
 
-export interface ConsolidatedRoundDto {
-    round: number;
-    /** Avaliações concluídas do round (descartadas incluídas). */
-    completed: number;
-    /** Avaliações válidas (com nota e não descartadas) do round. */
-    valid: number;
-}
-
-/** `GET /events/:eventId/projects/:projectId/form-assignments/:formAssignmentId/consolidated[?round=]` */
+/** `GET /events/:eventId/projects/:projectId/form-assignments/:formAssignmentId/consolidated` */
 export interface ConsolidatedResultDto {
     contextType: "event";
     formAssignmentId: string;
     formId: string;
     formTitle: string | null;
     projectId: string;
-    /** Round exibido. */
-    round: number;
-    /** Round que ENTRA no resultado do projeto (o último com avaliação válida) — `null` se nenhum. */
-    effectiveRound: number | null;
-    /** O round exibido é o que conta para o projeto. */
-    countsForProject: boolean;
-    rounds: ConsolidatedRoundDto[];
     gradeMode: GradeMode;
     maxScore: number;
     /** Média consolidada na escala do formulário / em percentual — `null` sem avaliação válida (nunca 0). */
@@ -74,7 +66,6 @@ export interface ProjectResultFormScoreDto {
     formAssignmentId: string;
     formId: string;
     formTitle: string | null;
-    round: number;
     relativeWeight: number;
     maxScore: number;
     percentage: number;
@@ -134,6 +125,8 @@ export interface EventResultItemDto extends ResultRevisionDto {
     evaluationsCount: number;
     /** Formulários que produziram nota para o projeto. */
     formsCount: number;
+    /** Avaliações sinalizadas como outlier (não descartadas) somando os formulários. */
+    outlierCount: number;
     computedAt: string | null;
 }
 

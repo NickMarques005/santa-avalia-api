@@ -48,7 +48,6 @@ reportScheduleSchema.plugin(auditPlugin);
 // Filtro exato do job `check-report-schedules` (RDN §9).
 reportScheduleSchema.index({ nextRunAt: 1, enabled: 1 });
 reportScheduleSchema.index({ eventId: 1 });
-reportScheduleSchema.index({ createdBy: 1 });
 
 export const ReportScheduleModel: Model<ReportScheduleDocument> = model<ReportScheduleDocument>(
     "ReportSchedule",

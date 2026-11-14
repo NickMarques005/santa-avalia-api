@@ -29,6 +29,8 @@ export interface EventLivePermissions {
   canViewResults: boolean;
   /** Bloquear/desbloquear, marcar não compareceu e abrir a avaliação de terceiros — o `canManageEvaluations` que `assertCanManageEvaluation` exige. */
   canManageEvaluations: boolean;
+  /** Duplicar o evento (`POST /:id/duplicate`). */
+  canEditEvent: boolean;
 }
 
 export interface EventLiveDashboardStats {

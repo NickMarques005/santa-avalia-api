@@ -6,6 +6,9 @@ import {
   MailAccountRestoredParams,
   MailBaseParams,
   MailEventInviteParams,
+  MailExternalEvaluatorInviteParams,
+  MailExternalEvaluationCopyParams,
+  MailExternalEvaluationReopenedParams,
   MailEventJoinRequestParams,
   MailPasswordUpdatedParams,
   MailRequestRejectedParams,
@@ -16,28 +19,40 @@ import {
 
 const getFirstName = (fullName: string) => fullName.split(" ")[0];
 
+/** Texto digitado por usuário (nomes, respostas) dentro do HTML do e-mail. */
+const escapeHtml = (value: string) =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
 const CURRENT_YEAR = new Date().getFullYear();
 const SANTA_SOLID_COLOR = "#D23030";
-const HIGHLIGHT_COLOR = "#f33939";
-const DARK_COLOR = "#333333";
+const HIGHLIGHT_COLOR = "#E0313B";
+const DARK_COLOR = "#1F2937";
+const TEXT_COLOR = "#4B5563";
+const MUTED_COLOR = "#6B7280";
+const SOFT_RED_BG = "#FDECEC";
+const FONT = "Arial, Helvetica, sans-serif";
 
-// Links configuráveis — substitua os valores vazios pelos links definitivos
-const SUPPORT_LINK = "";
 const FOOTER_LINK_INSTAGRAM = SOCIAL_MEDIA_APP_URLS.INSTAGRAM;
 const FOOTER_LINK_FACEBOOK = SOCIAL_MEDIA_APP_URLS.FACEBOOK;
 const FOOTER_LINK_LINKEDIN = SOCIAL_MEDIA_APP_URLS.LINKEDIN;
 
-const FOOTER_APP_DESCRIPTION =
-  "Facilitando a organização de eventos com praticidade e segurança";
+// Rotas públicas do frontend (ver santa-avalia/src/shared/constants/paths/main)
+// Lido na chamada (não no import) porque config/environment resolve FRONTEND_BASE_URL em runtime.
+const frontendUrl = (path: string) => `${process.env.FRONTEND_BASE_URL ?? ""}${path}`;
+const CONTACT_PATH = "/ajuda/contato";
+const HELP_PATH = "/ajuda";
+const TERMS_PATH = "/termos-de-uso";
+const PRIVACY_PATH = "/politica-de-privacidade";
 
-const FOOTER_BG = "#a82b2b";
+const DEFAULT_FOOTER_REASON = "Você recebeu este e-mail porque possui uma conta no Santa Avalia.";
+const EXTERNAL_FOOTER_REASON = "Você recebeu este e-mail porque foi convidado(a) para avaliar projetos no Santa Avalia.";
 
 // Paths de ícones (estilo Feather Icons, viewBox 0 0 24 24)
 
 const PATH_INSTAGRAM = `
   <rect x="2" y="2" width="20" height="20" rx="5" ry="5"/>
   <circle cx="12" cy="12" r="4.5"/>
-  <circle cx="17.5" cy="6.5" r="1" fill="#ffffff" stroke="none"/>
+  <circle cx="17.5" cy="6.5" r="1" fill="${MUTED_COLOR}" stroke="none"/>
 `;
 
 const PATH_FACEBOOK = `
@@ -56,35 +71,38 @@ const PATH_HEADSET = `
   <path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
 `;
 
-// Ícone social: círculo semi-transparente (dark mode) + ícone branco via nested SVG
+// Ícone social: círculo contornado cinza + ícone cinza
 const makeSocialIcon = (href: string, iconPath: string) => `
   <a href="${href}" target="_blank" style="display: inline-block; text-decoration: none; line-height: 0;">
-    <svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34" style="display:block;">
-      <circle cx="17" cy="17" r="17" fill="rgba(255,255,255,0.15)"/>
-      <svg x="7" y="7" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" style="display:block;">
+      <circle cx="18" cy="18" r="17" fill="none" stroke="${MUTED_COLOR}" stroke-width="1.2"/>
+      <svg x="9" y="9" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${MUTED_COLOR}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         ${iconPath}
       </svg>
     </svg>
   </a>
 `;
 
-// Ícone de headset: círculo vermelho sólido + ícone branco
+// Ícone de headset: círculo rosado + ícone vermelho
 const svgHeadset = `
-  <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" style="display:block;">
-    <circle cx="20" cy="20" r="20" fill="${SANTA_SOLID_COLOR}"/>
-    <svg x="10" y="10" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" style="display:block;">
+    <circle cx="24" cy="24" r="24" fill="${SOFT_RED_BG}"/>
+    <svg x="13" y="13" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${SANTA_SOLID_COLOR}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       ${PATH_HEADSET}
     </svg>
   </svg>
 `;
 
+// Ícone ChevronRight (Lucide) alinhado ao texto do link
+const svgChevronRight = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${SANTA_SOLID_COLOR}" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" style="display: inline-block; vertical-align: -3px; margin-left: 2px;"><path d="m9 18 6-6-6-6"/></svg>`;
+
 // Componentes reutilizáveis
 
 const getCTAButton = (url: string, text: string) => `
-  <table cellspacing="0" cellpadding="0">
+  <table cellspacing="0" cellpadding="0" border="0">
     <tr>
-      <td align="center" bgcolor="${HIGHLIGHT_COLOR}" style="border-radius: 999px;">
-        <a href="${url}" target="_blank" style="display:inline-block; padding:12px 25px; font-family: Arial, sans-serif; font-size: 16px; color: #ffffff; text-decoration: none; font-weight: 500;">
+      <td align="center" bgcolor="${HIGHLIGHT_COLOR}" style="border-radius: 8px;">
+        <a href="${url}" target="_blank" style="display:inline-block; padding:14px 28px; font-family: ${FONT}; font-size: 16px; color: #ffffff; text-decoration: none; font-weight: 600; border-radius: 8px;">
           ${text}
         </a>
       </td>
@@ -96,21 +114,21 @@ export const getSupportBlock = (
   title = "Precisa de ajuda?",
   description = "Nossa equipe está à disposição para te ajudar.",
 ) => `
-  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f2f2f2; border-radius: 8px;">
+  <!-- Card com borda fina + faixa vermelha de 4px à esquerda (célula própria, não border-left) -->
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 8px; overflow: hidden; border-collapse: separate;">
     <tr>
+      <td width="4" bgcolor="${SANTA_SOLID_COLOR}" style="width: 4px; background-color: ${SANTA_SOLID_COLOR}; font-size: 0; line-height: 0;">&nbsp;</td>
       <td style="padding: 16px 20px;">
         <table width="100%" cellpadding="0" cellspacing="0" border="0">
           <tr>
-            <td width="44" valign="middle" style="padding-right: 14px;">
+            <td width="48" valign="top" style="padding-right: 16px;">
               ${svgHeadset}
             </td>
-            <td valign="middle">
-              <div style="font-family: Arial, sans-serif; font-weight: 500; font-size: 14px; color: #333333; margin-bottom: 4px;">${title}</div>
-              <div style="font-family: Arial, sans-serif; font-size: 13px; color: #999999;">${description}</div>
-            </td>
-            <td align="right" valign="middle" style="padding-left: 16px;">
-              <a href="${SUPPORT_LINK}" target="_blank" style="display: inline-block; padding: 9px 18px; font-family: Arial, sans-serif; font-size: 13px; font-weight: 500; color: ${SANTA_SOLID_COLOR}; text-decoration: none; border: 1.5px solid ${SANTA_SOLID_COLOR}; border-radius: 999px; white-space: nowrap; background-color: transparent;">
-                Entrar em contato
+            <td valign="top">
+              <div style="font-family: ${FONT}; font-weight: 600; font-size: 16px; line-height: 1.4; color: ${DARK_COLOR};">${title}</div>
+              <div style="font-family: ${FONT}; font-size: 14px; line-height: 1.5; color: ${MUTED_COLOR}; margin-top: 4px;">${description}</div>
+              <a href="${frontendUrl(CONTACT_PATH)}" target="_blank" style="display: inline-block; margin-top: 12px; font-family: ${FONT}; font-size: 14px; font-weight: 600; line-height: 16px; color: ${SANTA_SOLID_COLOR}; text-decoration: none;">
+                Entrar em contato${svgChevronRight}
               </a>
             </td>
           </tr>
@@ -120,59 +138,44 @@ export const getSupportBlock = (
   </table>
 `;
 
-const getEmailFooter = () => `
+const getEmailHeader = () => `
   <tr>
-    <td style="padding: 24px 30px 16px; background-color: ${FOOTER_BG}; border-top: 1px solid #650b0b;">
-      <table width="100%" cellpadding="0" cellspacing="0" border="0">
-        <tr>
-          <!-- Ícone do app + informações da marca -->
-          <td valign="middle">
-            <table cellpadding="0" cellspacing="0" border="0">
-              <tr>
-                <td valign="middle" style="padding-right: 12px;">
-                  <img
-                    src="${process.env.MAIL_FOOTER_ROUNDED_APP_ICON}"
-                    alt="Santa Avalia"
-                    width="50"
-                    height="50"
-                    style="display: block; border-radius: 12px;"
-                  />
-                </td>
-                <td valign="middle">
-                  <div style="font-family: Arial, sans-serif; font-weight: 500; font-size: 15px; color: #ffffff; margin-bottom: 3px;">Santa Avalia</div>
-                  <div style="font-family: Arial, sans-serif; font-size: 12px; color: rgba(255,255,255,0.75); line-height: 1.5; max-width: 220px;">${FOOTER_APP_DESCRIPTION}</div>
-                </td>
-              </tr>
-            </table>
-          </td>
+    <td style="padding: 20px 40px 16px;">
+      <!-- Logo completa (ícone + nome); proporção 500x116 -->
+      <img src="${process.env.MAIL_HEADER_LOGO_IMAGE}" alt="Santa Avalia" width="190" height="44" style="display: block; width: 190px; height: auto; border: 0;" />
+    </td>
+  </tr>
+  <!-- Divider de largura total do card (fora do padding do header) -->
+  <tr>
+    <td style="height: 1px; line-height: 1px; font-size: 0; background-color: #D9DCE1;">&nbsp;</td>
+  </tr>
+`;
 
-          <!-- Ícones de redes sociais (dark mode) -->
-          <td align="right" valign="middle">
-            <table cellpadding="0" cellspacing="0" border="0">
-              <tr>
-                <td style="padding-left: 8px;">
-                  ${makeSocialIcon(FOOTER_LINK_INSTAGRAM, PATH_INSTAGRAM)}
-                </td>
-                <td style="padding-left: 8px;">
-                  ${makeSocialIcon(FOOTER_LINK_FACEBOOK, PATH_FACEBOOK)}
-                </td>
-                <td style="padding-left: 8px;">
-                  ${makeSocialIcon(FOOTER_LINK_LINKEDIN, PATH_LINKEDIN)}
-                </td>
-              </tr>
-            </table>
-          </td>
+const footerLink = (path: string, text: string) =>
+  `<a href="${frontendUrl(path)}" target="_blank" style="color: ${MUTED_COLOR}; text-decoration: underline;">${text}</a>`;
+
+// Rodapé fora do card: redes sociais, motivo do envio, links legais e copyright
+const getEmailFooter = (reason: string) => `
+  <tr>
+    <td align="center" style="padding: 32px 24px 8px;">
+      <table cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="padding: 0 6px;">${makeSocialIcon(FOOTER_LINK_INSTAGRAM, PATH_INSTAGRAM)}</td>
+          <td style="padding: 0 6px;">${makeSocialIcon(FOOTER_LINK_FACEBOOK, PATH_FACEBOOK)}</td>
+          <td style="padding: 0 6px;">${makeSocialIcon(FOOTER_LINK_LINKEDIN, PATH_LINKEDIN)}</td>
         </tr>
       </table>
     </td>
   </tr>
-
-  <!-- Copyright (dark mode) -->
   <tr>
-    <td align="center" style="padding: 12px 30px 20px; background-color: ${FOOTER_BG};">
-      <div style="font-family: Arial, sans-serif; font-size: 12px; color: rgba(255,255,255,0.65);">
-        © ${CURRENT_YEAR} <strong style="color: rgba(255,255,255,0.7);">Santa Avalia</strong>. Todos os direitos reservados.
+    <td align="center" style="padding: 12px 24px 32px; font-family: ${FONT}; font-size: 13px; line-height: 1.8; color: ${MUTED_COLOR};">
+      <div>${reason}</div>
+      <div>
+        ${footerLink(PRIVACY_PATH, "Política de privacidade")} &nbsp;·&nbsp;
+        ${footerLink(TERMS_PATH, "Termos de uso")} &nbsp;·&nbsp;
+        ${footerLink(HELP_PATH, "Central de ajuda")}
       </div>
+      <div style="margin-top: 8px;">© ${CURRENT_YEAR} Santa Avalia. Todos os direitos reservados.</div>
     </td>
   </tr>
 `;
@@ -180,45 +183,42 @@ const getEmailFooter = () => `
 const getEmailBaseHTML = ({
   mailContent,
   title,
-}: MailBaseParams & { title: string }) => `
-  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f4f4; padding: 40px 0;">
+  footerReason = DEFAULT_FOOTER_REASON,
+}: MailBaseParams & { title: string; footerReason?: string }) => `
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #F3F4F7; padding: 40px 0;">
     <tr>
       <td align="center">
-        <table width="600" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff; border-radius:8px; overflow:hidden;">
-
-          <!-- Header com banner -->
+        <table width="600" cellpadding="0" cellspacing="0" border="0" style="max-width: 600px; width: 100%;">
           <tr>
-            <td style="padding: 0; text-align: center;">
-              <img src="${process.env.MAIL_HEADER_BANNER_IMAGE}" alt="Banner Header" width="600" style="display: block; width: 100%; height: auto;" />
+            <td>
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #ffffff; border: 1px solid #E5E7EB; border-radius: 16px;">
+                ${getEmailHeader()}
+
+                <!-- Título -->
+                <tr>
+                  <td style="padding: 32px 40px 0;">
+                    <h1 style="color: ${DARK_COLOR}; font-size: 24px; line-height: 1.3; font-family: ${FONT}; font-weight: 500; margin: 0;">${title}</h1>
+                  </td>
+                </tr>
+
+                <!-- Conteúdo principal -->
+                <tr>
+                  <td style="padding: 16px 40px 8px; color: ${TEXT_COLOR}; font-family: ${FONT}; font-size: 16px; line-height: 1.6;">
+                    ${mailContent}
+                  </td>
+                </tr>
+
+                <!-- Bloco de suporte -->
+                <tr>
+                  <td style="padding: 8px 40px 40px;">
+                    ${getSupportBlock()}
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
 
-          <!-- Título com divider -->
-          <tr>
-            <td align="center" style="padding-top: 20px;">
-              <h1 style="color: ${HIGHLIGHT_COLOR}; font-size: 22px; font-family: Arial, sans-serif; margin: 10px 0 0;">${title}</h1>
-              <div style="height: 1px; background-color: #e0e0e0; width: 80%; margin: 20px auto 0;"></div>
-            </td>
-          </tr>
-
-          <!-- Conteúdo principal -->
-          <tr>
-            <td style="padding: 30px; color: #333333; font-family: Arial, sans-serif; font-size: 16px; line-height: 1.6;">
-              ${mailContent}
-            </td>
-          </tr>
-
-          <!-- Divider + bloco de suporte -->
-          <tr>
-            <td style="padding: 0 30px 24px;">
-              <div style="height: 1px; background-color: #e0e0e0; width: 100%; margin-bottom: 20px;"></div>
-              ${getSupportBlock()}
-            </td>
-          </tr>
-
-          <!-- Footer estruturado -->
-          ${getEmailFooter()}
-
+          ${getEmailFooter(footerReason)}
         </table>
       </td>
     </tr>
@@ -231,13 +231,13 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Redefinição de Senha",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
         <p>Recebemos uma solicitação para redefinir sua senha de acesso à plataforma <strong>Santa Avalia</strong>.</p>
         <p>Para garantir a segurança da sua conta, clique no botão abaixo e escolha uma nova senha:</p>
-        <div style="display: flex; margin: 20px 0; justify-content:center;">
+        <div style="margin: 28px 0;">
             ${getCTAButton(resetLink, "Redefinir Senha")}
         </div>
-        <p style="color: #777; font-size: 0.95em;">Se você não solicitou essa redefinição, desconsidere este e-mail. Nenhuma alteração será feita sem sua ação.</p>
+        <p style="color: #6B7280; font-size: 14px;">Se você não solicitou essa redefinição, desconsidere este e-mail. Nenhuma alteração será feita sem sua ação.</p>
         `,
     }),
   }),
@@ -247,14 +247,14 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Verifique sua Conta",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
         <p>Estamos muito felizes em ter você com a gente!</p>
         <p>Para começar a utilizar a plataforma <strong>Santa Avalia</strong>, confirme seu endereço de e-mail clicando no botão abaixo:</p>
-        <div style="display: flex; margin: 20px 0; justify-content:center;">
+        <div style="margin: 28px 0;">
             ${getCTAButton(verifyLink, "Verificar Conta")}
         </div>
         <p>Esse processo ajuda a manter a segurança e autenticidade da sua conta.</p>
-        <p style="color: #777; font-size: 0.95em;">Se você não realizou este cadastro, ignore este e-mail.</p>
+        <p style="color: #6B7280; font-size: 14px;">Se você não realizou este cadastro, ignore este e-mail.</p>
         `,
     }),
   }),
@@ -264,15 +264,13 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Conta Verificada com Sucesso!",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
         <p>Sua conta foi verificada com sucesso e agora está pronta para uso.</p>
         <p>A plataforma <strong>Santa Avalia</strong> foi desenvolvida para tornar sua experiência com avaliações, eventos e projetos muito mais prática e integrada.</p>
         <p>Explore todas as funcionalidades disponíveis e aproveite ao máximo os recursos oferecidos.</p>
-        <p style="margin: 25px 0; text-align: center;">
-            <a href="${
-              process.env.FRONTEND_BASE_URL
-            }" target="_blank" style="display:inline-block; background-color:${HIGHLIGHT_COLOR}; color:white; padding: 12px 24px; text-decoration:none; font-weight:500; border-radius:999px;">Acessar Plataforma</a>
-        </p>
+        <div style="margin: 28px 0;">
+            ${getCTAButton(frontendUrl(""), "Acessar plataforma")}
+        </div>
         <p>Seja muito bem-vindo(a)! Estamos à disposição para o que precisar.</p>
         `,
     }),
@@ -283,10 +281,10 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Senha Atualizada",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
         <p>Confirmamos que sua senha foi alterada com sucesso.</p>
         <p>Por segurança, todos os dispositivos foram desconectados. Para voltar a acessar sua conta, entre novamente utilizando a nova senha cadastrada.</p>
-        <p style="color: #777; font-size: 0.95em;">Caso você não reconheça essa alteração, entre em contato com nossa equipe imediatamente através do canal de suporte.</p>
+        <p style="color: #6B7280; font-size: 14px;">Caso você não reconheça essa alteração, entre em contato com nossa equipe imediatamente através do canal de suporte.</p>
         `,
     }),
   }),
@@ -296,10 +294,10 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Conta Desativada",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
         <p>Informamos que sua conta na plataforma <strong>Santa Avalia</strong> foi desativada por um administrador.</p>
         <p>Enquanto sua conta estiver desativada, o acesso à plataforma ficará suspenso.</p>
-        <p style="color: #777; font-size: 0.95em;">Caso acredite que isso foi um engano ou queira mais informações, entre em contato com a equipe responsável para regularizar sua situação.</p>
+        <p style="color: #6B7280; font-size: 14px;">Caso acredite que isso foi um engano ou queira mais informações, entre em contato com a equipe responsável para regularizar sua situação.</p>
         `,
     }),
   }),
@@ -309,13 +307,13 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Conta Restaurada",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
         <p>Sua conta na plataforma <strong>Santa Avalia</strong> foi restaurada com sucesso por um administrador.</p>
         <p>Agora você pode acessar normalmente todos os recursos disponíveis na plataforma.</p>
-        <p style="margin: 25px 0; text-align: center;">
-            ${getCTAButton(process.env.FRONTEND_BASE_URL!, "Acessar Plataforma")}
-        </p>
-        <p style="color: #777; font-size: 0.95em;">Caso tenha alguma dúvida, nossa equipe está à disposição para ajudá-lo.</p>
+        <div style="margin: 28px 0;">
+            ${getCTAButton(frontendUrl(""), "Acessar plataforma")}
+        </div>
+        <p style="color: #6B7280; font-size: 14px;">Caso tenha alguma dúvida, nossa equipe está à disposição para ajudá-lo.</p>
         `,
     }),
   }),
@@ -330,13 +328,80 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Convite para Evento",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
         <p><strong>${invitedByName}</strong> convidou você para participar do evento <strong>${eventName}</strong> na plataforma Santa Avalia.</p>
         <p>Clique no botão abaixo para aceitar ou recusar o convite:</p>
-        <div style="display: flex; margin: 20px 0; justify-content:center;">
+        <div style="margin: 28px 0;">
             ${getCTAButton(respondUrl, "Ver Convite")}
         </div>
-        <p style="color: #777; font-size: 0.95em;">Se você não conhece este evento, pode ignorar este e-mail com segurança.</p>
+        <p style="color: #6B7280; font-size: 14px;">Se você não conhece este evento, pode ignorar este e-mail com segurança.</p>
+        `,
+    }),
+  }),
+
+  externalEvaluatorInvite: ({
+    name,
+    contextName,
+    invitedByName,
+    evaluateUrl,
+  }: MailExternalEvaluatorInviteParams) => ({
+    subject: `Convite para avaliar projetos em "${contextName}" - Santa Avalia`,
+    html: getEmailBaseHTML({
+      title: "Convite para Avaliar",
+      footerReason: EXTERNAL_FOOTER_REASON,
+      mailContent: `
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
+        <p><strong>${escapeHtml(invitedByName)}</strong> convidou você para avaliar projetos de <strong>${escapeHtml(contextName)}</strong> na plataforma Santa Avalia.</p>
+        <p>Não é preciso criar conta: o botão abaixo abre a lista de projetos que você pode avaliar.</p>
+        <div style="margin: 28px 0;">
+            ${getCTAButton(evaluateUrl, "Avaliar projetos")}
+        </div>
+        <p style="color: #6B7280; font-size: 14px;">Este link é pessoal — não o compartilhe. Se você não esperava este convite, pode ignorar este e-mail.</p>
+        `,
+    }),
+  }),
+
+  externalEvaluationCopy: ({
+    name,
+    contextName,
+    projectName,
+    formTitle,
+    submittedAt,
+    finalGrade,
+    items,
+    generalFeedback,
+  }: MailExternalEvaluationCopyParams) => ({
+    subject: `Cópia da sua avaliação de "${projectName}" - Santa Avalia`,
+    html: getEmailBaseHTML({
+      title: "Avaliação Recebida",
+      footerReason: EXTERNAL_FOOTER_REASON,
+      mailContent: `
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
+        <p>Recebemos sua avaliação do projeto <strong>${escapeHtml(projectName)}</strong> (${escapeHtml(formTitle)}) em <strong>${escapeHtml(contextName)}</strong>, enviada em ${escapeHtml(submittedAt)}.</p>
+        ${finalGrade !== null ? `<p>Nota da sua avaliação: <strong>${escapeHtml(finalGrade)}</strong></p>` : ""}
+        <table width="100%" cellpadding="6" cellspacing="0" border="0" style="border-collapse: collapse; margin: 16px 0; font-size: 0.95em;">
+          ${items
+            .map(
+              (item) => `<tr><td style="border-bottom: 1px solid #eee; color: #555; width: 45%; vertical-align: top;">${escapeHtml(item.question)}</td><td style="border-bottom: 1px solid #eee; vertical-align: top;">${escapeHtml(item.answer)}</td></tr>`,
+            )
+            .join("")}
+        </table>
+        ${generalFeedback ? `<p><strong>Comentário geral:</strong><br/>${escapeHtml(generalFeedback)}</p>` : ""}
+        <p style="color: #6B7280; font-size: 14px;">Guarde este e-mail como comprovante. Se não foi você quem enviou, avise a organização do evento.</p>
+        `,
+    }),
+  }),
+
+  externalEvaluationReopened: ({ name, contextName, projectName, formTitle, reason }: MailExternalEvaluationReopenedParams) => ({
+    subject: `Sua avaliação de "${projectName}" foi reaberta - Santa Avalia`,
+    html: getEmailBaseHTML({
+      title: "Avaliação Reaberta",
+      footerReason: EXTERNAL_FOOTER_REASON,
+      mailContent: `
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
+        <p>A organização de <strong>${escapeHtml(contextName)}</strong> reabriu sua avaliação do projeto <strong>${escapeHtml(projectName)}</strong> (${escapeHtml(formTitle)}). Suas respostas foram mantidas.</p>
+        ${reason ? `<p><strong>Motivo:</strong> ${escapeHtml(reason)}</p>` : ""}
+        <p>Para revisar e enviar de novo, use o mesmo link do convite que você recebeu por e-mail.</p>
         `,
     }),
   }),
@@ -351,10 +416,10 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Solicitação de Entrada no Evento",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(organizerName)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(organizerName)}!</h2>
         <p><strong>${requesterName}</strong> solicitou participar do evento <strong>${eventName}</strong>.</p>
         <p>Acesse a plataforma para aprovar ou recusar a solicitação:</p>
-        <div style="display: flex; margin: 20px 0; justify-content:center;">
+        <div style="margin: 28px 0;">
             ${getCTAButton(respondUrl, "Ver Solicitação")}
         </div>
         `,
@@ -369,13 +434,13 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Solicitação de Reativação de Conta",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
         <p>Recebemos uma solicitação para reativar sua conta na plataforma <strong>Santa Avalia</strong>.</p>
         <p>Para confirmar sua intenção, clique no botão abaixo. O link é válido por <strong>24 horas</strong>.</p>
-        <div style="display: flex; margin: 20px 0; justify-content:center;">
+        <div style="margin: 28px 0;">
             ${getCTAButton(reactivationLink, "Confirmar Reativação")}
         </div>
-        <p style="color: #777; font-size: 0.95em;">Se você não solicitou a reativação desta conta, ignore este e-mail com segurança.</p>
+        <p style="color: #6B7280; font-size: 14px;">Se você não solicitou a reativação desta conta, ignore este e-mail com segurança.</p>
         `,
     }),
   }),
@@ -387,10 +452,10 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Solicitação Enviada ao Administrador",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
         <p>Sua solicitação de reativação de conta foi recebida e está aguardando análise de um administrador.</p>
         <p>Assim que sua solicitação for processada, você receberá um novo e-mail informando o resultado.</p>
-        <p style="color: #777; font-size: 0.95em;">Caso tenha alguma dúvida, entre em contato com a equipe responsável.</p>
+        <p style="color: #6B7280; font-size: 14px;">Caso tenha alguma dúvida, entre em contato com a equipe responsável.</p>
         `,
     }),
   }),
@@ -404,13 +469,13 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Solicitação Recusada",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR};">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
         <p>Informamos que sua solicitação <strong>"${requestTitle}"</strong> foi analisada e não pôde ser aprovada.</p>
         <p><strong>Motivo informado pelo administrador:</strong></p>
         <blockquote style="border-left: 4px solid #e0e0e0; margin: 10px 0; padding: 10px 16px; color: #555; font-style: italic;">
           ${rejectionReason}
         </blockquote>
-        <p style="color: #777; font-size: 0.95em;">Caso acredite que houve um engano ou queira mais informações, entre em contato com a equipe responsável.</p>
+        <p style="color: #6B7280; font-size: 14px;">Caso acredite que houve um engano ou queira mais informações, entre em contato com a equipe responsável.</p>
         `,
     }),
   }),

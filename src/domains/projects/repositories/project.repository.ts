@@ -21,6 +21,8 @@ export const findAllProjects = async () => {
 type ProjectQueryOpts = {
   search?: string;
   eventId?: string | null;
+  /** Vários eventos de uma vez (busca global); ignorado quando `eventId` vem. */
+  eventIds?: string[] | null;
   disciplineId?: string | null;
   isPublished?: boolean | null;
   excludeIds?: string[] | null;
@@ -30,6 +32,7 @@ type ProjectQueryOpts = {
 const buildProjectQuery = ({
   search = "",
   eventId,
+  eventIds,
   disciplineId,
   isPublished,
   excludeIds,
@@ -38,6 +41,7 @@ const buildProjectQuery = ({
   const query: FilterQuery<ProjectDocument> = { isDeleted: false };
 
   if (eventId) query.eventId = eventId;
+  else if (eventIds) query.eventId = { $in: eventIds.map((id) => new Types.ObjectId(id)) };
   if (disciplineId) query.disciplineIds = disciplineId;
   if (isPublished != null) query.isPublished = isPublished;
 
@@ -87,10 +91,10 @@ const mapProjectSortToDatabase = (sort?: string | null): Record<string, SortOrde
 export const findProjectsPaged = async (
   opts: ProjectQueryOpts & { page?: number; limit?: number; skip?: number; sort?: string | null },
 ) => {
-  const { eventId, disciplineId, search, sort, isPublished, excludeIds, ids, page = 1, limit = 10 } = opts;
+  const { eventId, eventIds, disciplineId, search, sort, isPublished, excludeIds, ids, page = 1, limit = 10 } = opts;
   const skip = opts.skip ?? (page - 1) * limit;
 
-  const query = buildProjectQuery({ search, eventId, disciplineId, isPublished, excludeIds, ids });
+  const query = buildProjectQuery({ search, eventId, eventIds, disciplineId, isPublished, excludeIds, ids });
 
   const [items, total] = await Promise.all([
     ProjectModel.find(query)

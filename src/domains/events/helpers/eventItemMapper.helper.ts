@@ -82,6 +82,7 @@ export function mapToMyEventItem(
   userRole?: string,
   savedEventIds?: Set<string>,
   projectCounts?: Map<string, number>,
+  evaluationProgress?: Map<string, { completed: number; total: number }>,
 ): MyEventItemResponse {
   const base = mapToAppEventItem(doc, userObjectId, userRole, savedEventIds, projectCounts);
 
@@ -93,7 +94,7 @@ export function mapToMyEventItem(
     if (diffDays >= 0 && diffDays <= 7) alertType = "upcoming_soon";
   }
 
-  return { ...base, alertType };
+  return { ...base, alertType, evaluationProgress: evaluationProgress?.get(String(doc._id)) };
 }
 
 export function mapToCalendarEventItem(

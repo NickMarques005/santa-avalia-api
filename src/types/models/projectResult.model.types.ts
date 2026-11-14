@@ -9,8 +9,6 @@ export type ProjectResultStatus = (typeof PROJECT_RESULT_STATUSES)[number];
 export interface IProjectResultFormScore {
     formAssignmentId: Types.ObjectId;
     formId: Types.ObjectId;
-    /** Round consolidado (o último com avaliação válida). */
-    round: number;
     /** Peso aplicado (0–100), renormalizado entre os formulários com nota — soma 100. */
     relativeWeight: number;
     maxScore: number;

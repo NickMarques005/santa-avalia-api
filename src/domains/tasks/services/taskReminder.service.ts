@@ -1,3 +1,4 @@
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { TaskModel } from "../models/task.model";
 import { addNotificationJob } from "@resources/queues/workers/notifications/notification.job";
 
@@ -68,7 +69,7 @@ export const sendTaskDueReminder = async (taskId: string, now: Date = new Date()
       addNotificationJob({
         userId,
         title: kind === "overdue" ? "Tarefa atrasada" : "Tarefa com prazo hoje",
-        message: `A tarefa "${task.title}" está ${kind === "overdue" ? "atrasada" : "com prazo hoje"}.`,
+        message: `A tarefa ${bold(task.title)} está ${kind === "overdue" ? "atrasada" : "com prazo hoje"}.`,
         type: "task",
         // Mesma chave para o job preciso e para o varredor: o BullMQ também ignora o segundo, por precaução.
         dedupeKey: `task-due:${String(task._id)}:${dueMs}`,

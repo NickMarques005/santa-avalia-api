@@ -23,8 +23,9 @@ export interface EvaluationBase {
     formId: string;
     projectId: string;
     formAssignmentId: string;
-    evaluatorId: string;
-    round: number;
+    /** `null` = avaliador externo (magic link) — ver `external`. */
+    evaluatorId: string | null;
+    external?: { inviteId: string; name: string; email: string } | null;
     answers: IEvaluationAnswer[];
     attachments?: EvaluationAttachment[];
     generalFeedback?: string;
@@ -32,11 +33,21 @@ export interface EvaluationBase {
     scheduledAt?: string | null;
     lockedAt?: string | null;
     lockedById?: string | null;
+    noShowById?: string | null;
+    noShowAt?: string | null;
+    lockReason?: "manual" | "form_revision" | "project_unpublished" | null;
+    formRevision?: number | null;
+    notApplicableQuestionIds?: string[];
     discarded?: boolean;
     discardedAt?: string | null;
     discardedById?: string | null;
     /** Só na visão de gestão — removido da visão do próprio avaliador (`toEvaluatorView`). */
     discardReason?: string | null;
+    /** Comentário geral escondido do público pela gestão. */
+    publicFeedbackHiddenAt?: string | null;
+    /** Última reabertura pelo organizador; o motivo é visível ao avaliador. */
+    reopenedAt?: string | null;
+    reopenReason?: string | null;
     /** Iniciada depois do fim da sessão do vínculo (resposta atrasada). */
     startedLate?: boolean;
     /** Quando foi enviada; `null` se não enviada/reaberta. */
@@ -59,6 +70,8 @@ export type EvaluationListItem = Omit<Evaluation, "answers"> & {
     projectImageUrl: string | null;
     evaluatorName: string | null;
     evaluatorAvatarUrl: string | null;
+    /** Avaliador externo (magic link): sem avatar/perfil — a UI mostra o selo "Externo". */
+    isExternalEvaluator: boolean;
     formTitle: string | null;
     /** Cor de tema do formulário (identidade visual do card); `null` = form removido ou sem tema. */
     formThemeColor: string | null;
@@ -74,17 +87,6 @@ export type EvaluationListItem = Omit<Evaluation, "answers"> & {
     answeredCount: number;
     questionsTotal: number;
 };
-
-/** 1 round agrupado — alimenta `GET .../rounds`. */
-export interface EvaluationRoundSummary {
-    round: number;
-    total: number;
-    completed: number;
-    notEvaluated: number;
-    noShow: number;
-    pending: number; // scheduled + available + in_progress
-    isCurrent: boolean;
-}
 
 /**
  * Resumo cross-evento/cross-contexto das avaliações do usuário logado —

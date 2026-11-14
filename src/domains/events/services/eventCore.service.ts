@@ -30,7 +30,7 @@ import { isEventClosedStatus } from "@domains/projects/helpers/projectStatus.hel
 import { CreateEventInput, UpdateEventInfoInput } from "../dtos/eventCore.dto";
 import { checkAndNotifyMainTaskProgress } from "./eventMainTasks.service";
 import { seedEventCreationExtras } from "./eventCreationExtras.service";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 /**
  * Cria um evento a partir do DTO validado pelo Zod.
@@ -293,7 +293,7 @@ const notifyEventInfoUpdated = async (event: AcademicEvent, userId: string) => {
     kind: "event-info-updated",
     scope: "event-info",
     message: actor
-      ? `${actor.name} editou as informações do evento ${bold(event.name)}.`
+      ? `${bold(actor.name)} editou as informações do evento ${bold(event.name)}.`
       : `As informações do evento ${bold(event.name)} foram editadas.`,
     entity: {
       type: "event-info",

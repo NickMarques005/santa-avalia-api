@@ -21,6 +21,7 @@ export const CONTEXT_UPLOAD_PERMISSIONS: Record<UserRoleType, UploadContext[]> =
       "form-inline",
       "form-reference",
       "report-logo",
+      "presentation",
     ],
     gerente: [
       "profile",
@@ -34,6 +35,7 @@ export const CONTEXT_UPLOAD_PERMISSIONS: Record<UserRoleType, UploadContext[]> =
       "form-inline",
       "form-reference",
       "report-logo",
+      "presentation",
     ],
     avaliador: ["profile"],
   };

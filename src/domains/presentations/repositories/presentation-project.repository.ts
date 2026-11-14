@@ -54,9 +54,39 @@ export const deletePresentationProjectById = async (id: string) => {
   return PresentationProjectModel.findByIdAndDelete(id).lean().exec();
 };
 
+export const findAllProjectsByPresentation = async (presentationId: string) => {
+  return PresentationProjectModel.find({ presentationId: new Types.ObjectId(presentationId) })
+    .select("name formIds")
+    .lean()
+    .exec();
+};
+
+export const addProjectFormId = async (projectId: string, formId: string | Types.ObjectId) => {
+  return PresentationProjectModel.findByIdAndUpdate(
+    projectId,
+    { $addToSet: { formIds: new Types.ObjectId(String(formId)) } },
+    { new: true },
+  )
+    .lean()
+    .exec();
+};
+
+export const pullProjectFormId = async (projectId: string, formId: string) => {
+  return PresentationProjectModel.findByIdAndUpdate(
+    projectId,
+    { $pull: { formIds: new Types.ObjectId(formId) } },
+    { new: true },
+  )
+    .lean()
+    .exec();
+};
+
 export const PresentationProjectRepository = {
   create: createPresentationProject,
   findById: findPresentationProjectById,
+  findAllByPresentation: findAllProjectsByPresentation,
+  addFormId: addProjectFormId,
+  pullFormId: pullProjectFormId,
   findPaged: findPresentationProjectsPaged,
   updateById: updatePresentationProjectById,
   delete: deletePresentationProjectById,

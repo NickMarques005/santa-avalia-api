@@ -22,6 +22,8 @@ const DisciplineSchema = new Schema<DisciplineDocument>(
     templateId: { type: String, default: null },
     templateSnapshot: { type: Schema.Types.Mixed, default: null }, // snapshot resumido do template para preservar histórico quando necessário
     eventId: { type: String, default: null },
+    // Disciplina própria de uma apresentação — mesmo modelo do evento, outro dono (nunca os dois).
+    presentationId: { type: String, default: null },
     image: {
       type: new Schema({ url: { type: String, required: true }, imageId: { type: String, default: null } }, { _id: false }),
       default: null,
@@ -38,12 +40,17 @@ DisciplineSchema.plugin(auditPlugin);
 
 /**
  * Índices
- * - partial index para garantir unicidade por evento apenas em documentos não-deleted.
- *   Isso evita colisões quando alguém soft-deleta e outra pessoa recria com o mesmo nome.
+ * - nome único por dono (evento ou apresentação), só entre não-deletadas — recriar depois de
+ *   soft-deletar não colide. O filtro por `$type: "string"` evita que disciplinas sem evento
+ *   (as de apresentação) colidam entre si pelo eventId null (migrate_presentation_disciplines.cjs).
  */
 DisciplineSchema.index(
   { eventId: 1, name: 1 },
-  { unique: true, partialFilterExpression: { isDeleted: false } },
+  { unique: true, partialFilterExpression: { isDeleted: false, eventId: { $type: "string" } } },
+);
+DisciplineSchema.index(
+  { presentationId: 1, name: 1 },
+  { unique: true, partialFilterExpression: { isDeleted: false, presentationId: { $type: "string" } } },
 );
 
 // índice para busca global por nome

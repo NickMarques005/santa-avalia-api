@@ -14,7 +14,7 @@ import { FindEventMembersOpts } from "../repositories/eventMembers.repository";
 import { checkAndNotifyMainTaskProgress } from "./eventMainTasks.service";
 import { releaseEvaluationsOfRemovedEvaluator } from "@domains/evaluations/services/evaluatorRemoval.service";
 import { isEventClosedStatus } from "@domains/projects/helpers/projectStatus.helper";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 /**
  * Lista paginada de membros — diferente do array eager populado pelo
@@ -133,7 +133,7 @@ const notifyMemberRemoved = async (
     kind: "manage-user-removed",
     scope: "manage-user",
     message: actor
-      ? `${actor.name} removeu um membro do evento ${bold(event.name)}.`
+      ? `${bold(actor.name)} removeu um membro do evento ${bold(event.name)}.`
       : `Um membro foi removido do evento ${bold(event.name)}.`,
     entity: { type: "manage-user", label: event.name, avatarUrl: event.image?.url ?? null },
     actor,
@@ -249,14 +249,14 @@ const ORGANIZER_CHANGE_META = {
     kind: "organizer-assigned" as const,
     message: (actorName: string | undefined, eventName: string) =>
       actorName
-        ? `${actorName} promoveu um membro a organizador do evento ${bold(eventName)}.`
+        ? `${bold(actorName)} promoveu um membro a organizador do evento ${bold(eventName)}.`
         : `Um membro foi promovido a organizador do evento ${bold(eventName)}.`,
   },
   organizer_unassigned: {
     kind: "organizer-unassigned" as const,
     message: (actorName: string | undefined, eventName: string) =>
       actorName
-        ? `${actorName} removeu um organizador do evento ${bold(eventName)}.`
+        ? `${bold(actorName)} removeu um organizador do evento ${bold(eventName)}.`
         : `Um organizador foi removido do evento ${bold(eventName)}.`,
   },
 };
@@ -318,7 +318,7 @@ export const leaveEvent = async (event: AcademicEvent, userId: string) => {
     await NotificationService.dispatchNotification({
       userId: org.id,
       title: "Membro saiu do evento",
-      message: `${user.name} saiu de "${event.name}".`,
+      message: `${user.name} saiu de ${bold(event.name)}.`,
       type: "event",
       trigger: "event_member_left",
       content: {
@@ -447,7 +447,7 @@ export const notifyMembersAdded = async (
     kind: "manage-user-added",
     scope: "manage-user",
     message: actor
-      ? `${actor.name} adicionou ${addedUserIds.length} membro(s) ao evento ${bold(event.name)}.`
+      ? `${bold(actor.name)} adicionou ${addedUserIds.length} membro(s) ao evento ${bold(event.name)}.`
       : `${addedUserIds.length} membro(s) foram adicionados ao evento ${bold(event.name)}.`,
     entity: { type: "manage-user", label: addedLabel, avatarUrl: event.image?.url ?? null },
     actor,
@@ -457,7 +457,7 @@ export const notifyMembersAdded = async (
     await NotificationService.dispatchNotification({
       userId,
       title: "Você foi adicionado a um evento",
-      message: `Você agora é membro de "${event.name}".`,
+      message: `Você agora é membro de ${bold(event.name)}.`,
       type: "event",
       trigger: "event_member_added",
       content: {

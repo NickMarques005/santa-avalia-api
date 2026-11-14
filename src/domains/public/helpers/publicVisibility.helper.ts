@@ -38,6 +38,8 @@ const toStoredStatuses = (statuses: readonly PublicEventStatus[]): EventStatus[]
 /** Quem está pedindo: `authenticated` vem de `optionalAuthMiddleware` (cookie de sessão válido). */
 export interface PublicViewer {
   authenticated: boolean;
+  /** UID da sessão — só para reconhecer a gestão do evento (avaliações no detalhe do projeto). */
+  uid?: string | null;
   /** E-mail da conta (claim da sessão). SÓ serve para reconhecer o AUTOR de um projeto (Fase 6) — nunca sai em resposta. */
   email?: string | null;
   /** E-mail verificado: sem isso o e-mail não vale como prova de autoria. */

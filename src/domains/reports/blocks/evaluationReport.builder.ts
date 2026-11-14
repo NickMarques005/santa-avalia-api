@@ -14,7 +14,6 @@ export interface EvaluationReportInput {
     evaluatorLabel: string;
     anonymous: boolean;
     formTitle: string | null;
-    round: number;
     status: string;
     /** Iniciada depois do fim da sessão do vínculo (respondida com atraso). */
     startedLate?: boolean;
@@ -28,7 +27,7 @@ export interface EvaluationReportInput {
     generalFeedback: string | null;
     sections: IFormSection[];
     answers: IEvaluationAnswer[];
-    /** Avaliações válidas do mesmo vínculo e rodada (esta inclusive); `null` = só esta. */
+    /** Avaliações válidas do mesmo vínculo (esta inclusive); `null` = só esta. */
     groupComparison: { count: number; averageGrade: number | null; averagePercentage: number | null } | null;
 }
 
@@ -63,7 +62,6 @@ export const buildEvaluationReportSections = (input: EvaluationReportInput, requ
                     kv("Evento", input.eventName),
                     kv("Avaliador", input.evaluatorLabel),
                     kv("Formulário", input.formTitle),
-                    kv("Rodada", input.round, "integer"),
                     kv("Situação", input.discarded ? "Descartada (não conta na nota do projeto)" : statusLabel(input)),
                     kv(`Nota (escala 0–${input.maxScore})`, input.finalGrade, "score"),
                     kv("Percentual", input.finalPercentage, "percent"),
@@ -110,7 +108,7 @@ export const buildEvaluationReportSections = (input: EvaluationReportInput, requ
 
         form_average_comparison: (definition) => {
             if (!input.groupComparison || input.groupComparison.count < 2) {
-                return notApplicableSection(definition.id, definition.label, "só há uma avaliação válida neste formulário e rodada — não há com quem comparar.");
+                return notApplicableSection(definition.id, definition.label, "só há uma avaliação válida neste formulário — não há com quem comparar.");
             }
             if (input.finalGrade === null) return notApplicableSection(definition.id, definition.label, "esta avaliação não tem nota.");
             const { averageGrade, averagePercentage, count } = input.groupComparison;

@@ -38,7 +38,7 @@ vi.mock("./eventLiveEvaluations.service", () => ({
                   evaluators: [
                     {
                       evaluator: { userId: "u1", name: "Ana", role: "evaluator", scheduledAt: null },
-                      evaluation: { id: "e1", contextType: "event", eventId: "ev1", formId: "f1", projectId: "p1", formAssignmentId: "fa1", evaluatorId: "u1", round: 1, status: "in_progress", scheduledAt: null, lockedAt: null, lockedById: null, createdAt: null, updatedAt: null },
+                      evaluation: { id: "e1", contextType: "event", eventId: "ev1", formId: "f1", projectId: "p1", formAssignmentId: "fa1", evaluatorId: "u1", status: "in_progress", scheduledAt: null, lockedAt: null, lockedById: null, createdAt: null, updatedAt: null },
                     },
                   ],
                   aggregateStatus: "in_progress",

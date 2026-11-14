@@ -61,18 +61,18 @@ describe("textos", () => {
   it("designação cita projeto e evento", () => {
     expect(buildAssignedMessage({ projectName: "Horta", eventName: "Feira" })).toEqual({
       title: "Nova avaliação para você",
-      message: 'Você foi designado para avaliar "Horta" em "Feira".',
+      message: 'Você foi designado para avaliar **Horta** em **Feira**.',
     });
   });
 
   it("liberada: singular/plural e o título da sessão quando é uma só", () => {
     expect(buildAvailableMessage({ count: 1, eventName: "Feira", sessionTitles: ["Manhã"] })).toEqual({
       title: "Avaliação liberada",
-      message: '1 avaliação foi liberada em "Feira" (Manhã) — a sessão começou.',
+      message: '1 avaliação foi liberada em **Feira** (Manhã) — a sessão começou.',
     });
     expect(buildAvailableMessage({ count: 3, eventName: "Feira" })).toEqual({
       title: "Avaliações liberadas",
-      message: '3 avaliações foram liberadas em "Feira" — a sessão começou.',
+      message: '3 avaliações foram liberadas em **Feira** — a sessão começou.',
     });
   });
 
@@ -82,8 +82,8 @@ describe("textos", () => {
   });
 
   it("lembrete: singular e plural", () => {
-    expect(buildPendingReminderMessage({ count: 1, eventName: "Feira" }).message).toBe('Você tem 1 avaliação pendente em "Feira".');
-    expect(buildPendingReminderMessage({ count: 4, eventName: "Feira" }).message).toBe('Você tem 4 avaliações pendentes em "Feira".');
+    expect(buildPendingReminderMessage({ count: 1, eventName: "Feira" }).message).toBe('Você tem 1 avaliação pendente em **Feira**.');
+    expect(buildPendingReminderMessage({ count: 4, eventName: "Feira" }).message).toBe('Você tem 4 avaliações pendentes em **Feira**.');
     expect(buildPendingReminderMessage({ count: 4, eventName: "Feira" }).title).toBe("Avaliações pendentes");
   });
 });

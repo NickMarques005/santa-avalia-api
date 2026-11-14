@@ -5,7 +5,6 @@ import {
   isResultsPublic,
   mapPublicEvaluations,
   resolveEvaluationVisibility,
-  selectEffectiveRoundEvaluations,
   toPublicProjectResult,
   type PublicEvaluationSource,
   type PublicRankingSource,
@@ -102,34 +101,45 @@ describe("buildPublicRanking", () => {
 });
 
 describe("resolveEvaluationVisibility", () => {
-  const base = { resultsPublic: true, feedbackVisibleToPublic: false, anonymous: false, viewerIsAuthor: false };
+  const base = {
+    resultsFinal: true,
+    resultsPublic: true,
+    feedbackVisibleToPublic: false,
+    anonymous: false,
+    audience: "public" as const,
+  };
+  const unpublished = { ...base, resultsPublic: false };
 
-  it("sem publicação nada sai, nem para o autor", () => {
-    expect(resolveEvaluationVisibility({ ...base, resultsPublic: false, feedbackVisibleToPublic: true, viewerIsAuthor: true }).showEvaluations).toBe(false);
+  it("evento não terminado: nada sai para ninguém, nem para a gestão", () => {
+    for (const audience of ["public", "author", "manager"] as const) {
+      const v = resolveEvaluationVisibility({ ...base, resultsFinal: false, resultsPublic: false, feedbackVisibleToPublic: true, audience });
+      expect(v).toMatchObject({ showResults: false, showEvaluations: false });
+      expect(v.access).toMatchObject({ state: "event_not_finished", preview: false });
+    }
   });
 
-  it("publicado: aberto pela flag do evento OU pelo autor logado; senão fechado", () => {
-    expect(resolveEvaluationVisibility(base).showEvaluations).toBe(false);
+  it("terminado e não publicado: público e autor bloqueados; gestão vê em prévia", () => {
+    expect(resolveEvaluationVisibility({ ...unpublished, feedbackVisibleToPublic: true }).access.state).toBe("results_unpublished");
+    expect(resolveEvaluationVisibility({ ...unpublished, audience: "author" }).showEvaluations).toBe(false);
+    const manager = resolveEvaluationVisibility({ ...unpublished, audience: "manager" });
+    expect(manager).toMatchObject({ showResults: true, showEvaluations: true });
+    expect(manager.access).toMatchObject({ state: "visible", preview: true, audience: "manager" });
+  });
+
+  it("publicado: aberto pela flag OU para autor/gestão; senão só autores", () => {
+    expect(resolveEvaluationVisibility(base)).toMatchObject({ showResults: true, showEvaluations: false });
+    expect(resolveEvaluationVisibility(base).access.state).toBe("authors_only");
     expect(resolveEvaluationVisibility({ ...base, feedbackVisibleToPublic: true }).showEvaluations).toBe(true);
-    expect(resolveEvaluationVisibility({ ...base, viewerIsAuthor: true }).showEvaluations).toBe(true);
+    expect(resolveEvaluationVisibility({ ...base, audience: "author" }).showEvaluations).toBe(true);
+    const manager = resolveEvaluationVisibility({ ...base, audience: "manager" });
+    expect(manager.showEvaluations).toBe(true);
+    expect(manager.access.preview).toBe(false);
   });
 
-  it("anonimato do avaliador vale para todos, inclusive o autor", () => {
-    expect(resolveEvaluationVisibility({ ...base, anonymous: true, viewerIsAuthor: true })).toEqual({
-      showEvaluations: true,
-      showEvaluator: false,
-    });
-  });
-});
-
-describe("selectEffectiveRoundEvaluations", () => {
-  it("fica com a última rodada de CADA formulário", () => {
-    const rows = [
-      { id: "1", formAssignmentId: "f1", round: 1 },
-      { id: "2", formAssignmentId: "f1", round: 2 },
-      { id: "3", formAssignmentId: "f2", round: 1 },
-    ];
-    expect(selectEffectiveRoundEvaluations(rows).map((r) => r.id)).toEqual(["2", "3"]);
+  it("anonimato esconde o avaliador do público e do autor, não da gestão; comentário oculto só para a gestão", () => {
+    expect(resolveEvaluationVisibility({ ...base, anonymous: true, audience: "author" })).toMatchObject({ showEvaluator: false, showHiddenFeedback: false });
+    expect(resolveEvaluationVisibility({ ...base, anonymous: true, feedbackVisibleToPublic: true })).toMatchObject({ showEvaluator: false });
+    expect(resolveEvaluationVisibility({ ...base, anonymous: true, audience: "manager" })).toMatchObject({ showEvaluator: true, showHiddenFeedback: true });
   });
 });
 
@@ -138,7 +148,6 @@ describe("mapPublicEvaluations", () => {
     id,
     evaluatorId: `ev-${id}`,
     formAssignmentId: "f1",
-    round: 1,
     finalPercentage: 80,
     generalFeedback: "Muito bom",
     updatedAt: new Date(`2026-10-0${id}T10:00:00.000Z`),
@@ -162,8 +171,20 @@ describe("mapPublicEvaluations", () => {
       visibility: open,
     });
     expect(result.map((r) => r.id)).toEqual(["2", "1"]);
-    expect(result[1]).toMatchObject({ evaluatorName: "Profa. Lia", finalGrade: 8.75, generalFeedback: "Ótimo trabalho", status: "completed" });
+    expect(result[1]).toMatchObject({ evaluatorName: "Profa. Lia", finalGrade: 8.75, generalFeedback: "Ótimo trabalho", feedbackHidden: false });
     expect(result[0].finalGrade).toBe(6);
+  });
+
+  it("comentário escondido: some para quem não é gestão (sem nota e sem comentário a avaliação sai); gestão vê com selo", () => {
+    const rows = [row("1", { publicFeedbackHidden: true }), row("2", { finalPercentage: null, publicFeedbackHidden: true })];
+    const pub = mapPublicEvaluations({ rows, evaluators, maxScore: 10, visibility: open });
+    expect(pub).toHaveLength(1);
+    expect(pub[0]).toMatchObject({ id: "1", generalFeedback: null, feedbackHidden: false });
+    const managed = mapPublicEvaluations({ rows, evaluators, maxScore: 10, visibility: { ...open, showHiddenFeedback: true } });
+    expect(managed.map((e) => [e.id, e.generalFeedback, e.feedbackHidden])).toEqual([
+      ["2", "Muito bom", true],
+      ["1", "Muito bom", true],
+    ]);
   });
 
   it("anônimo ⇒ nome e avatar null", () => {
@@ -191,16 +212,6 @@ describe("mapPublicEvaluations", () => {
     expect(result.map((r) => r.id)).toEqual(["3", "2"]);
     expect(result.find((r) => r.id === "2")).toMatchObject({ finalGrade: null, generalFeedback: "Só texto" });
     expect(result.find((r) => r.id === "3")).toMatchObject({ finalGrade: 5, generalFeedback: null, evaluatorName: null });
-  });
-
-  it("rodada antiga não aparece quando existe uma mais recente do mesmo formulário", () => {
-    const result = mapPublicEvaluations({
-      rows: [row("1", { round: 1 }), row("2", { round: 2 })],
-      evaluators,
-      maxScore: 10,
-      visibility: open,
-    });
-    expect(result.map((r) => r.id)).toEqual(["2"]);
   });
 
   it("nunca expõe respostas, ids de avaliador ou motivo de descarte", () => {

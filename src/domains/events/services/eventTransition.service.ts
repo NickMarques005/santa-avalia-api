@@ -38,7 +38,7 @@ import {
   LifecycleActor,
   PendingEvaluationsSummary,
 } from "./eventLifecycleNotifications.service";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 /**
  * Serviço ÚNICO de transições do ciclo de vida do evento (Fase 2). O job do BullMQ, o reconciliador e os
@@ -165,7 +165,7 @@ const runStartEffects = async (eventId: string, opts: TransitionOptions) => {
       event,
       "event-started",
       manual && actor
-        ? `${actor.name} iniciou o evento ${bold(event.name)} antes do horário previsto.`
+        ? `${bold(actor.name)} iniciou o evento ${bold(event.name)} antes do horário previsto.`
         : `O evento ${bold(event.name)} começou.`,
       actor,
     ),
@@ -260,7 +260,7 @@ const runEndEffects = async (eventId: string, opts: TransitionOptions) => {
       event,
       "event-completed",
       manual && actor
-        ? `${actor.name} encerrou o evento ${bold(event.name)} antes do horário previsto.`
+        ? `${bold(actor.name)} encerrou o evento ${bold(event.name)} antes do horário previsto.`
         : `O evento ${bold(event.name)} foi encerrado.`,
       actor,
     ),
@@ -393,7 +393,7 @@ export const cancelEvent = async (
     recordLifecycleActivity(
       event,
       "event-cancelled",
-      `${actor?.name ?? "Um organizador"} cancelou o evento ${bold(event.name)}. Motivo: ${opts.reason}`,
+      `${actor ? bold(actor.name) : "Um organizador"} cancelou o evento ${bold(event.name)}. Motivo: ${opts.reason}`,
       actor,
     ),
   );
@@ -458,7 +458,7 @@ export const extendEvent = async (
     recordLifecycleActivity(
       event,
       "event-extended",
-      `${actor?.name ?? "Um organizador"} estendeu o evento ${bold(event.name)} até ${formatEventDateTime(opts.newEndAt)}. Motivo: ${opts.reason}`,
+      `${actor ? bold(actor.name) : "Um organizador"} estendeu o evento ${bold(event.name)} até ${formatEventDateTime(opts.newEndAt)}. Motivo: ${opts.reason}`,
       actor,
     ),
   );
@@ -549,7 +549,7 @@ export const publishEventResults = async (eventId: string, opts: { actorUid: str
     recordLifecycleActivity(
       event,
       "event-results-published",
-      `${actor?.name ?? "Um organizador"} publicou os resultados do evento ${bold(event.name)}.`,
+      `${actor ? bold(actor.name) : "Um organizador"} publicou os resultados do evento ${bold(event.name)}.`,
       actor,
     ),
   );
@@ -579,7 +579,7 @@ export const unpublishEventResults = async (eventId: string, opts: { actorUid: s
     recordLifecycleActivity(
       event,
       "event-results-unpublished",
-      `${actor?.name ?? "Um organizador"} retirou a publicação dos resultados do evento ${bold(event.name)}.`,
+      `${actor ? bold(actor.name) : "Um organizador"} retirou a publicação dos resultados do evento ${bold(event.name)}.`,
       actor,
     ),
   );

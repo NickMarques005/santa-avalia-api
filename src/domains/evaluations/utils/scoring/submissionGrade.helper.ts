@@ -70,3 +70,44 @@ export const resolveSubmissionGrade = (opts: {
     if (!score.gradable) return NO_GRADE;
     return { finalGrade: score.finalScore, finalPercentage: score.finalPercentage, gradeSource: "calculated" };
 };
+
+export type RescoreResult =
+    | { ok: true; grade: SubmissionGrade }
+    | { ok: false; code: "MANUAL_SCORE_PENDING"; questionIds: string[]; questionTitles: string[] };
+
+/**
+ * Renota uma avaliação JÁ ENVIADA contra o formulário revisado — sem o avaliador presente, então nunca lança:
+ *  - calculada: recalcula pelas respostas guardadas; `notApplicableQuestionIds` saem da nota (renormalização). Questão
+ *    manual sem pontos vira falha (a revisão não pode deixar nota pendente — o classificador já bloqueia esse caso);
+ *  - manual: a nota digitada vale como percentual — muda só a escala (8/10 → 16/20);
+ *  - sem nota: continua sem nota. O modo nunca muda numa revisão (o classificador bloqueia).
+ */
+export const rescoreSubmittedGrade = (opts: {
+    form: SubmissionGradeForm;
+    answers: IEvaluationAnswer[];
+    notApplicableQuestionIds?: readonly string[];
+    previousPercentage: number | null | undefined;
+}): RescoreResult => {
+    const { form, answers, notApplicableQuestionIds = [], previousPercentage } = opts;
+    const mode = resolveGradeMode(form.settings);
+    const maxScore = resolveMaxScore(form);
+
+    if (mode === "none") return { ok: true, grade: NO_GRADE };
+    if (mode === "manual") {
+        if (typeof previousPercentage !== "number") return { ok: true, grade: NO_GRADE };
+        const finalGrade = roundGrade((previousPercentage / 100) * maxScore);
+        return { ok: true, grade: { finalGrade, finalPercentage: previousPercentage, gradeSource: "manual" } };
+    }
+
+    const score = calculateFormScore(form.sections, answers, maxScore, notApplicableQuestionIds);
+    if (score.questionsPendingManualScore.length > 0) {
+        return {
+            ok: false,
+            code: "MANUAL_SCORE_PENDING",
+            questionIds: score.questionsPendingManualScore,
+            questionTitles: questionTitles(form.sections, score.questionsPendingManualScore),
+        };
+    }
+    if (!score.gradable) return { ok: true, grade: NO_GRADE };
+    return { ok: true, grade: { finalGrade: score.finalScore, finalPercentage: score.finalPercentage, gradeSource: "calculated" } };
+};

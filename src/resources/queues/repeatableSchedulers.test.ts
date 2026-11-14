@@ -1,46 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Watchdog dos schedulers repetíveis: se o Redis zerar com a API no ar, os schedulers (que vivem nele) somem e só
- * voltariam no próximo boot — `ensureRepeatableSchedulers` os reafirma periodicamente.
+ * Schedulers das tarefas de manutenção: se o Redis zerar com a API no ar, eles somem e só voltariam no próximo
+ * boot — `ensureRepeatableSchedulers` os reafirma. `removeLegacyQueues` apaga filas que ficaram sem worker.
  */
 
-const schedulers = vi.hoisted(() => {
-  const make = () => vi.fn(async (_opts?: unknown) => undefined);
-  return {
-    orphanTemp: make(),
-    unconfirmedAdmins: make(),
-    anonymizeUsers: make(),
-    desynced: make(),
-    invitations: make(),
-    pendingAssets: make(),
-    ephemeralReports: make(),
-    reportRecords: make(),
-    purgeTrashed: make(),
-    shareLinks: make(),
-    checkSchedules: make(),
-  };
-});
-const redis = vi.hoisted(() => ({ exists: vi.fn(), queues: [] as any[], obliterateError: false }));
+const tasks = vi.hoisted(() => [
+  { name: "sample-system-health", pattern: "* * * * *", processor: async () => undefined },
+  { name: "check-report-schedules", pattern: "*/5 * * * *", processor: async () => undefined },
+  { name: "purge-trashed-reports", pattern: "0 5 * * *", processor: async () => undefined },
+]);
 
-vi.mock("./workers/system/cleanupOrphanTempImages/cleanupOrphanTempImages.job", () => ({ scheduleCleanupOrphanTempImagesJob: schedulers.orphanTemp }));
-vi.mock("./workers/system/cleanupUnconfirmedAdminUsers/cleanupUnconfirmedAdminUsers.job", () => ({ scheduleCleanupUnconfirmedAdminUsersJob: schedulers.unconfirmedAdmins }));
-vi.mock("./workers/system/anonymizeDeletedUsers/anonymizeDeletedUsers.job", () => ({ scheduleAnonymizeDeletedUsersJob: schedulers.anonymizeUsers }));
-vi.mock("./workers/system/cleanupDesyncedAccounts/cleanupDesyncedAccounts.job", () => ({ scheduleCleanupDesyncedAccountsJob: schedulers.desynced }));
-vi.mock("./workers/system/cleanupExpiredEventInvitations/cleanupExpiredEventInvitations.job", () => ({ scheduleCleanupExpiredEventInvitationsJob: schedulers.invitations }));
-vi.mock("./workers/system/cleanupPendingDeletionAssets/cleanupPendingDeletionAssets.job", () => ({ scheduleCleanupPendingDeletionAssetsJob: schedulers.pendingAssets }));
-vi.mock("./workers/reports/cleanupEphemeralReports/cleanupEphemeralReports.job", () => ({ scheduleCleanupEphemeralReportsJob: schedulers.ephemeralReports }));
-vi.mock("./workers/reports/cleanupExpiredReportRecords/cleanupExpiredReportRecords.job", () => ({ scheduleCleanupExpiredReportRecordsJob: schedulers.reportRecords }));
-vi.mock("./workers/reports/purgeTrashedReports/purgeTrashedReports.job", () => ({ schedulePurgeTrashedReportsJob: schedulers.purgeTrashed }));
-vi.mock("./workers/reports/cleanupExpiredShareLinks/cleanupExpiredShareLinks.job", () => ({ scheduleCleanupExpiredShareLinksJob: schedulers.shareLinks }));
-vi.mock("./workers/reports/checkReportSchedules/checkReportSchedules.job", () => ({ scheduleCheckReportSchedulesJob: schedulers.checkSchedules }));
+const redis = vi.hoisted(() => ({
+  exists: vi.fn(),
+  upsert: vi.fn(async (..._args: unknown[]) => undefined),
+  queues: [] as { name: string; obliterate: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }[],
+  obliterateErrorOn: null as string | null,
+}));
+
+vi.mock("./workers/maintenance/maintenance.tasks", () => ({ MAINTENANCE_QUEUE_NAME: "maintenance", MAINTENANCE_TASKS: tasks }));
+vi.mock("@resources/queues/queueFactory", () => ({
+  createMaintenanceQueue: (name: string) => ({ name, upsertJobScheduler: redis.upsert }),
+}));
 vi.mock("@resources/database/redis/redis.connection", () => ({ getBullMQRedisConnection: () => ({ exists: redis.exists }) }));
 vi.mock("bullmq", () => ({
   Queue: class {
     name: string;
-    removeJobScheduler = vi.fn(async () => true);
     obliterate = vi.fn(async () => {
-      if (redis.obliterateError) throw new Error("redis fora");
+      if (redis.obliterateErrorOn === this.name) throw new Error("redis fora");
     });
     close = vi.fn(async () => undefined);
     constructor(name: string) {
@@ -50,75 +37,71 @@ vi.mock("bullmq", () => ({
   },
 }));
 
-import { ensureRepeatableSchedulers, removeLegacyEventLifecycleReconciler } from "./repeatableSchedulers";
+import { ensureRepeatableSchedulers, LEGACY_QUEUES, removeLegacyQueues } from "./repeatableSchedulers";
 
 beforeEach(() => {
   vi.clearAllMocks();
   redis.queues.length = 0;
-  redis.obliterateError = false;
+  redis.obliterateErrorOn = null;
   redis.exists.mockReset();
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 describe("ensureRepeatableSchedulers", () => {
-  it("reafirma os 11 schedulers repetíveis e repassa a opção quiet", async () => {
-    expect(await ensureRepeatableSchedulers({ quiet: true })).toBe(11);
+  it("agenda cada tarefa na fila de manutenção com o próprio nome como id e nome do job", async () => {
+    expect(await ensureRepeatableSchedulers({ quiet: true })).toBe(3);
 
-    for (const fn of Object.values(schedulers)) {
-      expect(fn).toHaveBeenCalledTimes(1);
-      expect(fn).toHaveBeenCalledWith({ quiet: true });
-    }
+    expect(redis.upsert).toHaveBeenCalledTimes(3);
+    expect(redis.upsert).toHaveBeenCalledWith("check-report-schedules", { pattern: "*/5 * * * *" }, { name: "check-report-schedules" });
   });
 
-  it("sem opções repassa um objeto vazio (loga normalmente no boot)", async () => {
+  it("um scheduler que falha não impede os outros; devolve só os reafirmados", async () => {
+    redis.upsert.mockRejectedValueOnce(new Error("read ECONNRESET"));
+
+    expect(await ensureRepeatableSchedulers({ quiet: true })).toBe(2);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("sample-system-health"), expect.any(Error));
+  });
+
+  it("quiet suprime o log; sem opções loga o resumo", async () => {
+    await ensureRepeatableSchedulers({ quiet: true });
+    expect(console.log).not.toHaveBeenCalled();
+
     await ensureRepeatableSchedulers();
-    expect(schedulers.checkSchedules).toHaveBeenCalledWith({});
-  });
-
-  it("um scheduler que falha (Redis oscilou) não impede os outros; devolve só os reafirmados", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    schedulers.invitations.mockRejectedValueOnce(new Error("read ECONNRESET"));
-
-    expect(await ensureRepeatableSchedulers({ quiet: true })).toBe(10);
-    expect(schedulers.checkSchedules).toHaveBeenCalledTimes(1);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("cleanup-expired-event-invitations"), expect.any(Error));
-    error.mockRestore();
-  });
-
-  it("é seguro repetir: chamadas sucessivas só reafirmam (idempotente por desenho)", async () => {
-    await ensureRepeatableSchedulers({ quiet: true });
-    await ensureRepeatableSchedulers({ quiet: true });
-    expect(schedulers.checkSchedules).toHaveBeenCalledTimes(2);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("3/3"));
   });
 });
 
-describe("removeLegacyEventLifecycleReconciler", () => {
-  it("sem a fila legada no Redis: não cria nenhuma Queue (nenhuma escrita)", async () => {
+describe("removeLegacyQueues", () => {
+  it("inclui o reconciliador antigo e as filas antigas de cada tarefa, nunca a fila de manutenção atual", () => {
+    expect(LEGACY_QUEUES).toEqual(["event-lifecycle-reconciler", "sample-system-health", "check-report-schedules", "purge-trashed-reports"]);
+    expect(LEGACY_QUEUES).not.toContain("maintenance");
+  });
+
+  it("sem filas legadas no Redis: não cria nenhuma Queue (nenhuma escrita)", async () => {
     redis.exists.mockResolvedValue(0);
 
-    expect(await removeLegacyEventLifecycleReconciler()).toBe(false);
-    expect(redis.exists).toHaveBeenCalledWith("bull:event-lifecycle-reconciler:meta");
+    expect(await removeLegacyQueues()).toEqual([]);
+    expect(redis.exists).toHaveBeenCalledWith("bull:check-report-schedules:meta", "bull:check-report-schedules:repeat");
     expect(redis.queues).toHaveLength(0);
   });
 
-  it("com a fila legada: remove o scheduler, obliterate e fecha", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    redis.exists.mockResolvedValue(1);
+  it("remove só as filas que existem, com obliterate e close", async () => {
+    redis.exists.mockImplementation(async (meta: string) => (meta.includes("check-report-schedules") ? 1 : 0));
 
-    expect(await removeLegacyEventLifecycleReconciler()).toBe(true);
-
-    const queue = redis.queues[0];
-    expect(queue.name).toBe("event-lifecycle-reconciler");
-    expect(queue.removeJobScheduler).toHaveBeenCalledWith("event-lifecycle-reconcile");
-    expect(queue.obliterate).toHaveBeenCalledWith({ force: true });
-    expect(queue.close).toHaveBeenCalledTimes(1);
-    log.mockRestore();
+    expect(await removeLegacyQueues()).toEqual(["check-report-schedules"]);
+    expect(redis.queues).toHaveLength(1);
+    expect(redis.queues[0].obliterate).toHaveBeenCalledWith({ force: true });
+    expect(redis.queues[0].close).toHaveBeenCalledTimes(1);
   });
 
-  it("fecha a fila mesmo quando o obliterate falha (e propaga o erro)", async () => {
+  it("falha em uma fila: fecha a conexão dela, loga e segue com as demais", async () => {
     redis.exists.mockResolvedValue(1);
-    redis.obliterateError = true;
+    redis.obliterateErrorOn = "sample-system-health";
 
-    await expect(removeLegacyEventLifecycleReconciler()).rejects.toThrow("redis fora");
-    expect(redis.queues[0].close).toHaveBeenCalledTimes(1);
+    expect(await removeLegacyQueues()).toEqual(["event-lifecycle-reconciler", "check-report-schedules", "purge-trashed-reports"]);
+    const failed = redis.queues.find((queue) => queue.name === "sample-system-health");
+    expect(failed?.close).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("sample-system-health"), expect.any(Error));
   });
 });

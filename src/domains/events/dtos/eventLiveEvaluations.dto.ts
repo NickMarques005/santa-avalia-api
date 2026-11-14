@@ -17,12 +17,18 @@ export interface LiveEvaluationSummary {
   formId: string;
   projectId: string;
   formAssignmentId: string;
+  /** Id do User, ou `external:<inviteId>` para avaliador externo (magic link). */
   evaluatorId: string;
-  round: number;
+  /** Avaliador externo: nome do convite (sem e-mail aqui). */
+  externalName?: string | null;
+  /** Avaliou por convite com a própria conta (bônus, fora de `gradedEvaluators`): nome da conta. */
+  invitedName?: string | null;
   status: EvaluationStatus;
   scheduledAt: string | null;
   lockedAt: string | null;
   lockedById: string | null;
+  /** `form_revision` = pausada por uma revisão do formulário (liberada ao publicá-la/descartá-la). */
+  lockReason: "manual" | "form_revision" | "project_unpublished" | null;
   /** Iniciada depois do fim da sessão do vínculo (respondida com atraso). */
   startedLate: boolean;
   createdAt: string | null;
@@ -37,6 +43,10 @@ export interface LiveAssignedEvaluator {
   scheduledAt: string | null;
   /** Só para quem enxerga todos os avaliadores (configuração, não andamento). */
   consolidationWeight?: number | null;
+  /** Avaliador externo (magic link): linha extra, fora de `gradedEvaluators`; sem avatar/perfil. */
+  isExternal?: boolean;
+  /** Avaliou por convite com a própria conta: linha extra como o externo, mas com perfil (`userId` real). */
+  isInvited?: boolean;
 }
 
 export interface LiveFormAssignmentInfo {
@@ -53,7 +63,7 @@ export interface LiveFormAssignmentInfo {
 
 export interface LiveEvaluatorRow {
   evaluator: LiveAssignedEvaluator;
-  /** Avaliação da rodada mais recente; `null` = ainda não criada (evento não começou). */
+  /** Avaliação deste avaliador no vínculo; `null` = ainda não criada (evento não começou). */
   evaluation: LiveEvaluationSummary | null;
 }
 

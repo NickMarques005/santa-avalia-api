@@ -58,6 +58,28 @@ const evaluationAttachmentSchema = new Schema(
     { _id: false },
 );
 
+// Avaliador externo (magic link) — identidade só do convite; ver docs/plans/PLANO_AVALIADOR_EXTERNO.md.
+const externalEvaluatorSchema = new Schema(
+    {
+        inviteId: { type: Schema.Types.ObjectId, ref: "ExternalEvaluatorInvite", required: true },
+        name: { type: String, required: true },
+        email: { type: String, required: true },
+    },
+    { _id: false },
+);
+
+// Origem do convite quando quem avaliou pelo link TEM conta (`evaluatorId` preenchido): a avaliação é da conta, mas
+// segue "bônus" (fora de esperados/lembretes). Ver docs/plans/PLANO_CONVITE_AVALIACAO_V2.md (Parte B).
+const evaluationInviteSchema = new Schema(
+    {
+        inviteId: { type: Schema.Types.ObjectId, ref: "ExternalEvaluatorInvite", required: true },
+        // Nome da conta na criação — só para a linha extra do live (função pura, sem lookup). Consolidação e
+        // relatórios resolvem o nome atual pelo User.
+        name: { type: String, default: null },
+    },
+    { _id: false },
+);
+
 const evaluationSchema = new Schema<EvaluationDocument>(
     {
         contextType: { type: String, enum: ["event", "presentation"], required: true },
@@ -67,8 +89,10 @@ const evaluationSchema = new Schema<EvaluationDocument>(
         formId: { type: Schema.Types.ObjectId, ref: "Form", required: true },
         projectId: { type: Schema.Types.ObjectId, required: true },
         formAssignmentId: { type: Schema.Types.ObjectId, required: true },
-        evaluatorId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-        round: { type: Number, required: true, default: 1 },
+        // Exatamente um dos dois: `evaluatorId` (membro) OU `external` (convidado por magic link) — ver pre("validate").
+        evaluatorId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+        external: { type: externalEvaluatorSchema, default: null },
+        invite: { type: evaluationInviteSchema, default: null },
         answers: { type: [evaluationAnswerSchema], default: [] },
         attachments: { type: [evaluationAttachmentSchema], default: [] },
         generalFeedback: { type: String },
@@ -77,10 +101,21 @@ const evaluationSchema = new Schema<EvaluationDocument>(
         scheduledAt: { type: Date, default: null },
         lockedAt: { type: Date, default: null },
         lockedById: { type: Schema.Types.ObjectId, ref: "User", default: null },
+        lockReason: { type: String, enum: ["manual", "form_revision", "project_unpublished", null], default: null },
+        formRevision: { type: Number, default: null },
+        notApplicableQuestionIds: { type: [String], default: [] },
         discarded: { type: Boolean, default: false },
         discardedAt: { type: Date, default: null },
         discardedById: { type: Schema.Types.ObjectId, ref: "User", default: null },
         discardReason: { type: String, default: null },
+        // Gestão escondeu o comentário geral da página pública do projeto (a nota continua).
+        publicFeedbackHiddenAt: { type: Date, default: null },
+        // Última reabertura pelo organizador (enviada → em andamento). O motivo É mostrado ao avaliador.
+        reopenedAt: { type: Date, default: null },
+        reopenReason: { type: String, default: null },
+        // Quem marcou "não compareceu" e quando — o próprio avaliador pode desfazer o que ELE marcou (noShowUndo.helper).
+        noShowById: { type: Schema.Types.ObjectId, ref: "User", default: null },
+        noShowAt: { type: Date, default: null },
         // Marcadores de "já avisei" dos avisos ao avaliador (Fase 4a-7): o Mongo é a fonte da verdade e o varredor
         // reivindica atomicamente (só quem grava o marcador envia) — sobrevive a Redis zerado e a várias instâncias.
         /** #15 — a janela da sessão abriu e o avaliador já foi avisado. */
@@ -98,15 +133,31 @@ const evaluationSchema = new Schema<EvaluationDocument>(
     { timestamps: true },
 );
 
+evaluationSchema.pre("validate", function (next) {
+    if (!this.evaluatorId === !this.external) {
+        return next(new Error("Avaliação precisa de exatamente um avaliador: evaluatorId OU external."));
+    }
+    next();
+});
+
 evaluationSchema.plugin(auditPlugin);
 
 evaluationSchema.index({ eventId: 1 });
 evaluationSchema.index({ presentationId: 1 });
-evaluationSchema.index({ projectId: 1, formAssignmentId: 1, round: 1 });
+evaluationSchema.index({ projectId: 1, formAssignmentId: 1 });
 evaluationSchema.index({ evaluatorId: 1 });
 // Contagem por formulário (respostas na gestão, trava de excluir/arquivar) — sem isso era varredura da collection.
 evaluationSchema.index({ formId: 1, status: 1 });
-// 1 Evaluation por (avaliador, vínculo, round) — bulk-create/round-open nunca duplica.
-evaluationSchema.index({ formAssignmentId: 1, evaluatorId: 1, round: 1 }, { unique: true });
+// 1 Evaluation por (avaliador, vínculo) — o bulk-create nunca duplica. Parciais: externo tem evaluatorId null
+// (migração: docs/plans/migrate_external_evaluator_indexes.cjs).
+evaluationSchema.index(
+    { formAssignmentId: 1, evaluatorId: 1 },
+    { unique: true, partialFilterExpression: { evaluatorId: { $type: "objectId" } } },
+);
+// 1 Evaluation por (convite externo, vínculo).
+evaluationSchema.index(
+    { formAssignmentId: 1, "external.inviteId": 1 },
+    { unique: true, partialFilterExpression: { "external.inviteId": { $type: "objectId" } } },
+);
 
 export const EvaluationModel: Model<EvaluationDocument> = model<EvaluationDocument>("Evaluation", evaluationSchema);

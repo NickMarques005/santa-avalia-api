@@ -1,7 +1,18 @@
 import { WithAudit } from "@app-types/audit/audit.types";
 import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
+import type { Discipline } from "@app-types/features/discipline/discipline.types";
 
 export type PresentationStatus = "draft" | "in_progress" | "finished";
+
+/** Situação do projeto (derivada das avaliações + vez do modo sequencial; não é gravada). */
+export type PresentationProjectStatus =
+  | "scheduled"
+  | "presenting"
+  | "presented"
+  | "in_progress"
+  | "evaluated"
+  | "incomplete"
+  | "not_evaluated";
 
 export interface PresentationImage {
   url: string;
@@ -52,6 +63,17 @@ export interface PresentationProject {
   image?: PresentationImage | null;
   groupMembers?: PresentationProjectMember[];
   formIds?: string[];
+  /** Cópias vinculadas (id + título) — preenchido pelo service de projetos. */
+  forms?: Array<{
+    id: string;
+    title: string;
+    /** A versão da biblioteca mudou depois da cópia. */
+    outdated: boolean;
+    /** A origem ainda existe publicada (dá para gerar cópia nova). */
+    originAvailable: boolean;
+  }>;
+  disciplineIds?: string[];
+  status?: PresentationProjectStatus;
   totalGrade?: number | null;
   createdAt?: string;
   updatedAt?: string;
@@ -74,6 +96,8 @@ export interface PresentationBase {
   /** Participantes com dados populados (quando solicitado) */
   participants?: PresentationParticipant[];
   projectIds: string[];
+  /** Disciplinas próprias da apresentação (Discipline.presentationId) — só no detalhe. */
+  disciplines?: Discipline[];
   startedAt?: string | null;
   finishedAt?: string | null;
 }

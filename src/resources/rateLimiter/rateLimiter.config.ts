@@ -7,7 +7,8 @@ export type RateLimitCategory =
   | "read"
   | "system"
   | "public"
-  | "formScreenshotUpload";
+  | "formScreenshotUpload"
+  | "externalInviteTokenFailure";
 
 /**
  * Limites por categoria (RDN Rate Limiting, seção 4).
@@ -27,6 +28,8 @@ const CATEGORY_CONFIG: Record<
   // 45s = metade do debounce de 90s do client (RDN Segurança Form Builder,
   // P0.2) — impõe o mesmo teto sem brigar com latência/rede legítima.
   formScreenshotUpload: { points: 1, duration: 45, keyPrefix: "ratelimit:form-screenshot" },
+  // Magic link do avaliador externo: só as tentativas com token INVÁLIDO consomem (RDN-4 §8: 10/IP/hora).
+  externalInviteTokenFailure: { points: 10, duration: 60 * 60, keyPrefix: "ratelimit:external-invite-fail" },
 };
 
 // Instanciação preguiçosa: as rotas (e, portanto, os middlewares) são

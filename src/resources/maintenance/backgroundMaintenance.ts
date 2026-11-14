@@ -3,7 +3,7 @@ import { getRedisDatabase } from "@resources/database/redis/redis.connection";
 import { getSocketIO } from "@resources/socket";
 import { runEventPresenceHeartbeat } from "@resources/socket/handlers/event.handler";
 import { cleanAllQueues } from "@utils/queues/cleanCompletedJobs";
-import { ensureRepeatableSchedulers, removeLegacyEventLifecycleReconciler } from "@resources/queues/repeatableSchedulers";
+import { ensureRepeatableSchedulers, removeLegacyQueues } from "@resources/queues/repeatableSchedulers";
 import { runEventLifecycleReconciler } from "@domains/events/services/eventLifecycleReconciler.service";
 import { runSessionActivitySweep } from "@domains/events/services/eventSessionActivity.service";
 import { runTaskReminderSweep } from "@domains/tasks/services/taskReminder.service";
@@ -46,10 +46,9 @@ export const MAINTENANCE_SCHEDULE = {
 } as const;
 
 export const startBackgroundMaintenance = async (): Promise<void> => {
-  // Um Redis que ainda tenha o scheduler legado do reconciliador (Fase 2 o rodou no BullMQ) continuaria enfileirando
-  // ticks que ninguém consome. Falha aqui nunca pode impedir o loop de subir.
-  await removeLegacyEventLifecycleReconciler().catch((err) => {
-    console.error("❌ (maintenance) Falha ao remover a fila legada do reconciliador:", err);
+  // Falha aqui nunca pode impedir o loop de subir.
+  await removeLegacyQueues().catch((err) => {
+    console.error("❌ (maintenance) Falha ao remover filas legadas:", err);
   });
 
   const S = MAINTENANCE_SCHEDULE;

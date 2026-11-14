@@ -34,17 +34,17 @@ export const publicProjectController = {
     return handleSuccess({ res, data: items, meta, type: "public-event-projects" });
   }),
 
-  // GET /public/projects/ranking — top N (vazio até a liberação de resultados)
+  // GET /public/projects/ranking — um top N por evento com resultados publicados nos últimos 3 meses
   getRanking: asyncHandler(async (req: Request, res: Response) => {
     const query = PublicProjectRankingQueryDto.parse(req.query);
-    const { items, event } = await publicProjectService.getPublicProjectRankingService(
+    const rankings = await publicProjectService.getPublicProjectRankingService(
       query,
       resolvePublicViewer(req),
     );
     return handleSuccess({
       res,
-      data: items,
-      meta: { event, limit: query.limit },
+      data: rankings,
+      meta: { limit: query.limit },
       type: "public-project-ranking",
     });
   }),

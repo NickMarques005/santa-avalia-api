@@ -16,7 +16,7 @@ import { buildActivityActor } from "@domains/activities/helpers/buildActivityAct
 import { emitEventMemberSocket } from "@domains/events/helpers/emitEventMemberSocket.helper";
 import { checkAndNotifyMainTaskProgress } from "@domains/events/services/eventMainTasks.service";
 import { EventInvitationType } from "../types/eventInvitation.types";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 const INVITE_EXPIRY_DAYS = 7;
 const FRONTEND_URL = process.env.FRONTEND_BASE_URL ?? "";
@@ -100,7 +100,7 @@ export const createEntryRequest = async (event: AcademicEvent, requesterUid: str
       eventId: event.id,
       kind: "manage-user-added",
       scope: "manage-user",
-      message: `${actor.name} entrou no evento ${bold(event.name)}.`,
+      message: `${bold(actor.name)} entrou no evento ${bold(event.name)}.`,
       entity: { type: "manage-user", label: event.name, avatarUrl: event.image?.url ?? null },
       actor,
     });
@@ -127,7 +127,7 @@ export const createEntryRequest = async (event: AcademicEvent, requesterUid: str
     await NotificationService.dispatchNotification({
       userId: org.id,
       title: "Nova solicitação de entrada",
-      message: `${requester.name} quer participar de "${event.name}"`,
+      message: `${requester.name} quer participar de ${bold(event.name)}`,
       type: "event_entry_request",
       content: {
         invitationId: String(invitation._id),
@@ -224,7 +224,7 @@ export const createEntryInvite = async (
   await NotificationService.dispatchNotification({
     userId: targetUserId,
     title: "Convite para evento",
-    message: `${actingUser.name} convidou você para participar de "${event.name}"`,
+    message: `${actingUser.name} convidou você para participar de ${bold(event.name)}`,
     type: "event_invitation",
     content: {
       invitationId: String(invitation._id),
@@ -349,7 +349,7 @@ const respondToInvitation = async (
       eventId,
       kind: "manage-user-added",
       scope: "manage-user",
-      message: `${newMemberUser?.name ?? "Um usuário"} entrou no evento ${bold(eventName)}.`,
+      message: `${newMemberUser?.name ? bold(newMemberUser.name) : "Um usuário"} entrou no evento ${bold(eventName)}.`,
       entity: { type: "manage-user", label: eventName, avatarUrl: eventImageUrl },
       actor,
     });
@@ -381,7 +381,7 @@ const respondToInvitation = async (
     await NotificationService.dispatchNotification({
       userId: otherPartyId,
       title: response === "accepted" ? "Convite/solicitação aceito(a)" : "Convite/solicitação recusado(a)",
-      message: `${actingUser.name} ${verb} "${eventName}".`,
+      message: `${actingUser.name} ${verb} ${bold(eventName)}.`,
       type: "event",
       trigger: "event_invitation_resolved",
       content: {
@@ -469,7 +469,7 @@ export const resendInvitation = async (invitationId: string, actingUid: string) 
   await NotificationService.dispatchNotification({
     userId: String(invitation.targetId),
     title: "Convite para evento",
-    message: `${actingUser.name} reenviou o convite para participar de "${eventName}"`,
+    message: `${actingUser.name} reenviou o convite para participar de ${bold(eventName)}`,
     type: "event_invitation",
     content: {
       invitationId,

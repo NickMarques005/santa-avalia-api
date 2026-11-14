@@ -17,6 +17,7 @@ export const CreatePresentationProjectDto = z.object({
   description: z.string().max(1000).optional().nullable(),
   image: PresentationImageDto.optional().nullable(),
   groupMembers: z.array(PresentationProjectMemberDto).optional(),
+  disciplineIds: z.array(z.string().min(1)).max(100).optional(),
 });
 
 export const UpdatePresentationProjectDto = z
@@ -25,10 +26,25 @@ export const UpdatePresentationProjectDto = z
     description: z.string().max(1000).optional().nullable(),
     image: PresentationImageDto.optional().nullable(),
     groupMembers: z.array(PresentationProjectMemberDto).optional(),
+    disciplineIds: z.array(z.string().min(1)).max(100).optional(),
   })
   .refine((data) => Object.values(data).some((v) => v !== undefined), {
     message: "Nenhum campo para atualizar.",
   });
+
+/** Conjunto final de projetos da disciplina (substitui o anterior; [] desvincula todos). */
+export const SetPresentationDisciplineProjectsDto = z.object({
+  projectIds: z.array(z.string().min(1)).max(500),
+});
+
+/** Cópias a atualizar; omitido/vazio = todas as desatualizadas. */
+export const SyncPresentationFormsDto = z.object({
+  formIds: z.array(z.string().min(1)).max(100).optional(),
+});
+
+export const LinkPresentationProjectFormDto = z.object({
+  formId: z.string().min(1, "formId obrigatório"),
+});
 
 export type CreatePresentationProjectInput = z.infer<typeof CreatePresentationProjectDto>;
 export type UpdatePresentationProjectInput = z.infer<typeof UpdatePresentationProjectDto>;

@@ -37,6 +37,7 @@ describe("buildLivePermissions", () => {
       canViewAlerts: true,
       canViewResults: true,
       canManageEvaluations: true,
+      canEditEvent: true,
     });
   });
 

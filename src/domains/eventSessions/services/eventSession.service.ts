@@ -8,6 +8,25 @@ import { EventSessionRepository } from "../repositories/eventSession.repository"
 import { ProjectSessionAssignmentRepository } from "../repositories/projectSessionAssignment.repository";
 import { EventSessionStatus, PasteEventSessionInput, UpdateEventSessionInput } from "../dtos/eventSession.dto";
 import { getEventSessionStatus } from "../helpers/sessionStatus.helper";
+import { AcademicEventModel } from "@domains/events/models/event.model";
+import { ProjectModel } from "@domains/projects/models/project.model";
+
+/**
+ * Com o evento em andamento só vínculo de projeto DESPUBLICADO (rascunho/inscrição tardia) muda de sessão: o de
+ * projeto publicado já tem avaliações com a janela da sessão, e mexer nela mudaria o que os avaliadores estão fazendo.
+ * Ao publicar, as avaliações nascem com a sessão nova. Antes do início, livre; depois do fim, a rota já barra.
+ */
+const assertLiveSessionLinkAllowed = async (eventId: string, projectIds: string[]): Promise<void> => {
+  const event = await AcademicEventModel.findById(eventId).select("status").lean();
+  if (event?.status !== "in_progress" || projectIds.length === 0) return;
+  const published = await ProjectModel.exists({ _id: { $in: projectIds }, isPublished: true });
+  if (published) {
+    throw new ConflictError(
+      "O evento já começou — só vínculos de projetos ainda não publicados podem mudar de sessão.",
+      "EVENT_STARTED",
+    );
+  }
+};
 
 const fmt = (doc: unknown): EventSession => {
   const session = formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Omit<EventSession, "status">;
@@ -232,6 +251,8 @@ export const assignFormAssignmentsService = async (
     }
   });
 
+  await assertLiveSessionLinkAllowed(eventId, assignments.map((a) => String(a!.projectId)));
+
   // Sessões de origem (antes da troca) — precisam de invalidação também.
   const previous = await ProjectSessionAssignmentRepository.findByFormAssignmentIds(dedupedIds);
   const affectedSessionIds = new Set<string>([sessionId, ...previous.map((p) => String(p.eventSessionId))]);
@@ -261,6 +282,8 @@ export const removeAssignmentService = async (
 ): Promise<void> => {
   await getOwnedSession(eventId, sessionId);
   if (!Types.ObjectId.isValid(formAssignmentId)) throw new BadRequestError("formAssignmentId inválido.");
+  const assignment = await FormAssignmentRepository.findById(formAssignmentId);
+  if (assignment) await assertLiveSessionLinkAllowed(eventId, [String(assignment.projectId)]);
 
   const deleted = await ProjectSessionAssignmentRepository.deleteByFormAssignmentAndSession(
     formAssignmentId,

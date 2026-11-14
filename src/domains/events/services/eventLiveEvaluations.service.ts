@@ -1,4 +1,5 @@
 import { Types } from "mongoose";
+import { evaluatorKeyOf, externalEvaluatorNameOf, isInvitedAccountEvaluation } from "@domains/evaluations/utils/evaluatorIdentity.helper";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import { BadRequestError } from "@utils/errors";
 import { AcademicEvent } from "@app-types/features/event/event.types";
@@ -71,12 +72,14 @@ export const toEvaluationSummary = (doc: any): LiveEvaluationSummary => ({
   formId: str(doc.formId),
   projectId: str(doc.projectId),
   formAssignmentId: str(doc.formAssignmentId),
-  evaluatorId: str(doc.evaluatorId),
-  round: doc.round ?? 1,
+  evaluatorId: evaluatorKeyOf(doc),
+  externalName: externalEvaluatorNameOf(doc),
+  invitedName: isInvitedAccountEvaluation(doc) ? (doc.invite?.name ?? "Avaliador convidado") : null,
   status: doc.status,
   scheduledAt: iso(doc.scheduledAt),
   lockedAt: iso(doc.lockedAt),
   lockedById: doc.lockedById ? str(doc.lockedById) : null,
+  lockReason: doc.lockedAt ? (doc.lockReason ?? "manual") : null,
   startedLate: doc.startedLate === true,
   createdAt: iso(doc.createdAt),
   updatedAt: iso(doc.updatedAt),

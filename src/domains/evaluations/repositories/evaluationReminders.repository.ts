@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { EvaluationModel } from "../models/evaluation.model";
+import { MEMBER_EVALUATIONS_FILTER } from "../utils/evaluatorIdentity.helper";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { EventSessionModel } from "@domains/eventSessions/models/eventSession.model";
 import { ProjectSessionAssignmentModel } from "@domains/eventSessions/models/projectSessionAssignment.model";
@@ -145,7 +146,7 @@ export interface PendingReminderGroup {
 /**
  * Grupos (evento × avaliador) com avaliação ABERTA (`available`/`in_progress`, não descartada) criada até
  * `createdBefore` e SEM lembrete nas últimas 24 h — `lastReminderAt` é o MAIOR marcador do grupo, então uma avaliação
- * nova (rodada nova, sem marcador) num grupo já lembrado hoje não gera um 2º lembrete no dia.
+ * nova (sem marcador) num grupo já lembrado hoje não gera um 2º lembrete no dia.
  */
 export const findPendingReminderGroups = async (
     eventIds: string[],
@@ -159,6 +160,8 @@ export const findPendingReminderGroups = async (
                 eventId: { $in: eventIds.map(oid) },
                 ...OPEN_FOR_REMINDER,
                 discarded: { $ne: true },
+                // Externo (sem conta) não recebe lembrete in-app.
+                ...MEMBER_EVALUATIONS_FILTER,
                 createdAt: { $lte: cutoffs.createdBefore },
             },
         },

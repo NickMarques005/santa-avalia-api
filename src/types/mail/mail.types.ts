@@ -31,6 +31,33 @@ export interface MailAccountRestoredParams {
     name: string;
 }
 
+export interface MailExternalEvaluatorInviteParams {
+    name: string;
+    contextName: string;
+    invitedByName: string;
+    evaluateUrl: string;
+}
+
+export interface MailExternalEvaluationCopyParams {
+    name: string;
+    contextName: string;
+    projectName: string;
+    formTitle: string;
+    submittedAt: string;
+    /** Já formatada na escala do form; `null` = sem nota. */
+    finalGrade: string | null;
+    items: { question: string; answer: string }[];
+    generalFeedback: string | null;
+}
+
+export interface MailExternalEvaluationReopenedParams {
+    name: string;
+    contextName: string;
+    projectName: string;
+    formTitle: string;
+    reason: string | null;
+}
+
 export interface MailEventInviteParams {
     name: string;
     eventName: string;

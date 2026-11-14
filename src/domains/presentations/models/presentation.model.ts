@@ -29,6 +29,29 @@ const PresentationParticipantSchema = new Schema(
   { _id: false },
 );
 
+// Configurações da apresentação (PLANO_CONFIGURACOES_APRESENTACAO). Ausente = padrões abaixo.
+const PresentationSettingsSchema = new Schema(
+  {
+    evaluation: {
+      mode: { type: String, enum: ["free", "sequential"], default: "free" },
+      projectTimerMinutes: { type: Number, default: null },
+      allowEditAfterSubmit: { type: Boolean, default: true },
+    },
+    grading: {
+      // Escala da nota final (resultado, ranking, corte). Docs antigos sem o campo = 10.
+      maxGrade: { type: Number, default: 10 },
+      passingGrade: { type: Number, default: null },
+      // Padronizar notas dos formulários: as cópias usam a nota máxima e o corte da apresentação.
+      syncFormGrades: { type: Boolean, default: true },
+      formWeights: { type: [{ _id: false, formId: { type: Schema.Types.ObjectId, ref: "Form" }, weight: Number }], default: null },
+    },
+    forms: {
+      allowGeneralComment: { type: Boolean, default: null },
+    },
+  },
+  { _id: false },
+);
+
 const PresentationSchema = new Schema<PresentationDocument>(
   {
     name: { type: String, required: true, trim: true },
@@ -45,6 +68,10 @@ const PresentationSchema = new Schema<PresentationDocument>(
     projectIds: [{ type: Schema.Types.ObjectId, ref: "PresentationProject", default: [] }],
     startedAt: { type: Date, default: null },
     finishedAt: { type: Date, default: null },
+    settings: { type: PresentationSettingsSchema, default: () => ({}) },
+    // Modo "um projeto por vez": o projeto da vez e os que já tiveram vez (ficam abertos para terminar).
+    currentProjectId: { type: Schema.Types.ObjectId, ref: "PresentationProject", default: null },
+    presentedProjectIds: { type: [Schema.Types.ObjectId], ref: "PresentationProject", default: [] },
   },
   { timestamps: true },
 );

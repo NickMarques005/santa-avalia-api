@@ -7,6 +7,7 @@ import { PublicViewer } from "./publicVisibility.helper";
  */
 export const resolvePublicViewer = (req: Request): PublicViewer => ({
   authenticated: Boolean(req.user?.uid),
+  uid: req.user?.uid ?? null,
   email: req.user?.email ?? null,
   emailVerified: req.user?.email_verified === true,
 });

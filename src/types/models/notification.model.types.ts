@@ -17,6 +17,8 @@ export interface INotification <T extends NotificationType = NotificationType> {
   readAt: Date | null;
   requiresAction: boolean;
   liveOnly?: boolean;
+  /** NotificationTrigger da política; ausente nas notificações criadas antes de ser salvo. */
+  trigger?: string;
   content: NotificationContentMap[T];
   createdAt: Date;
   updatedAt?: Date;

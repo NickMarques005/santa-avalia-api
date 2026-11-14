@@ -192,10 +192,11 @@ export function findPublicEventRefs(input: {
   filter: Record<string, unknown>;
   skip?: number;
   limit?: number;
+  sort?: Record<string, 1 | -1>;
 }): Promise<PublicEventRefRow[]> {
   return AcademicEventModel.aggregate<PublicEventRefRow>([
     { $match: input.filter },
-    { $sort: { effectiveStartAt: -1, _id: -1 } },
+    { $sort: input.sort ?? { effectiveStartAt: -1, _id: -1 } },
     { $skip: input.skip ?? 0 },
     { $limit: input.limit ?? PUBLIC_EVENT_REFS_CAP },
     { $project: REF_PROJECTION },

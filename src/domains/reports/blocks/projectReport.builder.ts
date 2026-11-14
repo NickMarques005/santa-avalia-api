@@ -20,7 +20,6 @@ export interface SectionAverage {
 export interface ProjectReportForm {
     formId: string;
     formTitle: string | null;
-    round: number;
     maxScore: number;
     gradeMode: GradeMode;
     /** Peso do formulário no resultado do projeto (0–100, renormalizado). */
@@ -114,7 +113,6 @@ export const buildProjectReportSections = (input: ProjectReportInput, requested:
                           type: "table",
                           columns: [
                               { key: "form", label: "Formulário", weight: 3 },
-                              { key: "round", label: "Rodada", kind: "integer", align: "right", weight: 0.8 },
                               { key: "evaluations", label: "Avaliações válidas", kind: "integer", align: "right", weight: 1 },
                               { key: "discarded", label: "Descartadas", kind: "integer", align: "right", weight: 1 },
                               { key: "score", label: "Nota (média)", kind: "score", align: "right", weight: 1 },
@@ -125,7 +123,6 @@ export const buildProjectReportSections = (input: ProjectReportInput, requested:
                           rows: [
                               ...forms.map((form) => ({
                                   form: formLabel(form),
-                                  round: form.round,
                                   evaluations: form.evaluationsCount,
                                   discarded: form.discardedCount,
                                   score: form.score,
@@ -163,7 +160,7 @@ export const buildProjectReportSections = (input: ProjectReportInput, requested:
             const parts: ReportPart[] = [];
             for (const form of forms) {
                 const entries = form.consolidated?.entries ?? [];
-                if (forms.length > 1 || form.round > 1) parts.push({ type: "heading", text: `${formLabel(form)} — rodada ${form.round}` });
+                if (forms.length > 1) parts.push({ type: "heading", text: formLabel(form) });
                 const rows: ReportRow[] = entries
                     .map((entry) => ({
                         evaluator: input.labelEvaluator(entry.evaluatorId),
@@ -234,7 +231,6 @@ export const buildProjectReportSections = (input: ProjectReportInput, requested:
                                 entries: [
                                     kv("Avaliador", label),
                                     kv("Formulário", formLabel(form)),
-                                    kv("Rodada", form.round, "integer"),
                                     kv("Situação", entry.outlier ? "Válida (nota destoante — outlier)" : "Válida"),
                                     kv(`Nota (escala 0–${form.maxScore})`, entry.grade, "score"),
                                     kv("Percentual", entry.percentage, "percent"),

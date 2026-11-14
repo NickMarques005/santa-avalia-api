@@ -15,7 +15,8 @@ import { buildActivityActor } from "@domains/activities/helpers/buildActivityAct
 import { getSocketIO } from "@resources/socket";
 import { emitToRoom } from "@resources/socket/utils/emit";
 import { EventSettingsUpdatedSocketPayload } from "@app-types/features/event/event.socket.types";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
+import { recomputeEventResults } from "@domains/evaluations/services/consolidation.service";
 
 function deepMerge(
   target: Record<string, any>,
@@ -163,6 +164,12 @@ export const updateEventSettings = async (
   if (!updated)
     throw new NotFoundError("Evento não encontrado para atualizar.");
 
+  // Escala do resultado: só exibição, livre a qualquer momento — os resultados gravados passam para a escala nova.
+  const previousScale = currentSettings.evaluation?.resultMaxScore ?? null;
+  if (dto.evaluation?.resultMaxScore !== undefined && (dto.evaluation.resultMaxScore ?? null) !== previousScale) {
+    await recomputeEventResults(eventId);
+  }
+
   const mapped = formatEntityId(updated, {
     removeV: true,
     dateToIso: true,
@@ -203,7 +210,7 @@ const notifyEventSettingsUpdated = async (
     kind: "event-settings-updated",
     scope: "event-settings",
     message: actor
-      ? `${actor.name} atualizou as configurações (${groupsLabel}) do evento ${bold(event.name)}.`
+      ? `${bold(actor.name)} atualizou as configurações (${groupsLabel}) do evento ${bold(event.name)}.`
       : `As configurações (${groupsLabel}) do evento ${bold(event.name)} foram atualizadas.`,
     entity: {
       type: "event-settings",

@@ -22,7 +22,7 @@ export const connectRedisDatabase = async (): Promise<Redis> => {
   }
 
   redis = new Redis(ENV.REDIS_URL, {
-    connectionName: "general-cache",
+    connectionName: `general-cache:${process.pid}`,
     keepAlive: KEEP_ALIVE_MS,
   });
 
@@ -61,7 +61,7 @@ export const getBullMQRedisConnection = () => {
 
   if (!bullMQConnection) {
     bullMQConnection = new Redis(ENV.REDIS_URL, {
-      connectionName: "bullmq-shared",
+      connectionName: `bullmq-shared:${process.pid}`,
       keepAlive: KEEP_ALIVE_MS,
       maxRetriesPerRequest: null, // ESSENCIAL para BullMQ
       enableReadyCheck: false, // recomendado pelo BullMQ

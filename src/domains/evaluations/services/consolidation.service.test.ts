@@ -23,6 +23,7 @@ const repo = vi.hoisted(() => ({
   findCompletedEvaluationsByAssignments: vi.fn(),
   findProjectIdsWithCompletedEvaluations: vi.fn(),
   findEventForConsolidation: vi.fn(),
+  markOtherScaleResultsStale: vi.fn(),
   findAssignmentsByProject: vi.fn(),
   findAssignmentById: vi.fn(),
   findFormsForConsolidation: vi.fn(),
@@ -51,6 +52,7 @@ import {
   markResultStale,
   recomputeEventResults,
   recomputeProjectResult,
+  refreshEventResultScale,
   runProjectResultsSweep,
   toResultPayload,
   type ConsolidationData,
@@ -58,13 +60,12 @@ import {
 
 const NOW = new Date("2026-10-03T12:00:00.000Z");
 
-const event = (patch: Record<string, unknown> = {}) => ({ id: EVENT, status: "in_progress", method: "simpleMean", outlierThresholdPoints: null, ...patch });
+const event = (patch: Record<string, unknown> = {}) => ({ id: EVENT, status: "in_progress", method: "simpleMean", outlierThresholdPoints: null, displayMaxScore: 10, ...patch });
 
 const evRow = (id: number, assignmentId: string, evaluatorId: string, finalPercentage: number | null, patch: Record<string, unknown> = {}) => ({
   _id: hex(id),
   formAssignmentId: assignmentId,
   evaluatorId,
-  round: 1,
   finalPercentage,
   finalGrade: finalPercentage === null ? null : finalPercentage / 10,
   discarded: false,
@@ -89,7 +90,7 @@ const resultRow = (projectId: string, finalPercentage: number | null, patch: Rec
   finalPercentage,
   displayScore: finalPercentage === null ? null : finalPercentage / 10,
   displayMaxScore: 10,
-  perFormScores: finalPercentage === null ? [] : [{ formAssignmentId: FA1, formId: FORM1, round: 1, relativeWeight: 100, maxScore: 10, percentage: finalPercentage, score: finalPercentage / 10, evaluationsCount: 2, discardedCount: 0, outlierEvaluationIds: [] }],
+  perFormScores: finalPercentage === null ? [] : [{ formAssignmentId: FA1, formId: FORM1, relativeWeight: 100, maxScore: 10, percentage: finalPercentage, score: finalPercentage / 10, evaluationsCount: 2, discardedCount: 0, outlierEvaluationIds: [] }],
   evaluationsCount: finalPercentage === null ? 0 : 2,
   status: "provisional",
   method: "simpleMean",
@@ -137,21 +138,14 @@ describe("computeProject (dados → resultado)", () => {
     const { project, perAssignment } = computeProject(data({ evaluations: [evRow(1, FA1, U1, 90)] as never }));
     expect(project.finalPercentage).toBe(90);
     expect(project.perFormScores).toHaveLength(1);
-    expect(perAssignment[1].effectiveRound).toBeNull();
+    expect(perAssignment[1].consolidation.percentage).toBeNull();
   });
 
-  it("usa o ÚLTIMO round com avaliação válida de cada vínculo", () => {
-    const evaluations = [evRow(1, FA1, U1, 40), evRow(2, FA1, U1, 90, { round: 2 }), evRow(3, FA1, U2, 100, { round: 2, discarded: true })];
-    const { perAssignment, project } = computeProject(data({ assignments: [assignment(FA1, FORM1)] as never, evaluations: evaluations as never }));
-    expect(perAssignment[0].effectiveRound).toBe(2);
-    expect(project.finalPercentage).toBe(90);
-    expect(project.perFormScores[0]).toMatchObject({ round: 2, evaluationsCount: 1, discardedCount: 1 });
-  });
-
-  it("round 2 só com descartada: volta ao round 1", () => {
-    const evaluations = [evRow(1, FA1, U1, 40), evRow(2, FA1, U1, 90, { round: 2, discarded: true })];
+  it("descartada fica fora da nota do vínculo, mas continua contada como descartada", () => {
+    const evaluations = [evRow(1, FA1, U1, 90), evRow(2, FA1, U2, 100, { discarded: true })];
     const { project } = computeProject(data({ assignments: [assignment(FA1, FORM1)] as never, evaluations: evaluations as never }));
-    expect(project.perFormScores[0]).toMatchObject({ round: 1, percentage: 40 });
+    expect(project.finalPercentage).toBe(90);
+    expect(project.perFormScores[0]).toMatchObject({ evaluationsCount: 1, discardedCount: 1 });
   });
 
   it("avaliação sem nota (finalPercentage null) não entra nem cria resultado", () => {
@@ -543,7 +537,7 @@ describe("getProjectResultService", () => {
 
     expect(repo.saveProjectResult).not.toHaveBeenCalled();
     expect(out).toMatchObject({ projectId: P1, projectName: "Alfa", finalPercentage: 70, displayScore: 7, rank: 2, tied: false, rankedCount: 2, status: "provisional" });
-    expect(out.perFormScores[0]).toMatchObject({ formAssignmentId: FA1, formTitle: "Rubrica de Ciências", relativeWeight: 100, round: 1 });
+    expect(out.perFormScores[0]).toMatchObject({ formAssignmentId: FA1, formTitle: "Rubrica de Ciências", relativeWeight: 100 });
   });
 
   it("resultado defasado ou inexistente ⇒ recalcula antes de responder", async () => {
@@ -582,16 +576,13 @@ describe("getConsolidatedResultService", () => {
     await expect(getConsolidatedResultService(EVENT, P1, FA1)).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  it("monta a visão do vínculo no round efetivo, com nomes e a escala do formulário", async () => {
+  it("monta a visão do vínculo, com nomes e a escala do formulário", async () => {
     const out = await getConsolidatedResultService(EVENT, P1, FA1);
 
     expect(out).toMatchObject({
       contextType: "event",
       formAssignmentId: FA1,
       formTitle: "Formulário 1f",
-      round: 1,
-      effectiveRound: 1,
-      countsForProject: true,
       gradeMode: "calculated",
       maxScore: 10,
       finalGrade: 7,
@@ -603,7 +594,6 @@ describe("getConsolidatedResultService", () => {
       evaluationsDiscarded: 0,
       outlierThresholdPoints: null,
     });
-    expect(out.rounds).toEqual([{ round: 1, completed: 2, valid: 2 }]);
     expect(out.entries.map((e) => [e.evaluatorName, e.grade, e.percentage])).toEqual([["Ana", 8, 80], ["Bruno", 6, 60]]);
   });
 
@@ -617,34 +607,35 @@ describe("getConsolidatedResultService", () => {
     expect(out.entries.map((e) => e.generalFeedback)).toEqual(["Ótimo trabalho", null, null]);
   });
 
-  it("descartada aparece com motivo/quando, fora da média; o round exibido pode não contar para o projeto", async () => {
+  it("descartada aparece com motivo/quando, fora da média", async () => {
     const discardedAt = new Date("2026-10-03T10:00:00.000Z");
     repo.findCompletedEvaluationsByAssignments.mockResolvedValue([
       evRow(101, FA1, U1, 80),
       evRow(102, FA1, U2, 60),
-      evRow(103, FA1, U2, 10, { round: 2, discarded: true, discardReason: "nota fora do padrão", discardedAt }),
+      evRow(103, FA1, U3, 10, { discarded: true, discardReason: "nota fora do padrão", discardedAt }),
     ]);
 
-    const round2 = await getConsolidatedResultService(EVENT, P1, FA1, 2);
-    expect(round2).toMatchObject({ round: 2, effectiveRound: 1, countsForProject: false, finalPercentage: null, finalGrade: null, evaluationsConsidered: 0, evaluationsDiscarded: 1 });
-    expect(round2.entries[0]).toMatchObject({ discarded: true, discardReason: "nota fora do padrão", discardedAt: discardedAt.toISOString() });
-    expect(round2.rounds).toEqual([{ round: 1, completed: 2, valid: 2 }, { round: 2, completed: 1, valid: 0 }]);
-
-    const byDefault = await getConsolidatedResultService(EVENT, P1, FA1);
-    expect(byDefault).toMatchObject({ round: 1, countsForProject: true, finalPercentage: 70 });
-    expect(byDefault.entries.every((e) => e.discardReason === null)).toBe(true);
-  });
-
-  it("sem nenhuma avaliação válida: exibe o último round concluído (para o organizador conseguir restaurar)", async () => {
-    repo.findCompletedEvaluationsByAssignments.mockResolvedValue([evRow(103, FA1, U2, 10, { round: 3, discarded: true })]);
     const out = await getConsolidatedResultService(EVENT, P1, FA1);
-    expect(out).toMatchObject({ round: 3, effectiveRound: null, countsForProject: false, finalPercentage: null });
+    expect(out).toMatchObject({ finalPercentage: 70, evaluationsConsidered: 2, evaluationsDiscarded: 1 });
+    expect(out.entries.find((e) => e.evaluationId === hex(103))).toMatchObject({
+      discarded: true,
+      discardReason: "nota fora do padrão",
+      discardedAt: discardedAt.toISOString(),
+    });
+    expect(out.entries.filter((e) => !e.discarded).every((e) => e.discardReason === null)).toBe(true);
   });
 
-  it("sem nenhuma avaliação concluída: round 1 vazio, sem nota", async () => {
+  it("sem nenhuma avaliação válida: lista a descartada (para o organizador conseguir restaurar) e fica sem nota", async () => {
+    repo.findCompletedEvaluationsByAssignments.mockResolvedValue([evRow(103, FA1, U2, 10, { discarded: true })]);
+    const out = await getConsolidatedResultService(EVENT, P1, FA1);
+    expect(out).toMatchObject({ finalPercentage: null, evaluationsConsidered: 0, evaluationsDiscarded: 1 });
+    expect(out.entries).toHaveLength(1);
+  });
+
+  it("sem nenhuma avaliação concluída: vazio, sem nota", async () => {
     repo.findCompletedEvaluationsByAssignments.mockResolvedValue([]);
     const out = await getConsolidatedResultService(EVENT, P1, FA1);
-    expect(out).toMatchObject({ round: 1, effectiveRound: null, finalPercentage: null, entries: [], rounds: [] });
+    expect(out).toMatchObject({ finalPercentage: null, entries: [] });
   });
 
   it("outliers: limite do evento, destaque nas entradas e atalho `outliers`", async () => {
@@ -670,5 +661,23 @@ describe("getConsolidatedResultService", () => {
     repo.findEventForConsolidation.mockResolvedValue(event({ method: "weightedMean" }));
     const out = await getConsolidatedResultService(EVENT, P1, FA1);
     expect(out).toMatchObject({ method: "weightedMean", effectiveMethod: "simpleMean", weightsFallback: true });
+  });
+});
+
+describe("refreshEventResultScale (escala do evento mudou)", () => {
+  it("marca como defasados os resultados gravados em outra escala", async () => {
+    repo.findEventForConsolidation.mockResolvedValue(event({ displayMaxScore: 100 }));
+    await refreshEventResultScale(EVENT);
+    expect(repo.markOtherScaleResultsStale).toHaveBeenCalledWith(EVENT, 100, expect.any(Date));
+  });
+
+  it("sem evento não faz nada; erro não propaga", async () => {
+    await refreshEventResultScale(null);
+    repo.findEventForConsolidation.mockResolvedValue(null);
+    await refreshEventResultScale(EVENT);
+    expect(repo.markOtherScaleResultsStale).not.toHaveBeenCalled();
+
+    repo.findEventForConsolidation.mockRejectedValue(new Error("mongo fora"));
+    await expect(refreshEventResultScale(EVENT)).resolves.toBeUndefined();
   });
 });

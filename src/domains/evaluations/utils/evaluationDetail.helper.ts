@@ -108,6 +108,8 @@ export const buildEvaluationFormView = (form: Record<string, any>) => ({
     description: form.description ?? null,
     type: form.type,
     status: form.status,
+    // Revisão vigente: o autosave/envio a devolve e o servidor recusa (409) se o form foi revisado depois.
+    revision: form.revision ?? 0,
     isPublished: form.isPublished === true,
     eventId: form.eventId ? String(form.eventId) : null,
     header: form.header ?? null,
@@ -143,12 +145,12 @@ export interface DetailAssignmentSource {
 
 /**
  * Vínculo + avaliadores visíveis para quem pede: quem gerencia vê todos (com `consolidationWeight` e `relativeWeight`);
- * o avaliador vê só a PRÓPRIA entrada, sem pesos. `hasCompleted` = tem avaliação enviada e não descartada no round.
+ * o avaliador vê só a PRÓPRIA entrada, sem pesos. `hasCompleted` = tem avaliação enviada e não descartada no vínculo.
  */
 export const buildAssignmentView = (
     assignment: DetailAssignmentSource,
     opts: { viewerId: string; canManage: boolean },
-    roundEvaluations: { evaluatorId: unknown; status: string; discarded?: boolean | null }[],
+    assignmentEvaluations: { evaluatorId: unknown; status: string; discarded?: boolean | null }[],
 ) => {
     const visible = (assignment.gradedEvaluators ?? []).filter((evaluator) => opts.canManage || String(evaluator.userId) === opts.viewerId);
     const assignedEvaluators = visible.map((evaluator) => ({
@@ -158,7 +160,7 @@ export const buildAssignmentView = (
         role: evaluator.role,
         scheduledAt: toIso(evaluator.scheduledAt),
         ...(opts.canManage ? { consolidationWeight: evaluator.consolidationWeight ?? null } : {}),
-        hasCompleted: roundEvaluations.some(
+        hasCompleted: assignmentEvaluations.some(
             (row) => String(row.evaluatorId) === String(evaluator.userId) && row.status === "completed" && !row.discarded,
         ),
     }));

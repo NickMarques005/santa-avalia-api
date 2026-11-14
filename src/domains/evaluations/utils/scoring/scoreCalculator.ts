@@ -160,15 +160,20 @@ export function calculateQuestionScore(
                     }
                     break;
                 case "multiple_choice_grid":
-                    if (typeof answer === "object" && question.gridWeights) {
-                        earnedPoints = calculateGridPoints(answer as Record<string, string>, question.gridWeights.weights);
+                    if (typeof answer === "object" && question.gridWeights && question.grid) {
+                        earnedPoints = calculateGridPoints(
+                            answer as Record<string, string>,
+                            question.gridWeights.weights,
+                            question.grid,
+                        );
                     }
                     break;
                 case "checkbox_grid":
-                    if (typeof answer === "object" && question.gridWeights) {
+                    if (typeof answer === "object" && question.gridWeights && question.grid) {
                         earnedPoints = calculateCheckboxGridPoints(
                             answer as Record<string, string[]>,
                             question.gridWeights.weights,
+                            question.grid,
                             maxPoints,
                         );
                     }
@@ -269,9 +274,15 @@ export function calculateFormScore(
     sections: IFormSection[],
     answers: IEvaluationAnswer[],
     maxScore: number = DEFAULT_MAX_SCORE,
+    /** Questões que não se aplicam a esta avaliação (adicionadas por revisão depois do envio): saem como se ocultas. */
+    notApplicableQuestionIds: readonly string[] = [],
 ): FormScoreResult {
     const answersByQuestionId = new Map(answers.map((a) => [a.questionId, a]));
-    const { reachableSectionIds, activeQuestionIds } = resolveFormFlow(sections, toAnswersByQuestionId(answers));
+    const flow = resolveFormFlow(sections, toAnswersByQuestionId(answers));
+    const { reachableSectionIds } = flow;
+    const notApplicable = new Set(notApplicableQuestionIds);
+    const activeQuestionIds =
+        notApplicable.size > 0 ? new Set([...flow.activeQuestionIds].filter((id) => !notApplicable.has(id))) : flow.activeQuestionIds;
 
     const sectionsScore: SectionScoreResult[] = [];
     let totalEarned = 0;

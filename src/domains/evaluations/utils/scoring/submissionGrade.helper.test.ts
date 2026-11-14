@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
-import { resolveSubmissionGrade, type SubmissionGradeForm } from "./submissionGrade.helper";
+import { rescoreSubmittedGrade, resolveSubmissionGrade, type SubmissionGradeForm } from "./submissionGrade.helper";
 
 const question = (id: string, overrides: Record<string, unknown> = {}) =>
   ({
@@ -179,5 +179,41 @@ describe("modo calculado (scoringMode enabled)", () => {
       });
       expect(result.finalPercentage).toBe(100);
     });
+  });
+});
+
+describe("rescoreSubmittedGrade — renotar enviadas numa revisão do form", () => {
+  const enabled = { scoringMode: "enabled", maxScore: 10 };
+
+  it("calculada: recalcula pelas respostas guardadas", () => {
+    const result = rescoreSubmittedGrade({ form: form(enabled), answers: [answer("q1", 5)], previousPercentage: 40 });
+    expect(result).toEqual({ ok: true, grade: { finalGrade: 10, finalPercentage: 100, gradeSource: "calculated" } });
+  });
+
+  it("questão não aplicável sai da nota (renormaliza entre as demais)", () => {
+    const content = [question("q1"), question("q2")];
+    const answers = [answer("q1", 5)];
+    const withoutNa = rescoreSubmittedGrade({ form: form(enabled, content), answers, previousPercentage: null });
+    const withNa = rescoreSubmittedGrade({ form: form(enabled, content), answers, notApplicableQuestionIds: ["q2"], previousPercentage: null });
+    expect(withoutNa).toMatchObject({ ok: true, grade: { finalPercentage: 50 } });
+    expect(withNa).toMatchObject({ ok: true, grade: { finalPercentage: 100 } });
+  });
+
+  it("manual: mantém o percentual e converte para a nova escala", () => {
+    const result = rescoreSubmittedGrade({ form: form({ scoringMode: "none", requireManualFinalGrade: true, maxScore: 20 }), answers: [], previousPercentage: 80 });
+    expect(result).toEqual({ ok: true, grade: { finalGrade: 16, finalPercentage: 80, gradeSource: "manual" } });
+  });
+
+  it("sem nota continua sem nota", () => {
+    expect(rescoreSubmittedGrade({ form: form({ scoringMode: "none" }), answers: [], previousPercentage: null })).toEqual({ ok: true, grade: NO_GRADE });
+  });
+
+  it("manual sem pontos vira falha (nunca lança)", () => {
+    const result = rescoreSubmittedGrade({
+      form: form(enabled, [question("m", { questionType: "long_text", weight: MANUAL })]),
+      answers: [answer("m", "texto", { questionType: "long_text" })],
+      previousPercentage: 50,
+    });
+    expect(result).toMatchObject({ ok: false, code: "MANUAL_SCORE_PENDING", questionIds: ["m"] });
   });
 });

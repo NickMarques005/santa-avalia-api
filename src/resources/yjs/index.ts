@@ -54,8 +54,8 @@ async function onConnection(
 ): Promise<void> {
   registerUserConnection(context.uid);
   const doc = await getOrCreateFormDoc(context.formId, context.eventId);
-  doc.editingUids.add(context.uid);
-  registerConnection(doc, ws);
+  if (context.canEdit) doc.editingUids.add(context.uid); // só quem edita conta como editor do form
+  registerConnection(doc, ws, { readOnly: !context.canEdit });
 
   const rateTracker = new MessageRateTracker(context.uid, context.formId);
   let cleanedUp = false;

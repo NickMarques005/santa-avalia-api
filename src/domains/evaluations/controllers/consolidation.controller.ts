@@ -1,12 +1,11 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
-import { BadRequestError, ForbiddenError } from "@utils/errors";
+import { ForbiddenError } from "@utils/errors";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import { canEvaluatorViewResults, toEvaluatorProjectResult } from "../utils/evaluationVisibility.helper";
-import { parseRoundQuery } from "../utils/consolidation/parseRoundQuery.helper";
 import {
     getConsolidatedResultService,
     getEventResultsService,
@@ -47,12 +46,10 @@ export const consolidationController = {
         return handleSuccess({ res, data: toEvaluatorProjectResult(result), type: "project-result" });
     }),
 
-    /** `GET /events/:eventId/projects/:projectId/form-assignments/:formAssignmentId/consolidated[?round=]`. */
+    /** `GET /events/:eventId/projects/:projectId/form-assignments/:formAssignmentId/consolidated`. */
     getConsolidated: asyncHandler(async (req: Request, res: Response) => {
-        const parsed = parseRoundQuery(req.query.round);
-        if (!parsed.ok) throw new BadRequestError("O round deve ser um inteiro positivo.", "INVALID_ROUND");
         const { eventId, projectId, formAssignmentId } = req.params;
-        const result = await getConsolidatedResultService(eventId, projectId, formAssignmentId, parsed.round);
+        const result = await getConsolidatedResultService(eventId, projectId, formAssignmentId);
         return handleSuccess({ res, data: result, type: "consolidated-result" });
     }),
 };

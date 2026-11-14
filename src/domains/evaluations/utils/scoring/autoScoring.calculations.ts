@@ -86,11 +86,24 @@ export function calculateCheckboxesPoints(
     }
 }
 
-/** Grid (Multiple Choice Grid) — soma os pontos de cada célula "rowId-colId" selecionada. */
-export function calculateGridPoints(responses: Record<string, string>, gridWeights: Record<string, number>): number {
+type GridLabels = { rows: string[]; cols: string[] };
+
+/**
+ * A resposta guarda índices ({ rowIndex: "rowIndex-colIndex" }) e o builder grava os pesos por rótulo
+ * ("Linha-Coluna"): traduz a célula respondida para a chave do peso.
+ */
+const gridWeightKey = (grid: GridLabels, rowIndex: string, cellId: string) =>
+    `${grid.rows[Number(rowIndex)]}-${grid.cols[Number(cellId.slice(cellId.lastIndexOf("-") + 1))]}`;
+
+/** Grid (Multiple Choice Grid) — soma os pontos de cada célula selecionada. */
+export function calculateGridPoints(
+    responses: Record<string, string>,
+    gridWeights: Record<string, number>,
+    grid: GridLabels,
+): number {
     let total = 0;
-    Object.entries(responses).forEach(([rowId, colId]) => {
-        total += gridWeights[`${rowId}-${colId}`] || 0;
+    Object.entries(responses).forEach(([rowIndex, cellId]) => {
+        total += gridWeights[gridWeightKey(grid, rowIndex, cellId)] || 0;
     });
     return total;
 }
@@ -99,12 +112,13 @@ export function calculateGridPoints(responses: Record<string, string>, gridWeigh
 export function calculateCheckboxGridPoints(
     responses: Record<string, string[]>,
     gridWeights: Record<string, number>,
+    grid: GridLabels,
     maxPoints: number,
 ): number {
     let total = 0;
-    Object.entries(responses).forEach(([rowId, colIds]) => {
-        colIds.forEach((colId) => {
-            total += gridWeights[`${rowId}-${colId}`] || 0;
+    Object.entries(responses).forEach(([rowIndex, cellIds]) => {
+        cellIds.forEach((cellId) => {
+            total += gridWeights[gridWeightKey(grid, rowIndex, cellId)] || 0;
         });
     });
     return Math.min(total, maxPoints);

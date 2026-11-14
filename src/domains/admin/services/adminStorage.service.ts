@@ -5,6 +5,12 @@ import { ENV } from "../../../config/environment";
 import { r2Client } from "@resources/storage/config/r2Client.config";
 import { objectStorageService } from "@resources/storage/services/objectStorage.service";
 import { AssetModel } from "@domains/assets/models/asset.model";
+import { AcademicEventModel } from "@domains/events/models/event.model";
+import { ProjectModel } from "@domains/projects/models/project.model";
+import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
+import { ReportModel } from "@domains/reports/models/report.model";
+import { FormModel } from "@domains/forms/models/form.model";
+import { UserModel } from "@domains/users/models/user.model";
 import { BadRequestError } from "@utils/errors";
 import {
   DEFAULT_FILE_LIST_LIMIT,
@@ -12,7 +18,6 @@ import {
   FILE_LIST_SORTS,
   IMAGE_EXTENSIONS,
   MAX_DELETE_KEYS,
-  MAX_FILE_USAGES,
   MAX_LIST_LIMIT,
   ORPHAN_CACHE_MS,
   ORPHAN_GRACE_MS,
@@ -23,7 +28,6 @@ import {
   STORAGE_GROUPS,
   STORAGE_ROOT,
   TEMP_PREFIX,
-  USAGE_SOURCE_LABELS,
   VIDEO_EXTENSIONS,
 } from "../constants/adminStorage.constants";
 
@@ -76,21 +80,29 @@ export interface StorageListItem extends StorageFileItem {
   groupLabel: string;
   kind: StorageFileKind;
   inUse: boolean;
+  /** Nome legível (título do relatório, nome original do anexo); só no Navegar, `null` quando não há. */
+  label?: string | null;
+}
+
+/** Um registro que cita o arquivo (painel de detalhes do Navegar). */
+export interface StorageUsagePlace {
+  /** Nome do model (ex.: "AcademicEvent"); a coleção quando não há model registrado. */
+  type: string;
+  typeLabel: string;
+  id: string | null;
+  name: string | null;
 }
 
 export interface StorageFolderItem {
   prefix: string;
   name: string;
+  /** Nome do registro quando a pasta é o id dele (evento, projeto, avaliação). */
+  label: string | null;
   /** Arquivos dentro da pasta, contando as subpastas. */
   objects: number;
   bytes: number;
 }
 
-export interface StorageFileUsage {
-  /** Tipo do registro que cita o arquivo (Formulário, Evento…). */
-  source: string;
-  title: string;
-}
 
 export interface StorageFilesQuery {
   page?: number;
@@ -170,10 +182,103 @@ const toListItem = (object: { key: string; size: number; lastModified: Date }, o
   return { ...toFileItem(object), groupKey: group.key, groupLabel: group.label, kind: kindOf(object.key), inUse: !orphanKeys.has(object.key) };
 };
 
+const displayName = (item: { name: string; label?: string | null }) => item.label ?? item.name;
+
 const sortFiles = (items: StorageListItem[], sort: StorageFilesQuery["sort"] = "recent") =>
   [...items].sort((a, b) =>
-    LIST_SORTERS[sort]({ key: a.key, size: a.sizeBytes, lastModified: new Date(a.lastModified) }, { key: b.key, size: b.sizeBytes, lastModified: new Date(b.lastModified) }),
+    sort === "name" ? displayName(a).localeCompare(displayName(b), "pt-BR") : LIST_SORTERS[sort]({ key: a.key, size: a.sizeBytes, lastModified: new Date(a.lastModified) }, { key: b.key, size: b.sizeBytes, lastModified: new Date(b.lastModified) }),
   );
+
+// --- Nomes legíveis do Navegar: as chaves usam ids (estáveis, sem acento/dado pessoal); o nome vem do banco. ---
+
+type LabelMap = Map<string, string>;
+
+const validIds = (ids: string[]) => [...new Set(ids)].filter((id) => mongoose.isValidObjectId(id));
+
+const eventLabels = async (ids: string[]): Promise<LabelMap> => {
+  const docs = await AcademicEventModel.find({ _id: { $in: validIds(ids) } }).select("name").lean().exec();
+  return new Map(docs.map((doc) => [String(doc._id), doc.name]));
+};
+
+const projectLabels = async (ids: string[]): Promise<LabelMap> => {
+  const docs = await ProjectModel.find({ _id: { $in: validIds(ids) } }).select("name").lean().exec();
+  return new Map(docs.map((doc) => [String(doc._id), doc.name]));
+};
+
+/** "Projeto · Avaliador" (externo pelo nome do convite). */
+const evaluationLabels = async (ids: string[]): Promise<LabelMap> => {
+  const evaluations = await EvaluationModel.find({ _id: { $in: validIds(ids) } }).select("projectId evaluatorId external.name").lean().exec();
+  const [projects, users] = await Promise.all([
+    projectLabels(evaluations.map((evaluation) => String(evaluation.projectId))),
+    UserModel.find({ _id: { $in: evaluations.flatMap((evaluation) => (evaluation.evaluatorId ? [evaluation.evaluatorId] : [])) } }).select("name").lean().exec(),
+  ]);
+  const userNames = new Map(users.map((user) => [String(user._id), user.name]));
+  return new Map(
+    evaluations.map((evaluation) => {
+      const project = projects.get(String(evaluation.projectId)) ?? "Avaliação";
+      const evaluator = evaluation.external?.name ?? (evaluation.evaluatorId ? userNames.get(String(evaluation.evaluatorId)) : undefined);
+      return [String(evaluation._id), evaluator ? `${project} · ${evaluator}` : project];
+    }),
+  );
+};
+
+/** Pastas cujo nome é o id de um registro, pela pasta pai. */
+const FOLDER_LABELERS: Record<string, (ids: string[]) => Promise<LabelMap>> = {
+  [`${STORAGE_ROOT}reports/events/`]: eventLabels,
+  [`${STORAGE_ROOT}reports/projects/`]: projectLabels,
+  [`${STORAGE_ROOT}reports/evaluations/`]: evaluationLabels,
+  [`${STORAGE_ROOT}evaluations/attachments/`]: evaluationLabels,
+};
+
+const REPORTS_PREFIX = `${STORAGE_ROOT}reports/`;
+const ATTACHMENTS_PREFIX = `${STORAGE_ROOT}evaluations/attachments/`;
+const PREVIEW_SUFFIX = ".preview.json";
+
+/** Arquivos diretos da pasta: título do relatório (a prévia leva o do arquivo principal) e nome original do anexo. */
+const fileLabels = async (prefix: string, keys: string[]): Promise<LabelMap> => {
+  if (keys.length === 0) return new Map();
+
+  if (prefix.startsWith(REPORTS_PREFIX) && !prefix.startsWith(`${REPORTS_PREFIX}logos/`)) {
+    const mainKey = (key: string) => (key.endsWith(PREVIEW_SUFFIX) ? key.slice(0, -PREVIEW_SUFFIX.length) : key);
+    const reports = await ReportModel.find({ storageKey: { $in: [...new Set(keys.map(mainKey))] } }).select("title storageKey").lean().exec();
+    const titles = new Map(reports.map((report) => [report.storageKey, report.title]));
+    return new Map(
+      keys.flatMap((key): [string, string][] => {
+        const title = titles.get(mainKey(key));
+        return title ? [[key, key.endsWith(PREVIEW_SUFFIX) ? `Prévia · ${title}` : title]] : [];
+      }),
+    );
+  }
+
+  if (prefix.startsWith(ATTACHMENTS_PREFIX)) {
+    const evaluationId = prefix.slice(ATTACHMENTS_PREFIX.length).split("/")[0];
+    if (!mongoose.isValidObjectId(evaluationId)) return new Map();
+    const evaluation = await EvaluationModel.findById(evaluationId).select("attachments.id attachments.name").lean().exec();
+    const names = new Map((evaluation?.attachments ?? []).map((attachment) => [attachment.id, attachment.name]));
+    return new Map(
+      keys.flatMap((key): [string, string][] => {
+        const name = names.get(nameOf(key).replace(/\.[^.]+$/, ""));
+        return name ? [[key, name]] : [];
+      }),
+    );
+  }
+
+  return new Map();
+};
+
+/** Nome das pastas-id no caminho aberto (breadcrumb), por prefixo. */
+const pathLabels = async (prefix: string): Promise<Record<string, string>> => {
+  const entries = await Promise.all(
+    Object.entries(FOLDER_LABELERS)
+      .filter(([parent]) => prefix.startsWith(parent) && prefix !== parent)
+      .map(async ([parent, labeler]): Promise<[string, string][]> => {
+        const id = prefix.slice(parent.length).split("/")[0];
+        const label = (await labeler([id])).get(id);
+        return label ? [[`${parent}${id}/`, label]] : [];
+      }),
+  );
+  return Object.fromEntries(entries.flat());
+};
 
 const paginate = <T>(items: T[], page: number | undefined, limit: number) => {
   const totalPages = Math.max(1, Math.ceil(items.length / limit));
@@ -212,6 +317,33 @@ const buildOverview = async (): Promise<StorageOverview> => {
  * Genérico de propósito: olha todas as coleções, então um campo ou contexto de upload novo é reconhecido sem manutenção.
  */
 const REFERENCE_PATTERN = /santaavalia\/[A-Za-z0-9_\-./%]+/g;
+
+/** Rótulo de cada model que pode citar um arquivo; o que não estiver aqui aparece pelo nome do model. */
+const USAGE_TYPE_LABELS: Record<string, string> = {
+  AcademicEvent: "Evento",
+  Project: "Projeto",
+  User: "Perfil de usuário",
+  Discipline: "Disciplina",
+  TemplateDiscipline: "Disciplina modelo",
+  Form: "Formulário",
+  FormTemplate: "Modelo de formulário",
+  Evaluation: "Avaliação",
+  Report: "Relatório",
+  ReportTemplate: "Modelo de relatório",
+  ReportSchedule: "Agendamento de relatório",
+  Presentation: "Apresentação",
+  PresentationProject: "Projeto de apresentação",
+};
+
+const MAX_USAGE_PLACES = 20;
+
+const modelNameOf = (collection: string): string =>
+  mongoose.modelNames().find((name) => mongoose.model(name).collection.collectionName === collection) ?? collection;
+
+const docName = (doc: Record<string, unknown>): string | null => {
+  const value = doc.name ?? doc.title ?? doc.username;
+  return typeof value === "string" && value.trim() ? value : null;
+};
 
 async function* scanDocuments() {
   const db = mongoose.connection.db!;
@@ -305,42 +437,70 @@ export const adminStorageService = {
         continue;
       }
       const name = rest.slice(0, slash);
-      const folder = folders.get(name) ?? { prefix: `${prefix}${name}/`, name, objects: 0, bytes: 0 };
+      const folder = folders.get(name) ?? { prefix: `${prefix}${name}/`, name, label: null, objects: 0, bytes: 0 };
       folder.objects += 1;
       folder.bytes += object.size;
       folders.set(name, folder);
     }
 
+    const folderLabeler = FOLDER_LABELERS[prefix];
+    const [folderLabels, labels, crumbLabels] = await Promise.all([
+      folderLabeler ? folderLabeler([...folders.keys()]) : new Map<string, string>(),
+      fileLabels(prefix, direct.map((item) => item.key)),
+      pathLabels(prefix),
+    ]);
+    for (const [name, folder] of folders) folder.label = folderLabels.get(name) ?? null;
+    for (const item of direct) item.label = labels.get(item.key) ?? null;
+
+    // Busca pelo nome legível ou pelo id/nome cru (quem chega com a chave do R2 na mão ainda acha).
+    const matches = (item: { name: string; label?: string | null }) =>
+      !search || item.name.toLowerCase().includes(search) || Boolean(item.label?.toLowerCase().includes(search));
     const files = sortFiles(
-      direct.filter((item) => (!input.kind || item.kind === input.kind) && (!input.status || (input.status === "in_use") === item.inUse) && (!search || item.name.toLowerCase().includes(search))),
+      direct.filter((item) => (!input.kind || item.kind === input.kind) && (!input.status || (input.status === "in_use") === item.inUse) && matches(item)),
       input.sort,
     );
-    const matchingFolders = [...folders.values()].filter((folder) => !search || folder.name.toLowerCase().includes(search)).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+    const matchingFolders = [...folders.values()].filter(matches).sort((a, b) => displayName(a).localeCompare(displayName(b), "pt-BR"));
 
-    return { prefix, folders: matchingFolders, ...paginate(files, input.page, limit), total: files.length, totalBytes: files.reduce((sum, item) => sum + item.sizeBytes, 0) };
+    return { prefix, pathLabels: crumbLabels, folders: matchingFolders, ...paginate(files, input.page, limit), total: files.length, totalBytes: files.reduce((sum, item) => sum + item.sizeBytes, 0) };
   },
 
-  /** Quais registros do banco citam o arquivo (varre as coleções na hora; só roda para o arquivo aberto no painel). */
-  async getUsages(key: string): Promise<{ total: number; items: StorageFileUsage[] }> {
+  /** Em quantos lugares o arquivo é usado (varre as coleções na hora; só roda para o arquivo aberto no painel).
+   *  As versões de um formulário contam como o próprio formulário. */
+  async getUsages(key: string): Promise<{ total: number; places: StorageUsagePlace[] }> {
     assertSafeKeys([key]);
     // A prévia de relatório vive ao lado do arquivo principal e é citada por ele.
     const needle = key.endsWith(".preview.json") ? key.slice(0, -".preview.json".length) : key;
-    const items: StorageFileUsage[] = [];
-    let total = 0;
+    const places = new Map<string, StorageUsagePlace>();
 
     for await (const { collection, doc, json } of scanDocuments()) {
       if (!json.includes(needle)) continue;
-      total += 1;
-      if (items.length >= MAX_FILE_USAGES) continue;
-      const title = [doc.title, doc.name, doc.displayName, doc.fullName].find((value): value is string => typeof value === "string" && value.trim() !== "");
-      items.push({ source: USAGE_SOURCE_LABELS[collection] ?? collection, title: title ?? String(doc._id) });
+      // As versões de um formulário contam como o próprio formulário (nome resolvido abaixo).
+      const isVersion = collection === "form_versions";
+      const type = isVersion ? "Form" : modelNameOf(collection);
+      const id = String(isVersion ? doc.formId : doc._id);
+      if (places.has(`${type}:${id}`)) continue;
+      places.set(`${type}:${id}`, { type, typeLabel: USAGE_TYPE_LABELS[type] ?? type, id, name: isVersion ? null : docName(doc) });
+    }
+
+    const list = [...places.values()];
+    // Nomes que o próprio documento não traz: formulário citado só pela versão; avaliação vira "Projeto · Avaliador".
+    const formIds = list.filter((place) => place.type === "Form" && !place.name).map((place) => place.id!);
+    const evaluationIds = list.filter((place) => place.type === "Evaluation").map((place) => place.id!);
+    const [forms, evaluations] = await Promise.all([
+      formIds.length ? FormModel.find({ _id: { $in: validIds(formIds) } }).select("title").lean().exec() : [],
+      evaluationIds.length ? evaluationLabels(evaluationIds) : new Map<string, string>(),
+    ]);
+    const formTitles = new Map(forms.map((form) => [String(form._id), form.title]));
+    for (const place of list) {
+      if (place.type === "Form" && !place.name) place.name = formTitles.get(place.id!) ?? null;
+      if (place.type === "Evaluation") place.name = evaluations.get(place.id!) ?? place.name;
     }
 
     // Imagens de formulário protegidas só pela contagem de referência (o documento pode estar apenas no Y.Doc).
-    if (total === 0 && (await AssetModel.exists({ public_id: key, reference_count: { $gt: 0 } }))) {
-      return { total: 1, items: [{ source: "Formulário", title: "Imagem inserida em um formulário" }] };
+    if (list.length === 0 && (await AssetModel.exists({ public_id: key, reference_count: { $gt: 0 } }))) {
+      return { total: 1, places: [{ type: "Form", typeLabel: "Formulário", id: null, name: "Em edição (ainda não salvo)" }] };
     }
-    return { total, items };
+    return { total: list.length, places: list.slice(0, MAX_USAGE_PLACES) };
   },
 
   async getSignedUrl(key: string): Promise<{ url: string; expiresInSeconds: number }> {

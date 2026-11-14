@@ -7,5 +7,6 @@ export * from './services/accountRestored';
 export * from './services/accountReactivationLink';
 export * from './services/accountReactivationRequest';
 export * from './services/eventInvite';
+export * from './services/externalEvaluatorInvite';
 export * from './services/eventJoinRequest';
 export * from './services/requestRejected';

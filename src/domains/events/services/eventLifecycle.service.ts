@@ -35,7 +35,7 @@ import { EVALUATION_PENDING_STATUSES, EVALUATION_STARTED_STATUSES } from "@app-t
 import type { EventReadinessIssue } from "@app-types/features/event/event.readiness.types";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { HttpError, UnprocessableEntityError } from "@utils/errors";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 /** Código devolvido quando publicar é recusado por pendências (o front abre o diálogo de pendências). */
 export const EVENT_NOT_READY_CODE = "EVENT_NOT_READY";
@@ -55,31 +55,31 @@ const EVENT_LIFECYCLE_ACTIVITY: Partial<
   archived: {
     kind: "event-archived",
     actorMessage: (actorName, eventName) =>
-      `${actorName} arquivou o evento ${bold(eventName)}.`,
+      `${bold(actorName)} arquivou o evento ${bold(eventName)}.`,
     fallbackMessage: (eventName) => `O evento ${bold(eventName)} foi arquivado.`,
   },
   unarchived: {
     kind: "event-unarchived",
     actorMessage: (actorName, eventName) =>
-      `${actorName} desarquivou o evento ${bold(eventName)}.`,
+      `${bold(actorName)} desarquivou o evento ${bold(eventName)}.`,
     fallbackMessage: (eventName) => `O evento ${bold(eventName)} foi desarquivado.`,
   },
   deleted: {
     kind: "event-deleted",
     actorMessage: (actorName, eventName) =>
-      `${actorName} excluiu o evento ${bold(eventName)}.`,
+      `${bold(actorName)} excluiu o evento ${bold(eventName)}.`,
     fallbackMessage: (eventName) => `O evento ${bold(eventName)} foi excluído.`,
   },
   published: {
     kind: "event-published",
     actorMessage: (actorName, eventName) =>
-      `${actorName} publicou o evento ${bold(eventName)}.`,
+      `${bold(actorName)} publicou o evento ${bold(eventName)}.`,
     fallbackMessage: (eventName) => `O evento ${bold(eventName)} foi publicado.`,
   },
   unpublished: {
     kind: "event-unpublished",
     actorMessage: (actorName, eventName) =>
-      `${actorName} despublicou o evento ${bold(eventName)}.`,
+      `${bold(actorName)} despublicou o evento ${bold(eventName)}.`,
     fallbackMessage: (eventName) => `O evento ${bold(eventName)} foi despublicado.`,
   },
 };
@@ -335,8 +335,8 @@ export const publishEvent = async (eventId: string, userId: string): Promise<Pub
     subType: "published",
     title: "Evento publicado",
     message: schedule.startsImmediately
-      ? `O evento "${mapped.name}" foi publicado e já está em andamento.`
-      : `O evento "${mapped.name}" foi publicado e começa em ${formatEventDateTime(schedule.scheduledStartAt)}.`,
+      ? `O evento ${bold(mapped.name)} foi publicado e já está em andamento.`
+      : `O evento ${bold(mapped.name)} foi publicado e começa em ${formatEventDateTime(schedule.scheduledStartAt)}.`,
     dedupeKey: `event-published:${mapped.id}:${new Date(mapped.publishedAt ?? Date.now()).getTime()}`,
   }).catch((err) => {
     console.error("(publishEvent) Falha ao notificar membros:", err);
@@ -455,7 +455,7 @@ const unpublishEventInternal = async (
     trigger: "event_schedule_changed",
     subType: "unpublished",
     title: "Evento despublicado",
-    message: `O evento "${mapped.name}" foi despublicado e voltou a ser rascunho.`,
+    message: `O evento ${bold(mapped.name)} foi despublicado e voltou a ser rascunho.`,
     dedupeKey: `event-unpublished:${mapped.id}:${new Date(mapped.updatedAt ?? Date.now()).getTime()}`,
   }).catch((err) => {
     console.error("(unpublishEvent) Falha ao notificar membros:", err);

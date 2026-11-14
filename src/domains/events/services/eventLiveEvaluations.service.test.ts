@@ -27,7 +27,6 @@ const evalDoc = (evaluatorId: string, status: string, extra: object = {}) => ({
   projectId: PROJECT,
   formAssignmentId: ASSIGNMENT,
   evaluatorId,
-  round: 1,
   status,
   updatedAt: new Date("2026-10-10T11:00:00Z"),
   createdAt: new Date("2026-10-10T10:00:00Z"),
@@ -172,7 +171,6 @@ describe("getLiveEvaluationGroups", () => {
     expect(response.groups[0].projects[0].formAssignments[0].evaluators[0].evaluation).toMatchObject({
       status: "in_progress",
       evaluatorId: EVALUATOR,
-      round: 1,
       lockedAt: null,
       updatedAt: "2026-10-10T11:00:00.000Z",
     });

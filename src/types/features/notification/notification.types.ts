@@ -158,8 +158,24 @@ export interface NotificationData<T extends NotificationType = NotificationType>
   /** Aviso do andamento do evento: só no painel do evento (fora da lista e do contador globais). */
   liveOnly?: boolean;
   properties: NotificationProperties<T>;
+  /** Gatilho da política (salvo desde a criação; nas antigas, deduzido de type + content). */
+  trigger: string;
+  /** Aba da lista em que a notificação aparece. */
+  group: NotificationGroup;
+  /** Imagens do evento/projeto citados, buscadas na hora de listar (sempre atuais). */
+  media?: NotificationMedia;
   createdAt: string;
   updatedAt?: string;
+}
+
+/** Abas da lista de notificações. */
+export const NOTIFICATION_GROUPS = ["events", "evaluations", "requests", "others"] as const;
+export type NotificationGroup = (typeof NOTIFICATION_GROUPS)[number];
+
+export interface NotificationMedia {
+  eventImageUrl?: string;
+  projectImageUrl?: string;
+  projectName?: string;
 }
 
 export interface ListNotificationsResult {

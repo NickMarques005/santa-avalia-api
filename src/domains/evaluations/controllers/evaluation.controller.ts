@@ -11,12 +11,13 @@ import {
 import { getEvaluationFormVideoUrlService } from "../services/evaluationFormVideo.service";
 import { getEvaluationDetailService } from "../services/evaluationDetail.service";
 import { getMyEvaluationsSectionService } from "../services/myEvaluationsSection.service";
-import { claimEvaluationService, listOpenAssignmentsService } from "../services/openAssignment.service";
+import { claimEvaluationService, listOpenAssignmentsService, releaseClaimService } from "../services/openAssignment.service";
 import { parseEvaluationStatuses } from "../utils/parseEvaluationStatuses.helper";
 import {
     DiscardEvaluationDto,
-    OpenRoundDto,
+    PublicFeedbackVisibilityDto,
     SubmitEvaluationDto,
+    UnlockEvaluationDto,
     UpdateEvaluationAnswersDto,
 } from "../dtos/evaluation.dto";
 import {
@@ -27,9 +28,9 @@ import {
     listMyEvaluationsService,
     lockEvaluationService,
     markNoShowService,
-    openRoundService,
-    listRoundsService,
+    undoNoShowService,
     restoreDiscardedEvaluationService,
+    setPublicFeedbackHiddenService,
     submitEvaluationService,
     unlockEvaluationService,
     updateEvaluationAnswersService,
@@ -62,7 +63,6 @@ export const evaluationController = {
                 typeof req.query.contextType === "string" ? (req.query.contextType as EvaluationContextType) : undefined,
             status: typeof req.query.status === "string" ? (req.query.status as EvaluationStatus) : undefined,
             statuses: parseEvaluationStatuses(req.query.statuses),
-            round: req.query.round ? Number(req.query.round) : undefined,
             page,
             limit,
         });
@@ -130,6 +130,11 @@ export const evaluationController = {
         return handleSuccess({ res, data: result });
     }),
 
+    undoNoShow: asyncHandler(async (req: Request, res: Response) => {
+        const result = await undoNoShowService(req.params.id, req.user!.uid);
+        return handleSuccess({ res, message: "A avaliação voltou a ficar disponível", data: result, type: "evaluation" });
+    }),
+
     markNoShow: asyncHandler(async (req: Request, res: Response) => {
         const result = await markNoShowService(req.params.id, req.user!.uid);
         return handleSuccess({ res, message: "Avaliador marcado como ausente", data: result, type: "evaluation" });
@@ -141,7 +146,8 @@ export const evaluationController = {
     }),
 
     unlockEvaluation: asyncHandler(async (req: Request, res: Response) => {
-        const result = await unlockEvaluationService(req.params.id, req.user!.uid);
+        const dto = UnlockEvaluationDto.parse(req.body);
+        const result = await unlockEvaluationService(req.params.id, req.user!.uid, dto);
         return handleSuccess({ res, message: "Avaliação desbloqueada", data: result, type: "evaluation" });
     }),
 
@@ -149,6 +155,17 @@ export const evaluationController = {
         const dto = DiscardEvaluationDto.parse(req.body);
         const result = await discardEvaluationService(req.params.id, req.user!.uid, dto);
         return handleSuccess({ res, message: "Avaliação descartada da consolidação", data: result, type: "evaluation" });
+    }),
+
+    setPublicFeedbackHidden: asyncHandler(async (req: Request, res: Response) => {
+        const { hidden } = PublicFeedbackVisibilityDto.parse(req.body);
+        const result = await setPublicFeedbackHiddenService(req.params.id, req.user!.uid, hidden);
+        return handleSuccess({
+            res,
+            message: hidden ? "Comentário escondido da página pública" : "Comentário visível na página pública",
+            data: result,
+            type: "evaluation",
+        });
     }),
 
     restoreDiscardedEvaluation: asyncHandler(async (req: Request, res: Response) => {
@@ -173,7 +190,6 @@ export const evaluationEventController = {
             projectId: typeof req.query.projectId === "string" ? req.query.projectId : undefined,
             formAssignmentId: typeof req.query.formAssignmentId === "string" ? req.query.formAssignmentId : undefined,
             status: typeof req.query.status === "string" ? (req.query.status as EvaluationStatus) : undefined,
-            round: req.query.round ? Number(req.query.round) : undefined,
             page,
             limit,
         });
@@ -203,26 +219,9 @@ export const openAssignmentController = {
             type: "evaluation",
         });
     }),
-};
 
-/** Mounted em /events/:eventId/projects/:projectId/form-assignments/:formAssignmentId/rounds. */
-export const evaluationRoundsController = {
-    listRounds: asyncHandler(async (req: Request, res: Response) => {
-        const { formAssignmentId } = req.params;
-        const result = await listRoundsService(formAssignmentId);
-        return handleSuccess({ res, data: result, type: "evaluation-round" });
-    }),
-
-    openRound: asyncHandler(async (req: Request, res: Response) => {
-        const { eventId, projectId, formAssignmentId } = req.params;
-        OpenRoundDto.parse(req.body ?? {});
-        const result = await openRoundService(
-            eventId,
-            projectId,
-            formAssignmentId,
-            req.user!.uid,
-            req.event?.settings?.evaluation,
-        );
-        return handleSuccess({ res, status: 201, message: "Novo round aberto", data: result, type: "evaluation" });
+    release: asyncHandler(async (req: Request, res: Response) => {
+        await releaseClaimService({ event: req.event!, formAssignmentId: req.params.formAssignmentId, uid: req.user!.uid });
+        return handleSuccess({ res, message: "Você desistiu da vaga", data: null, type: "evaluation" });
     }),
 };

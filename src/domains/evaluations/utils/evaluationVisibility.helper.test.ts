@@ -95,7 +95,6 @@ describe("toEvaluatorProjectResult", () => {
         formAssignmentId: "fa1",
         formId: "f1",
         formTitle: "Critérios",
-        round: 1,
         relativeWeight: 60,
         maxScore: 10,
         percentage: 82.5,
@@ -112,7 +111,7 @@ describe("toEvaluatorProjectResult", () => {
 
     expect(view).toMatchObject({ projectId: "p1", displayScore: 8.25, rank: 2, rankedCount: 10, status: "final" });
     expect(view.perFormScores).toEqual([
-      { formAssignmentId: "fa1", formId: "f1", formTitle: "Critérios", round: 1, maxScore: 10, percentage: 82.5, score: 8.25, evaluationsCount: 3 },
+      { formAssignmentId: "fa1", formId: "f1", formTitle: "Critérios", maxScore: 10, percentage: 82.5, score: 8.25, evaluationsCount: 3 },
     ]);
   });
 

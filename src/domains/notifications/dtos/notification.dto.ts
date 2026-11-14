@@ -1,20 +1,10 @@
 import { z } from "zod";
-import { NotificationType } from "@app-types/features/notification/notification.types";
-
-export const VALID_NOTIFICATION_TYPES: NotificationType[] = [
-  "form",
-  "event",
-  "solicitation",
-  "update",
-  "account",
-  "event_invitation",
-  "event_entry_request",
-];
+import { NOTIFICATION_GROUPS } from "@app-types/features/notification/notification.types";
 
 export const ListNotificationsQueryDTO = z.object({
   page: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
-  types: z.string().optional(),
+  group: z.enum(NOTIFICATION_GROUPS).optional(),
   isRead: z.enum(["true", "false"]).optional(),
   eventId: z.string().regex(/^[0-9a-f]{24}$/i, "ID de evento inválido").optional(),
 });

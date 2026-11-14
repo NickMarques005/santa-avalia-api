@@ -1,11 +1,7 @@
-import { Types } from "mongoose";
 import { findUsersByIdsLean } from "@domains/users/repositories/user.repository";
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import {
-  AdminEventItemResponseDto,
-  EvaluationProgressDto,
-} from "../dtos/response/adminEventManagement.dto";
+import { countProjectsByEventIds } from "@domains/projects/repositories/project.repository";
+import { countEvaluationProgressByEventIds } from "@domains/evaluations/repositories/evaluations.repository";
+import { AdminEventItemResponseDto } from "../dtos/response/adminEventManagement.dto";
 import { BinEventItemResponseDto } from "../dtos/response/adminEventBin.dto";
 
 /** "YYYY-MM-DD" -> "DD/MM/YYYY" */
@@ -35,48 +31,6 @@ export function computeAlertType(doc: any): "upcoming_soon" | null {
   return null;
 }
 
-/**
- * Progresso de avaliação por evento (`completed` = projetos com pelo menos
- * 1 Evaluation `status: "completed"`, `total` = total de projetos). Desde a
- * Tarefa 4 (Fase A), `Evaluation` já nasce em bulk pra todo projeto assim que
- * o evento vira `in_progress` — presença de Evaluation deixou de significar
- * "avaliado", por isso o filtro por status.
- */
-async function buildEvaluationProgressMap(
-  eventIds: string[],
-): Promise<Map<string, EvaluationProgressDto>> {
-  const map = new Map<string, EvaluationProgressDto>();
-  if (eventIds.length === 0) return map;
-
-  const eventObjectIds = eventIds.map((id) => new Types.ObjectId(id));
-
-  const projectGroups = await ProjectModel.aggregate([
-    { $match: { eventId: { $in: eventObjectIds }, isDeleted: { $ne: true } } },
-    { $group: { _id: "$eventId", total: { $sum: 1 }, projectIds: { $push: "$_id" } } },
-  ]);
-
-  if (projectGroups.length === 0) return map;
-
-  const allProjectIds = projectGroups.flatMap((g) => g.projectIds as Types.ObjectId[]);
-  const evaluatedProjectIds = new Set(
-    (
-      await EvaluationModel.aggregate([
-        { $match: { projectId: { $in: allProjectIds }, status: "completed" } },
-        { $group: { _id: "$projectId" } },
-      ])
-    ).map((r) => String(r._id)),
-  );
-
-  for (const group of projectGroups) {
-    const completed = (group.projectIds as Types.ObjectId[]).filter((pid) =>
-      evaluatedProjectIds.has(String(pid)),
-    ).length;
-    map.set(String(group._id), { completed, total: group.total });
-  }
-
-  return map;
-}
-
 /** Mapeia documentos AcademicEvent (lean) para o DTO da listagem admin, com enriquecimento em lote (organizador + progresso de avaliação). */
 export async function mapToAdminEventItems(
   docs: any[],
@@ -93,9 +47,10 @@ export async function mapToAdminEventItems(
   );
   const eventIds = docs.map((d) => String(d._id));
 
-  const [organizerMap, progressMap] = await Promise.all([
+  const [organizerMap, projectCountMap, progressMap] = await Promise.all([
     findUsersByIdsLean(organizerIds),
-    buildEvaluationProgressMap(eventIds),
+    countProjectsByEventIds(eventIds),
+    countEvaluationProgressByEventIds(eventIds),
   ]);
 
   return docs.map((doc) => {
@@ -110,7 +65,7 @@ export async function mapToAdminEventItems(
       periodLabel: buildPeriodLabel(doc.period),
       startDate: doc.period?.startDate ?? null,
       imageUrl: doc.image?.url ?? null,
-      projectCount: progressMap.get(String(doc._id))?.total ?? 0,
+      projectCount: projectCountMap.get(String(doc._id)) ?? 0,
       memberCount: (doc.memberIds ?? []).length,
       evaluationProgress: progressMap.get(String(doc._id)),
       alertType: computeAlertType(doc),

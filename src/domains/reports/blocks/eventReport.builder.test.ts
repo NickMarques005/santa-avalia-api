@@ -240,26 +240,25 @@ describe("buildComparativeReportSections", () => {
 });
 
 describe("validPercentagesByProject", () => {
-    const row = (id: string, assignment: string, evaluator: string, round: number, pct: number | null, discarded = false) => ({
+    const row = (id: string, assignment: string, evaluator: string, pct: number | null, discarded = false) => ({
         id,
         projectId: "p1",
         formAssignmentId: assignment,
         evaluatorId: evaluator,
-        round,
         finalPercentage: pct,
         discarded,
     });
 
-    it("só round efetivo, sem descartadas e sem nota", () => {
+    it("só avaliações válidas: sem descartadas e sem nota", () => {
         const result = validPercentagesByProject([
-            row("1", "a1", "e1", 1, 50),
-            row("2", "a1", "e2", 2, 80),
-            row("3", "a1", "e3", 2, 90),
-            row("4", "a1", "e4", 2, 10, true), // descartada
-            row("5", "a1", "e5", 2, null), // sem nota
-            row("6", "a2", "e1", 1, 60), // outro vínculo
+            row("1", "a1", "e1", 50),
+            row("2", "a1", "e2", 80),
+            row("3", "a1", "e3", 90),
+            row("4", "a1", "e4", 10, true), // descartada
+            row("5", "a1", "e5", null), // sem nota
+            row("6", "a2", "e1", 60), // outro vínculo
         ]);
-        expect(result.get("p1")?.sort()).toEqual([60, 80, 90]);
+        expect(result.get("p1")?.sort()).toEqual([50, 60, 80, 90]);
     });
 });
 

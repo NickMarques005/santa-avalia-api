@@ -57,11 +57,18 @@ const generalFeedbackField = z
     .string()
     .max(GENERAL_FEEDBACK_MAX_LENGTH, `O comentário geral deve ter no máximo ${GENERAL_FEEDBACK_MAX_LENGTH} caracteres.`);
 
+/**
+ * `Form.revision` que o cliente está respondendo. Se o form foi revisado nesse meio-tempo o servidor responde 409
+ * `FORM_REVISION_CHANGED` e o cliente recarrega o form (mantendo as respostas). Ausente = cliente antigo, sem checagem.
+ */
+const formRevisionField = z.number().int().min(0).optional();
+
 /** Autosave incremental — PATCH /events/:eventId/evaluations/:id. */
 export const UpdateEvaluationAnswersDto = z
     .object({
         answers: z.array(EvaluationAnswerDto).optional(),
         generalFeedback: generalFeedbackField.optional(),
+        formRevision: formRevisionField,
     })
     .refine((data) => data.answers !== undefined || data.generalFeedback !== undefined, {
         message: "Nenhum campo para atualizar.",
@@ -74,15 +81,19 @@ export const SubmitEvaluationDto = z.object({
     // Só vale no modo de nota manual (`requireManualFinalGrade`); nos demais é ignorada pelo servidor.
     // O teto (`maxScore`) é validado no service, que conhece o formulário.
     finalGrade: z.number().finite().min(0).optional(),
+    formRevision: formRevisionField,
 });
-
-export const OpenRoundDto = z.object({}).optional().default({});
 
 /** Descartar da consolidação — motivo opcional, interno ao organizador. */
 export const DiscardEvaluationDto = z
     .object({ reason: z.string().trim().max(500, "O motivo deve ter no máximo 500 caracteres.").optional() })
     .optional()
     .default({});
+
+/** Motivo da reabertura — vai ao avaliador (notificação + aviso na tela de avaliar); só vale quando o unlock reabre. */
+export const UnlockEvaluationDto = DiscardEvaluationDto;
+
+export const PublicFeedbackVisibilityDto = z.object({ hidden: z.boolean() });
 
 export type EvaluationAnswerInput = z.infer<typeof EvaluationAnswerDto>;
 export type UpdateEvaluationAnswersInput = z.infer<typeof UpdateEvaluationAnswersDto>;

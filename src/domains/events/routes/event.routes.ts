@@ -31,6 +31,7 @@ import formAssignmentEventRouter from "@domains/formAssignments/routes/formAssig
 import eventSessionEventRouter from "@domains/eventSessions/routes/eventSession.event.routes";
 import evaluationEventRouter from "@domains/evaluations/routes/evaluationEvent.routes";
 import openAssignmentRouter from "@domains/evaluations/routes/openAssignment.routes";
+import { eventExternalInviteRouter } from "@domains/externalEvaluators/routes/externalInvite.routes";
 import { eventResultsRouter } from "@domains/evaluations/routes/consolidation.routes";
 import eventActivityEventRouter from "@domains/activities/routes/eventActivity.event.routes";
 import { eventActivityController } from "@domains/activities/controllers/eventActivity.controller";
@@ -146,6 +147,10 @@ eventRouter.get("/:id/live/projects/:projectId/sessions", loadEvent, requireEven
 eventRouter.get("/:id/live/active-evaluations", loadEvent, requireEventMember, eventLiveController.retrieveActiveEvaluations);
 eventRouter.get("/:id/live/alerts", loadEvent, requireEventMember, eventLiveController.retrieveAlerts);
 
+// Pós-evento: o que a página mostra além da casca do live.
+eventRouter.get("/:id/post-event", loadEvent, requireEventMember, eventLiveController.retrievePostEvent);
+eventRouter.get("/:id/post-event/projects", loadEvent, requireEventMember, eventLiveController.retrievePostEventProjects);
+
 // Duplicar evento — clona info básica + settings + disciplinas, sem dados de execução
 eventRouter.post("/:id/duplicate", loadEvent, requireEventPermission("canEditEvent"), eventLifecycleController.duplicateEvent);
 
@@ -218,6 +223,8 @@ eventRouter.use("/:eventId/sessions", eventSessionEventRouter);
 eventRouter.use("/:eventId/evaluations", evaluationEventRouter);
 // Vínculos abertos: o próprio avaliador (canGrade) lista e cria a sua avaliação.
 eventRouter.use("/:eventId/open-assignments", openAssignmentRouter);
+// Convites de avaliador externo (magic link).
+eventRouter.use("/:eventId/external-invites", eventExternalInviteRouter);
 // Resultado consolidado do evento (ranking) — Fase 4b, só leitura para a gestão de avaliações.
 eventRouter.use("/:eventId/results", eventResultsRouter);
 

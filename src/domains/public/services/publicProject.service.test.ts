@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   findPublicEvaluationsByProject: vi.fn(),
   findProjectGroupEmails: vi.fn(),
   findPublicProjectsByIds: vi.fn(),
+  isEventEvaluationsManager: vi.fn(),
+  findEventManageActions: vi.fn(),
 }));
 
 vi.mock("../repositories/publicEvent.repository", () => ({
@@ -43,6 +45,8 @@ vi.mock("../repositories/publicResults.repository", () => ({
   findPublicEvaluationsByProject: mocks.findPublicEvaluationsByProject,
   findProjectGroupEmails: mocks.findProjectGroupEmails,
   findPublicProjectsByIds: mocks.findPublicProjectsByIds,
+  isEventEvaluationsManager: mocks.isEventEvaluationsManager,
+  findEventManageActions: mocks.findEventManageActions,
 }));
 vi.mock("@domains/discipline/repositories/discipline.repository", () => ({
   countDisciplines: mocks.countDisciplines,
@@ -99,6 +103,8 @@ beforeEach(() => {
   mocks.findProjectGroupEmails.mockResolvedValue([]);
   mocks.findPublicProjectsByIds.mockResolvedValue([]);
   mocks.findPublicPeople.mockResolvedValue(new Map());
+  mocks.isEventEvaluationsManager.mockResolvedValue(false);
+  mocks.findEventManageActions.mockResolvedValue({ canManageSettings: false, canPublish: false });
 });
 
 describe("resolveAppliedProjectSort", () => {
@@ -321,9 +327,9 @@ describe("getPublicProjectBySlugService", () => {
 });
 
 describe("getPublicProjectRankingService", () => {
-  it("gate de resultados fechado: ranking vazio e sem evento", async () => {
+  it("nenhum evento publicado na janela: lista vazia", async () => {
     const ranking = await getPublicProjectRankingService({ limit: 10 }, ANON);
-    expect(ranking).toEqual({ event: null, items: [] });
+    expect(ranking).toEqual([]);
   });
 });
 
@@ -399,12 +405,12 @@ describe("resultados publicados — detalhe do projeto", () => {
     id: "ev1",
     evaluatorId: String(OID(90)),
     formAssignmentId: "fa1",
-    round: 1,
     finalPercentage: 80,
     generalFeedback: "Parabéns pela horta",
     updatedAt: new Date("2026-10-09T10:00:00.000Z"),
   };
-  const VERIFIED_AUTHOR = { authenticated: true, email: "Lia@Escola.com", emailVerified: true };
+  const VERIFIED_AUTHOR = { authenticated: true, uid: "u-lia", email: "Lia@Escola.com", emailVerified: true };
+  const MANAGER = { authenticated: true, uid: "u-org", email: "org@escola.com", emailVerified: true };
 
   beforeEach(() => {
     mocks.findPublicProjectBySlug.mockResolvedValue(row());
@@ -423,6 +429,7 @@ describe("resultados publicados — detalhe do projeto", () => {
     expect(details.evaluations).toEqual([]);
     expect(mocks.findPublicResultsByProjects).not.toHaveBeenCalled();
     expect(mocks.findPublicEvaluationsByProject).not.toHaveBeenCalled();
+    expect(details.evaluationsAccess).toMatchObject({ state: "event_not_finished", audience: "public", preview: false });
   });
 
   it("publicado, feedback público desligado: visitante anônimo vê a nota mas não as avaliações", async () => {
@@ -431,6 +438,7 @@ describe("resultados publicados — detalhe do projeto", () => {
     const details = await getPublicProjectBySlugService(slug, ANON);
 
     expect(details).toMatchObject({ avgGrade: 8.75, evaluationsCount: 4, maxScore: 10, evaluations: [] });
+    expect(details.evaluationsAccess.state).toBe("authors_only");
     expect(mocks.findPublicEvaluationsByProject).not.toHaveBeenCalled();
     expect(mocks.findProjectGroupEmails).not.toHaveBeenCalled();
   });
@@ -445,9 +453,9 @@ describe("resultados publicados — detalhe do projeto", () => {
         id: "ev1",
         evaluatorName: "Profa. Ana",
         evaluatorAvatarUrl: "https://cdn/ana.jpg",
-        status: "completed",
         finalGrade: 8,
         generalFeedback: "Parabéns pela horta",
+        feedbackHidden: false,
         submittedAt: "2026-10-09T10:00:00.000Z",
       },
     ]);
@@ -474,19 +482,88 @@ describe("resultados publicados — detalhe do projeto", () => {
   });
 
   it.each([
-    ["e-mail não verificado", { authenticated: true, email: "lia@escola.com", emailVerified: false }],
-    ["e-mail de outra pessoa", { authenticated: true, email: "outra@escola.com", emailVerified: true }],
-    ["logado sem e-mail", { authenticated: true, email: null, emailVerified: true }],
+    ["e-mail não verificado", { authenticated: true, uid: "u1", email: "lia@escola.com", emailVerified: false }],
+    ["e-mail de outra pessoa", { authenticated: true, uid: "u1", email: "outra@escola.com", emailVerified: true }],
+    ["logado sem e-mail", { authenticated: true, uid: "u1", email: null, emailVerified: true }],
     ["anônimo", { authenticated: false }],
   ])("flag desligada + %s ⇒ nenhuma avaliação", async (_label, viewer) => {
     mocks.findPublicEventRefById.mockResolvedValue(published(1));
     const details = await getPublicProjectBySlugService(slug, viewer);
     expect(details.evaluations).toEqual([]);
   });
+
+  it("gestão vê nota + avaliações em PRÉVIA com o evento terminado e resultados não publicados", async () => {
+    mocks.findPublicEventRefById.mockResolvedValue(eventRef(1, { status: "closed", rankFrozenAt: T0, evaluation: { anonymous: true } }));
+    mocks.isEventEvaluationsManager.mockResolvedValue(true);
+
+    const details = await getPublicProjectBySlugService(slug, MANAGER);
+
+    expect(mocks.isEventEvaluationsManager).toHaveBeenCalledWith(OID(1), "u-org");
+    expect(details.avgGrade).toBe(8.75);
+    // anonimato não esconde o avaliador da gestão
+    expect(details.evaluations[0]).toMatchObject({ evaluatorName: "Profa. Ana", generalFeedback: "Parabéns pela horta" });
+    expect(details.evaluationsAccess).toMatchObject({ state: "visible", audience: "manager", preview: true, evaluatorsAnonymous: true });
+    expect(mocks.findProjectGroupEmails).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, false, String(OID(1))],
+    [false, false, null],
+    [true, true, null],
+  ])("settingsEventId: canManageSettings=%s, avaliações públicas=%s ⇒ %s", async (canManage, feedbackVisibleToPublic, expected) => {
+    mocks.findPublicEventRefById.mockResolvedValue(eventRef(1, { status: "closed", rankFrozenAt: T0, evaluation: { feedbackVisibleToPublic } }));
+    mocks.isEventEvaluationsManager.mockResolvedValue(true);
+    mocks.findEventManageActions.mockResolvedValue({ canManageSettings: canManage, canPublish: false });
+
+    const details = await getPublicProjectBySlugService(slug, MANAGER);
+
+    expect(details.evaluationsAccess.settingsEventId).toBe(expected);
+  });
+
+  it.each([
+    [true, String(OID(1))],
+    [false, null],
+  ])("publishEventId na prévia: canPublish=%s ⇒ %s", async (canPublish, expected) => {
+    mocks.findPublicEventRefById.mockResolvedValue(eventRef(1, { status: "closed", rankFrozenAt: T0 }));
+    mocks.isEventEvaluationsManager.mockResolvedValue(true);
+    mocks.findEventManageActions.mockResolvedValue({ canManageSettings: false, canPublish });
+
+    const details = await getPublicProjectBySlugService(slug, MANAGER);
+
+    expect(details.evaluationsAccess).toMatchObject({ preview: true, publishEventId: expected });
+  });
+
+  it("não-gestão logado com evento terminado e não publicado: nada sai", async () => {
+    mocks.findPublicEventRefById.mockResolvedValue(eventRef(1, { status: "closed", rankFrozenAt: T0 }));
+
+    const details = await getPublicProjectBySlugService(slug, VERIFIED_AUTHOR);
+
+    expect(details).toMatchObject({ avgGrade: null, evaluations: [] });
+    expect(details.evaluationsAccess.state).toBe("results_unpublished");
+    expect(mocks.findPublicResultsByProjects).not.toHaveBeenCalled();
+  });
+
+  it("evento em andamento: nem consulta a gestão", async () => {
+    mocks.findPublicEventRefById.mockResolvedValue(eventRef(1, { status: "in_progress" }));
+
+    const details = await getPublicProjectBySlugService(slug, MANAGER);
+
+    expect(mocks.isEventEvaluationsManager).not.toHaveBeenCalled();
+    expect(details.evaluationsAccess.state).toBe("event_not_finished");
+  });
+
+  it("lista liberada mas sem avaliações enviadas ⇒ state no_evaluations", async () => {
+    mocks.findPublicEventRefById.mockResolvedValue(published(1, { evaluation: { feedbackVisibleToPublic: true } }));
+    mocks.findPublicEvaluationsByProject.mockResolvedValue([]);
+
+    const details = await getPublicProjectBySlugService(slug, ANON);
+
+    expect(details.evaluationsAccess.state).toBe("no_evaluations");
+  });
 });
 
 describe("resultados publicados — ranking da landing", () => {
-  it("devolve o ranking do evento listável mais recente com resultados publicados", async () => {
+  it("devolve um ranking por evento publicado nos últimos 90 dias, até 10 eventos", async () => {
     mocks.findPublicEventRefs.mockResolvedValue([published(1)]);
     mocks.findPublicResultsByEvent.mockResolvedValue([
       resultRow(50, 1, { finalPercentage: 80, displayScore: 8 }),
@@ -494,25 +571,37 @@ describe("resultados publicados — ranking da landing", () => {
       resultRow(52, 1, { finalPercentage: null, displayScore: null, evaluationsCount: 0 }),
     ]);
     mocks.findPublicProjectsByIds.mockResolvedValue([
-      { _id: OID(50), slug: "p50-aaaa1111", name: "Projeto 50", image: { url: "https://cdn/50.jpg" } },
-      { _id: OID(51), slug: "p51-aaaa1111", name: "Projeto 51", image: null },
+      { _id: OID(50), slug: "p50-aaaa1111", name: "Projeto 50", image: { url: "https://cdn/50.jpg" }, disciplineIds: [OID(70)] },
+      { _id: OID(51), slug: "p51-aaaa1111", name: "Projeto 51", image: null, disciplineIds: [OID(99), OID(71), OID(70)] },
       { _id: OID(52), slug: "p52-aaaa1111", name: "Projeto 52", image: null },
     ]);
+    mocks.findDisciplines.mockResolvedValue([{ _id: OID(70), name: "Robótica" }, { _id: OID(71), name: "IA" }]);
 
-    const ranking = await getPublicProjectRankingService({ limit: 10 }, ANON);
+    const now = new Date("2026-11-01T12:00:00.000Z");
+    const rankings = await getPublicProjectRankingService({ limit: 10 }, ANON, now);
 
-    const filter = mocks.findPublicEventRefs.mock.calls[0][0].filter;
-    expect(filter.status).toBe("completed");
-    expect(filter["lifecycle.resultsPublishedAt"]).toEqual({ $ne: null });
+    const call = mocks.findPublicEventRefs.mock.calls[0][0];
+    const filter = call.filter;
+    expect(filter.status).toEqual({ $in: ["closed", "completed"] });
+    expect(filter["lifecycle.resultsPublishedAt"]).toEqual({ $gte: new Date("2026-08-03T12:00:00.000Z") });
     expect(filter["lifecycle.rankFrozenAt"]).toEqual({ $ne: null });
     expect(filter["settings.display.showProjects"]).toEqual({ $ne: false });
     expect(visibilitiesOf(filter)).toEqual(["public"]);
-    expect(mocks.findPublicEventRefs.mock.calls[0][0].limit).toBe(1);
+    expect(call.sort).toEqual({ "lifecycle.resultsPublishedAt": -1, _id: -1 });
+    expect(call.limit).toBe(10);
 
-    expect(ranking.event).toEqual({ slug: "evento-1-a48dd0dc", name: "Evento 1" });
-    expect(ranking.items.map((i) => [i.rank, i.id, i.avgGrade, i.maxScore])).toEqual([
-      [1, String(OID(51)), 9.5, 10],
-      [2, String(OID(50)), 8, 10],
+    expect(rankings).toHaveLength(1);
+    const [ranking] = rankings;
+    expect(ranking.event).toMatchObject({
+      slug: "evento-1-a48dd0dc",
+      name: "Evento 1",
+      projectsCount: 3,
+      disciplinesCount: 2,
+      publishedAt: T0.toISOString(),
+    });
+    expect(ranking.items.map((i) => [i.rank, i.id, i.avgGrade, i.maxScore, i.disciplines.map((d) => d.name)])).toEqual([
+      [1, String(OID(51)), 9.5, 10, ["IA", "Robótica"]],
+      [2, String(OID(50)), 8, 10, ["Robótica"]],
     ]);
   });
 
@@ -521,7 +610,20 @@ describe("resultados publicados — ranking da landing", () => {
     mocks.findPublicResultsByEvent.mockResolvedValue([resultRow(50, 1), resultRow(99, 1, { finalPercentage: 99, displayScore: 9.9 })]);
     mocks.findPublicProjectsByIds.mockResolvedValue([{ _id: OID(50), slug: "p50-aaaa1111", name: "Projeto 50", image: null }]);
 
-    const ranking = await getPublicProjectRankingService({ limit: 10 }, ANON);
+    const [ranking] = await getPublicProjectRankingService({ limit: 10 }, ANON);
     expect(ranking.items.map((i) => i.id)).toEqual([String(OID(50))]);
+  });
+
+  it("evento sem nenhum projeto público fica fora da lista", async () => {
+    mocks.findPublicEventRefs.mockResolvedValue([published(1), published(2)]);
+    mocks.findPublicResultsByEvent.mockImplementation(async (eventId: unknown) =>
+      String(eventId) === String(OID(1)) ? [resultRow(50, 1)] : [resultRow(60, 2)],
+    );
+    mocks.findPublicProjectsByIds.mockImplementation(async (ids: unknown[]) =>
+      ids.map(String).includes(String(OID(50))) ? [{ _id: OID(50), slug: "p50-aaaa1111", name: "Projeto 50", image: null }] : [],
+    );
+
+    const rankings = await getPublicProjectRankingService({ limit: 10 }, ANON);
+    expect(rankings.map((r) => r.event.slug)).toEqual(["evento-1-a48dd0dc"]);
   });
 });

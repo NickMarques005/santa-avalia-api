@@ -37,6 +37,8 @@ export interface AppEventItemResponse {
 /** Retornado por GET /events/me */
 export interface MyEventItemResponse extends AppEventItemResponse {
   alertType?: "upcoming_soon" | null;
+  /** Avaliações do evento: concluídas / não descartadas. Ausente quando o evento não tem avaliações. */
+  evaluationProgress?: { completed: number; total: number };
 }
 
 

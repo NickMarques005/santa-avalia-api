@@ -81,7 +81,7 @@ describe("#14 notifyEvaluationsAssigned", () => {
       type: "event",
       trigger: "evaluation_assigned",
       title: "Nova avaliação para você",
-      message: 'Você foi designado para avaliar "Horta Solar" em "Feira de Ciências".',
+      message: 'Você foi designado para avaliar **Horta Solar** em **Feira de Ciências**.',
       dedupeKey: "evaluation-assigned:e1:p1:u1",
       content: { eventId: "e1", eventName: "Feira de Ciências", redirectTo: "https://app.santa-avalia.test/app/avaliacoes/avaliar/ev1", metadata: { projectId: "p1", evaluationIds: ["ev1"] } },
     });
@@ -98,7 +98,7 @@ describe("#14 notifyEvaluationsAssigned", () => {
 
     state.projectName = null;
     await notifyEvaluationsAssigned({ event: EVENT, projectId: "p1", evaluations: [{ id: "ev1", evaluatorId: "u1" }] });
-    expect(state.dispatched[0].message).toContain('"um projeto"');
+    expect(state.dispatched[0].message).toContain('**um projeto**');
   });
 
   it("é best-effort: falha ao enfileirar NÃO lança (e uma falha não impede os outros avaliadores)", async () => {
@@ -139,7 +139,7 @@ describe("#15 notifyEvaluationsAvailable", () => {
       type: "event",
       trigger: "evaluation_available",
       title: "Avaliações liberadas",
-      message: '2 avaliações foram liberadas em "Feira de Ciências" (Manhã) — a sessão começou.',
+      message: '2 avaliações foram liberadas em **Feira de Ciências** (Manhã) — a sessão começou.',
       dedupeKey: "evaluation-available:e1:u1:ev1",
       content: { redirectTo: "https://app.santa-avalia.test/app/avaliacoes", metadata: { evaluationIds: ["ev1", "ev2"] } },
     });
@@ -169,7 +169,7 @@ describe("#16 notifyPendingEvaluations", () => {
       userId: "u1",
       trigger: "evaluation_pending_reminder",
       title: "Avaliações pendentes",
-      message: 'Você tem 3 avaliações pendentes em "Feira de Ciências".',
+      message: 'Você tem 3 avaliações pendentes em **Feira de Ciências**.',
       content: { redirectTo: "https://app.santa-avalia.test/app/avaliacoes", metadata: { pendingCount: 3 } },
     });
     expect(state.dispatched[0].dedupeKey).toBe(state.dispatched[1].dedupeKey);
@@ -221,7 +221,7 @@ describe("mudança de horário / designação removida (best-effort)", () => {
       userId: "u1",
       trigger: "evaluation_schedule_changed",
       title: "Horário da avaliação alterado",
-      message: 'O horário da sua avaliação de "Horta Solar" em "Feira de Ciências" agora é 10/10 às 15:30.',
+      message: 'O horário da sua avaliação de **Horta Solar** em **Feira de Ciências** agora é 10/10 às 15:30.',
       content: { redirectTo: "https://app.santa-avalia.test/app/avaliacoes/avaliar/ev1" },
     });
     expect(state.dispatched[1].message).toContain("foi removido");
@@ -235,7 +235,7 @@ describe("mudança de horário / designação removida (best-effort)", () => {
       ["u1", "evaluation_unassigned"],
       ["u2", "evaluation_unassigned"],
     ]);
-    expect(state.dispatched[0].message).toBe('Você não é mais avaliador(a) de "Horta Solar" em "Feira de Ciências".');
+    expect(state.dispatched[0].message).toBe('Você não é mais avaliador(a) de **Horta Solar** em **Feira de Ciências**.');
   });
 
   it("lista vazia não avisa e falha ao enfileirar não lança", async () => {

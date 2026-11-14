@@ -302,6 +302,13 @@ describe("mapPublicProjectItem", () => {
 
 describe("mapPublicProjectDetails", () => {
   const ctx = {
+    evaluationsAccess: {
+      state: "event_not_finished" as const,
+      audience: "public" as const,
+      preview: false,
+      feedbackPublic: false,
+      evaluatorsAnonymous: false,
+    },
     canonicalSlug: "horta-inteligente-b1c2d3e4",
     event: { slug: "semana-da-engenharia-a48dd0dc", name: "Semana da Engenharia", avatarUrl: null },
     disciplines: [{ _id: OID(70), name: "Eletrônica", description: "", image: { url: "https://cdn.exemplo/d.jpg" } }],

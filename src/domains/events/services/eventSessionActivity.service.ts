@@ -1,7 +1,7 @@
 import { AcademicEventModel } from "../models/event.model";
 import { EventSessionModel } from "@domains/eventSessions/models/eventSession.model";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { formatEventDateTime } from "../helpers/eventDateFormat.helper";
 import { notifyLiveEvent } from "./eventLiveNotifications.service";
 

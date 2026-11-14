@@ -12,6 +12,7 @@ import { EventStatus } from "@app-types/features/event/event.structure.types";
 import { mapToAppEventItem, mapToMyEventItem } from "../helpers/eventItemMapper.helper";
 import { mapToLiveEventCompactItem } from "../helpers/liveEventItemMapper.helper";
 import { countProjectsByEventIds } from "../../projects/repositories/project.repository";
+import { countEvaluationProgressByEventIds } from "../../evaluations/repositories/evaluations.repository";
 import { eventPresence } from "@resources/socket/presence/eventPresence";
 import * as invitationRepo from "@domains/event-invitations/repositories/eventInvitation.repository";
 import { BadRequestError, NotFoundError } from "@utils/errors";
@@ -202,13 +203,14 @@ export const getUserEventsPaginated = async (
   ]);
 
   const eventIds = result.events.map((doc: any) => doc._id);
-  const [savedEventIds, projectCounts] = await Promise.all([
+  const [savedEventIds, projectCounts, evaluationProgress] = await Promise.all([
     savedEventRepo.findSavedEventIdsForUser(userObjectId, eventIds),
     countProjectsByEventIds(eventIds),
+    countEvaluationProgressByEventIds(eventIds),
   ]);
 
   const events = result.events.map((doc) =>
-    mapToMyEventItem(doc, userObjectId, userRole, savedEventIds, projectCounts),
+    mapToMyEventItem(doc, userObjectId, userRole, savedEventIds, projectCounts, evaluationProgress),
   );
 
   const counts = {

@@ -13,7 +13,6 @@ const evaluation = (overrides: Partial<Evaluation> = {}): Evaluation =>
     projectId: "project-1",
     formAssignmentId: "fa-1",
     evaluatorId: "user-1",
-    round: 2,
     answers: [
       { questionId: "q1", sectionId: "s1", questionType: "text", answer: SECRET, notes: SECRET },
       { questionId: "q2", sectionId: "s1", questionType: "rating", answer: 0 },
@@ -41,7 +40,7 @@ describe("toEvaluationProgressSummary", () => {
     expect(summary).not.toHaveProperty("discardReason");
     expect(summary).not.toHaveProperty("discardedById");
     expect(Object.keys(summary).sort()).toEqual(
-      ["answeredCount", "discarded", "evaluationId", "evaluatorId", "formAssignmentId", "locked", "projectId", "round", "startedLate", "status", "updatedAt"].sort(),
+      ["answeredCount", "discarded", "evaluationId", "evaluatorId", "externalName", "formAssignmentId", "locked", "projectId", "startedLate", "status", "updatedAt"].sort(),
     );
   });
 
@@ -62,9 +61,9 @@ describe("toEvaluationProgressSummary", () => {
     expect(toEvaluationProgressSummary(evaluation({ answers: [] })).answeredCount).toBe(0);
   });
 
-  it("expõe status, round e se está bloqueada", () => {
+  it("expõe status e se está bloqueada", () => {
     const summary = toEvaluationProgressSummary(evaluation({ status: "completed", lockedAt: "2026-10-10T13:00:00.000Z" }));
-    expect(summary).toMatchObject({ evaluationId: "eval-1", evaluatorId: "user-1", round: 2, status: "completed", locked: true });
+    expect(summary).toMatchObject({ evaluationId: "eval-1", evaluatorId: "user-1", status: "completed", locked: true });
   });
 
   it("tolera avaliação sem answers/updatedAt", () => {

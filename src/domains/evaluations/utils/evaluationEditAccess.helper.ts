@@ -24,8 +24,9 @@ export interface EditAccessBlock {
 
 export interface EditAccessInput {
     /** `null` = avaliação sem evento (apresentação, Fase C): não há guarda de evento nem de membro. */
-    event: { status?: string | null; isArchived?: boolean | null; isMember: boolean } | null;
-    evaluation: { status: EvaluationStatus; discarded?: boolean | null; lockedAt?: Date | string | null };
+    /** `viaInvite`: a avaliação nasceu do link de convite (conta fora do evento) — só o link a edita. */
+    event: { status?: string | null; isArchived?: boolean | null; isMember: boolean; viaInvite?: boolean } | null;
+    evaluation: { status: EvaluationStatus; discarded?: boolean | null; lockedAt?: Date | string | null; lockReason?: string | null };
     /** Restrição + janela da sessão do vínculo; `null` = sem sessão (nada a restringir). */
     session: { restricted: boolean; window: SessionWindow | null } | null;
     now?: Date;
@@ -41,6 +42,13 @@ export const resolveEvaluationEditBlock = (input: EditAccessInput): EditAccessBl
         const eventBlock = getEvaluationEventBlock(event);
         if (eventBlock) {
             return { httpStatus: 409, code: eventBlock.code, message: eventBlock.message, details: { eventStatus: event.status ?? null } };
+        }
+        if (!event.isMember && event.viaInvite) {
+            return {
+                httpStatus: 403,
+                code: "EVALUATION_VIA_INVITE",
+                message: "Esta avaliação foi feita pelo link de convite — para continuar, abra o link que você recebeu.",
+            };
         }
         if (!event.isMember) {
             return {
@@ -61,7 +69,13 @@ export const resolveEvaluationEditBlock = (input: EditAccessInput): EditAccessBl
         return {
             httpStatus: 409,
             code: "EVALUATION_LOCKED",
-            message: "Avaliação bloqueada — peça a um organizador/gerente para desbloquear.",
+            message:
+                evaluation.lockReason === "form_revision"
+                    ? "A organização está ajustando o formulário — as respostas ficam pausadas até a revisão ser publicada. Suas respostas foram mantidas."
+                    : evaluation.lockReason === "project_unpublished"
+                      ? "Este projeto foi retirado do evento pela organização — as respostas ficam bloqueadas. Suas respostas foram mantidas."
+                      : "Respostas bloqueadas — peça a um organizador/gerente para desbloquear.",
+            details: { lockReason: evaluation.lockReason ?? "manual" },
         };
     }
 

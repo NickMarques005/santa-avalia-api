@@ -2,9 +2,11 @@ import { Router } from "express";
 import { formEventController } from "../controllers/form.event.controller";
 import { loadEvent } from "@middlewares/loadEvent.middleware";
 import { requireEventOpen } from "@middlewares/requireEventOpen.middleware";
+import { requireEventNotStarted } from "@middlewares/requireEventPhase.middleware";
 import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
 import formAssignmentFormRouter from "@domains/formAssignments/routes/formAssignment.form.routes";
 import formVersionEventRouter from "@domains/formVersions/routes/formVersion.event.routes";
+import { formRevisionController } from "../controllers/formRevision.controller";
 
 const formEventRouter = Router({ mergeParams: true });
 
@@ -109,6 +111,8 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  // Em andamento, o conteúdo de um form publicado muda pela revisão; despublicar tiraria a base das avaliações.
+  requireEventNotStarted("despublicar o formulário — para alterá-lo, abra uma revisão"),
   formEventController.unpublishForm,
 );
 
@@ -136,5 +140,28 @@ formEventRouter.post(
   requireEventPermission("canManageResources"),
   formEventController.restoreForm,
 );
+
+// Revisão do form PUBLICADO (PLANO_REVISAO_FORM_EM_ANDAMENTO). Ler/editar o rascunho = quem edita formulários;
+// abrir, publicar e descartar mexem em avaliações (pausa, notas, reabertura) ⇒ exigem também canManageEvaluations.
+const revisionRead = [loadEvent, requireEventPermission("canManageResources")];
+const revisionManage = [
+  loadEvent,
+  requireEventOpen,
+  requireEventPermission("canManageResources"),
+  requireEventPermission("canManageEvaluations"),
+];
+formEventRouter.get("/:id/revision", ...revisionRead, formRevisionController.get);
+formEventRouter.get("/:id/revision/diff", ...revisionRead, formRevisionController.diff);
+formEventRouter.get("/:id/revision/pause-preview", ...revisionRead, formRevisionController.pausePreview);
+formEventRouter.post("/:id/revision", ...revisionManage, formRevisionController.open);
+formEventRouter.patch(
+  "/:id/revision",
+  loadEvent,
+  requireEventOpen,
+  requireEventPermission("canManageResources"),
+  formRevisionController.updateDraft,
+);
+formEventRouter.delete("/:id/revision", ...revisionManage, formRevisionController.discard);
+formEventRouter.post("/:id/revision/publish", ...revisionManage, formRevisionController.publish);
 
 export default formEventRouter;

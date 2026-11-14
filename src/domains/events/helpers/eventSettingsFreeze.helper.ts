@@ -9,7 +9,7 @@ import { deepEqual } from "@utils/helpers/compare/deepEqual.helper";
  * `evaluation.feedbackVisibleToPublic`) — pós-evento é justamente quando se ajusta o que sai ao público.
  */
 const FROZEN_GROUPS = ["registration", "formBuilder"] as const;
-const FROZEN_EVALUATION_KEYS = ["sessionMode", "multipleRounds", "consolidationMethod", "outlierThresholdPoints"] as const;
+const FROZEN_EVALUATION_KEYS = ["sessionMode", "consolidationMethod", "outlierThresholdPoints"] as const;
 
 type SettingsLike = Record<string, unknown> | null | undefined;
 

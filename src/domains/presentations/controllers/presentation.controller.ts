@@ -3,13 +3,42 @@ import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
 import * as presentationService from "../services/presentation.service";
+import { listPresentationEvaluationsService } from "../services/presentationEvaluations.service";
+import { buildPresentationResultsXlsx, getPresentationResultsService } from "../services/presentationResults.service";
+import {
+  createPresentationDisciplinesService,
+  deletePresentationDisciplineService,
+  setPresentationDisciplineProjectsService,
+  updatePresentationDisciplineService,
+} from "../services/presentationDisciplines.service";
+import { CreateManyDisciplinesDto, UpdateDisciplineDto } from "@domains/discipline/dtos/discipline.dto";
+import { SetPresentationDisciplineProjectsDto, SyncPresentationFormsDto } from "../dtos/presentation-project.dto";
+import { syncPresentationFormsService } from "../services/presentation-project.service";
 import {
   AddParticipantDto,
   CreatePresentationDto,
   UpdatePresentationDto,
+  PresentationTurnDto,
 } from "../dtos/presentation.dto";
 
 export const presentationController = {
+  listEvaluations: asyncHandler(async (req: Request, res: Response) => {
+    const items = await listPresentationEvaluationsService(req.user!.uid, req.params.id);
+    return handleSuccess({ res, data: items, type: "presentationEvaluation" });
+  }),
+
+  getResults: asyncHandler(async (req: Request, res: Response) => {
+    const results = await getPresentationResultsService(req.user!.uid, req.params.id);
+    return handleSuccess({ res, data: results, type: "presentationResults" });
+  }),
+
+  exportResults: asyncHandler(async (req: Request, res: Response) => {
+    const { buffer, fileName } = await buildPresentationResultsXlsx(req.user!.uid, req.params.id);
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    res.send(buffer);
+  }),
+
   createPresentation: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user!.uid;
     const dto = CreatePresentationDto.parse(req.body);
@@ -24,11 +53,17 @@ export const presentationController = {
     return handleSuccess({ res, data: presentation, type: "presentation" });
   }),
 
+  listFormUsage: asyncHandler(async (req: Request, res: Response) => {
+    const data = await presentationService.listPresentationFormUsageService(req.user!.uid, req.params.formId);
+    return handleSuccess({ res, data, type: "presentation" });
+  }),
+
   listMyPresentations: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user!.uid;
     const { page, limit } = parsePageLimit(req);
     const status = req.query.status as string | undefined;
-    const result = await presentationService.listPresentationsService({ uid, status, page, limit });
+    const search = typeof req.query.search === "string" ? req.query.search.slice(0, 100) : undefined;
+    const result = await presentationService.listPresentationsService({ uid, status, search, page, limit });
     const { items, ...meta } = result;
     return handleSuccess({ res, data: items, meta, type: "presentation" });
   }),
@@ -63,6 +98,14 @@ export const presentationController = {
     return handleSuccess({ res, message: "Apresentação encerrada.", data: updated, type: "presentation" });
   }),
 
+  presentationTurn: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user!.uid;
+    const { id } = req.params;
+    const dto = PresentationTurnDto.parse(req.body);
+    const updated = await presentationService.presentationTurnService(uid, id, dto);
+    return handleSuccess({ res, message: "Vez atualizada.", data: updated, type: "presentation" });
+  }),
+
   deletePresentation: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user!.uid;
     const { id } = req.params;
@@ -74,8 +117,9 @@ export const presentationController = {
     const uid = req.user!.uid;
     const { id } = req.params;
     const dto = AddParticipantDto.parse(req.body);
-    const updated = await presentationService.addParticipantService(uid, id, dto.userId);
-    return handleSuccess({ res, status: 201, message: "Participante adicionado.", data: updated, type: "presentation" });
+    const updated = await presentationService.addParticipantsService(uid, id, dto.userIds);
+    const message = dto.userIds.length === 1 ? "Participante adicionado." : "Participantes adicionados.";
+    return handleSuccess({ res, status: 201, message, data: updated, type: "presentation" });
   }),
 
   removeParticipant: asyncHandler(async (req: Request, res: Response) => {
@@ -83,5 +127,36 @@ export const presentationController = {
     const { id, userId } = req.params;
     const updated = await presentationService.removeParticipantService(uid, id, userId);
     return handleSuccess({ res, message: "Participante removido.", data: updated, type: "presentation" });
+  }),
+
+  // Disciplinas próprias da apresentação (mesmos DTOs do evento).
+  createDisciplines: asyncHandler(async (req: Request, res: Response) => {
+    const { items } = CreateManyDisciplinesDto.parse(req.body);
+    const result = await createPresentationDisciplinesService(req.user!.uid, req.params.id, items);
+    return handleSuccess({ res, status: 201, data: result, type: "discipline" });
+  }),
+
+  updateDiscipline: asyncHandler(async (req: Request, res: Response) => {
+    const dto = UpdateDisciplineDto.parse(req.body);
+    const updated = await updatePresentationDisciplineService(req.user!.uid, req.params.id, req.params.disciplineId, dto);
+    return handleSuccess({ res, message: "Disciplina atualizada", data: updated, type: "discipline" });
+  }),
+
+  deleteDiscipline: asyncHandler(async (req: Request, res: Response) => {
+    await deletePresentationDisciplineService(req.user!.uid, req.params.id, req.params.disciplineId);
+    return handleSuccess({ res, message: "Disciplina removida", data: null, type: "discipline" });
+  }),
+
+  /** POST /:id/forms/sync { formIds? } — troca as cópias desatualizadas pela versão atual da biblioteca (rascunho). */
+  syncForms: asyncHandler(async (req: Request, res: Response) => {
+    const { formIds } = SyncPresentationFormsDto.parse(req.body ?? {});
+    const result = await syncPresentationFormsService(req.user!.uid, req.params.id, formIds);
+    return handleSuccess({ res, message: "Formulários atualizados", data: result, type: "presentation" });
+  }),
+
+  setDisciplineProjects: asyncHandler(async (req: Request, res: Response) => {
+    const { projectIds } = SetPresentationDisciplineProjectsDto.parse(req.body);
+    const result = await setPresentationDisciplineProjectsService(req.user!.uid, req.params.id, req.params.disciplineId, projectIds);
+    return handleSuccess({ res, message: "Projetos da disciplina atualizados", data: result, type: "discipline" });
   }),
 };

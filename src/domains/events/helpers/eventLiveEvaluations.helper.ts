@@ -1,4 +1,5 @@
 import { EventPeriod } from "@app-types/features/period/period.types";
+import { EXTERNAL_KEY_PREFIX } from "@domains/evaluations/utils/evaluatorIdentity.helper";
 import { EventSession } from "@app-types/features/eventSession/eventSession.types";
 import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
 import { getEventSessionStatus } from "@domains/eventSessions/helpers/sessionStatus.helper";
@@ -76,18 +77,11 @@ export const withDerivedStatus = (
   return status === evaluation.status ? evaluation : { ...evaluation, status };
 };
 
-/** Rodada mais recente por vínculo × avaliador (um avaliador pode ter várias rodadas abertas ao longo do evento). */
-export const latestEvaluationByKey = <T extends Pick<LiveEvaluationSummary, "formAssignmentId" | "evaluatorId" | "round">>(
+/** Avaliação por vínculo × avaliador (chave `formAssignmentId:evaluatorId`). */
+export const evaluationByKey = <T extends Pick<LiveEvaluationSummary, "formAssignmentId" | "evaluatorId">>(
   evaluations: T[],
-): Map<string, T> => {
-  const latest = new Map<string, T>();
-  for (const evaluation of evaluations) {
-    const key = `${evaluation.formAssignmentId}:${evaluation.evaluatorId}`;
-    const current = latest.get(key);
-    if (!current || evaluation.round > current.round) latest.set(key, evaluation);
-  }
-  return latest;
-};
+): Map<string, T> =>
+  new Map(evaluations.map((evaluation) => [`${evaluation.formAssignmentId}:${evaluation.evaluatorId}`, evaluation]));
 
 export interface LiveGroupsInput {
   now: Date;
@@ -131,7 +125,7 @@ const toAssignedEvaluator = (
 export const buildLiveEvaluationGroups = (input: LiveGroupsInput): LiveEvaluationGroupsResponse => {
   const { now, evaluatorId, projectId, scoped } = input;
   const filtering = Boolean(evaluatorId || projectId);
-  const latest = latestEvaluationByKey(input.evaluations);
+  const byKey = evaluationByKey(input.evaluations);
 
   const sessionsById = new Map(input.sessions.map((session) => [session.id, session]));
   const windowOf = (assignmentId: string): SessionWindow | null => {
@@ -145,20 +139,39 @@ export const buildLiveEvaluationGroups = (input: LiveGroupsInput): LiveEvaluatio
     if (evaluatorId && visible.length === 0) return null;
 
     const window = windowOf(assignment.id);
-    const evaluators: LiveEvaluatorRow[] = visible.map((evaluator) => {
-      const persisted = latest.get(`${assignment.id}:${evaluator.userId}`);
+    const memberRows: LiveEvaluatorRow[] = visible.map((evaluator) => {
+      const persisted = byKey.get(`${assignment.id}:${evaluator.userId}`);
       return {
         evaluator: toAssignedEvaluator(evaluator, scoped),
         evaluation: persisted ? withDerivedStatus(persisted, assignment.restrictedToSessionPeriod, window, now) : null,
       };
     });
+    // Avaliador externo (magic link) e quem avaliou por convite com conta não estão em gradedEvaluators: entram como
+    // linha extra, só na visão completa e sem janela de sessão (sem horário — nunca ficam "atrasados"). Convidado que
+    // depois virou designado do vínculo já aparece na linha dele (a avaliação é a mesma).
+    const listed = new Set(assignment.gradedEvaluators.map((evaluator) => evaluator.userId));
+    const externalRows: LiveEvaluatorRow[] = evaluatorId
+      ? []
+      : input.evaluations
+          .filter(
+            (evaluation) =>
+              evaluation.formAssignmentId === assignment.id &&
+              (evaluation.evaluatorId.startsWith(EXTERNAL_KEY_PREFIX) || (!!evaluation.invitedName && !listed.has(evaluation.evaluatorId))),
+          )
+          .map((evaluation) => ({
+            evaluator: evaluation.invitedName
+              ? { userId: evaluation.evaluatorId, name: evaluation.invitedName, role: "invited", scheduledAt: null, isInvited: true }
+              : { userId: evaluation.evaluatorId, name: evaluation.externalName ?? "Avaliador externo", role: "external", scheduledAt: null, isExternal: true },
+            evaluation,
+          }));
+    const evaluators = [...memberRows, ...externalRows];
 
     const formAssignment: LiveFormAssignmentInfo = {
       id: assignment.id,
       formId: assignment.formId,
       projectId: assignment.projectId,
       eventId: assignment.eventId,
-      gradedEvaluators: evaluators.map((row) => row.evaluator),
+      gradedEvaluators: memberRows.map((row) => row.evaluator),
       accessMode: assignment.accessMode,
       restrictedToSessionPeriod: assignment.restrictedToSessionPeriod,
       relativeWeight: scoped ? null : (assignment.relativeWeight ?? null),
@@ -268,7 +281,8 @@ export const buildLiveActiveEvaluations = (input: LiveActiveInput): LiveActiveEv
     if (evaluation.status !== "in_progress") continue;
     const assignment = assignments.get(evaluation.formAssignmentId);
     const project = input.projects.get(evaluation.projectId);
-    const evaluator = assignment?.gradedEvaluators.find((candidate) => candidate.userId === evaluation.evaluatorId);
+    const member = assignment?.gradedEvaluators.find((candidate) => candidate.userId === evaluation.evaluatorId);
+    const evaluator = member ?? (evaluation.invitedName ? { userId: evaluation.evaluatorId, name: evaluation.invitedName, avatarUrl: null } : null) ?? (evaluation.externalName ? { userId: evaluation.evaluatorId, name: `${evaluation.externalName} (externo)`, avatarUrl: null } : null);
     if (!assignment || !project || !evaluator) continue;
 
     rows.push({

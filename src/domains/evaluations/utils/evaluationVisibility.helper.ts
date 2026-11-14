@@ -55,7 +55,6 @@ export const toEvaluatorProjectResult = (result: ProjectResultDto): EvaluatorPro
         formAssignmentId: score.formAssignmentId,
         formId: score.formId,
         formTitle: score.formTitle,
-        round: score.round,
         maxScore: score.maxScore,
         percentage: score.percentage,
         score: score.score,

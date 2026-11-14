@@ -41,6 +41,7 @@ import { resolveImageField, resolveFormSnapshotField, syncSectionImages, referen
 import { normalizeFormSections } from "../helpers/normalizeFormContent.helper";
 import { collectFormFlowIssues, FlowIssueSection } from "../helpers/formFlowIssues.helper";
 import { collectQuestionConfigIssues, ConfigIssueQuestion } from "../helpers/questionConfigIssues.helper";
+import { AutoScoringIssueSection, collectAutoScoringIssues } from "../helpers/autoScoringIssues.helper";
 import {
   assertFormNotClosed,
   assertFormStructureEditable,
@@ -51,7 +52,9 @@ import { flushActiveFormDoc, syncFormDocLock } from "@resources/yjs/formYjsDoc";
 import { decrementAssetReference } from "@domains/assets/services/asset.service";
 import { extractImageIdsFromDocument } from "@domains/assets/helpers/extractImageIdsFromDocument.helper";
 import * as formBuilderPresenceStore from "@resources/socket/presence/formBuilderPresence.store";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
+import { releaseFormRevision } from "./formRevisionRelease";
+import { recordFormEdit } from "@domains/admin/services/usageRecorder.service";
 
 /**
  * `sectionsCount`/`fieldCount` nunca são persistidos — computados aqui pra
@@ -128,6 +131,13 @@ const assertFormNotLinkedToPublishedProject = async (
   }
 };
 
+/** Despublicar/arquivar com revisão aberta deixaria o rascunho órfão: publique ou descarte a revisão antes. */
+const assertNoOpenRevision = (form: { revisionState?: unknown }, action: string): void => {
+  if (form.revisionState) {
+    throw new ConflictError(`Há uma revisão aberta deste formulário — publique ou descarte a revisão antes de ${action}.`, "FORM_REVISION_OPEN");
+  }
+};
+
 /**
  * Excluir o formulário rompe os vínculos (`cascadeUnlinkFormAssignmentsByForm`) e com eles as avaliações já
  * iniciadas/concluídas — trabalho dos avaliadores que ficaria órfão. Só sobra como caminho arquivar.
@@ -188,7 +198,7 @@ type ListResult = {
  * nunca derruba a resposta da request. Forms `single` (sem eventId) não
  * emitem nada, já que não há room de evento pra transmitir.
  */
-const notifyFormChange = async (
+export const notifyFormChange = async (
   form: Form,
   userId: string | null | undefined,
   subType: EventResourceSubType,
@@ -740,6 +750,14 @@ export const updateFormService = async (
   const lockCheck = await FormRepository.findByIdLean(id);
   if (lockCheck) {
     assertFormNotClosed(lockCheck.status, "editado");
+    // Revisão aberta: estrutura, pontuação e configurações vão para o rascunho (PATCH …/revision) — gravar aqui
+    // seria sobrescrito (ou se perderia) na publicação da revisão.
+    if (lockCheck.revisionState && (rest.sections !== undefined || rest.scoring !== undefined || rawSettings !== undefined)) {
+      throw new ConflictError(
+        "Há uma revisão aberta deste formulário: altere perguntas, pontuação e configurações pela revisão.",
+        "FORM_REVISION_OPEN",
+      );
+    }
     if (rest.sections !== undefined || rest.scoring !== undefined) assertFormStructureEditable(lockCheck.status);
   }
 
@@ -749,6 +767,7 @@ export const updateFormService = async (
   if (rest.sections) {
     rest.sections = normalizeFormSections(rest.sections);
   }
+  recordFormEdit(id);
   const updatedByOid = await resolveUserObjectId(updatedBy);
   const payload: Partial<IForm> & { updatedBy?: typeof updatedByOid } = {
     ...rest,
@@ -866,6 +885,7 @@ export const deleteFormService = async (
 ): Promise<Form | null> => {
   const current = await FormRepository.findByIdLean(id);
   if (current) assertFormNotClosed(current.status, "excluído");
+  if (current) assertNoOpenRevision(current, "excluir");
   await assertFormNotLinkedToPublishedProject(id, "excluir");
   await assertFormHasNoStartedEvaluations(id);
 
@@ -954,12 +974,15 @@ export const deleteManyFormsService = async (
  * `targetType`/`targetEventId`/`targetOwnerId` definem o contexto de destino
  * (determinado pelo router que chamou, nunca pelo body do client).
  * `single` forms podem ser copiados em qualquer status exceto `archived`.
+ * `presentation`: cópia sem dono nem evento, sempre privada — pertence ao projeto da
+ * apresentação que a referencia em `formIds` (nunca aparece na biblioteca).
  */
 export const duplicateFormService = async (
   id: string,
-  target: { type: "single" | "event"; eventId?: string | null; ownerId?: string | null },
+  target: { type: "single" | "event" | "presentation"; eventId?: string | null; ownerId?: string | null },
   title: string | undefined,
   createdBy?: string | null,
+  opts?: { skipActivity?: boolean },
 ): Promise<Form> => {
   const source = await FormRepository.findByIdLean(id);
   if (!source) throw new NotFoundError("Formulário não encontrado.");
@@ -1003,7 +1026,7 @@ export const duplicateFormService = async (
     description: source.description ?? "",
     sections: duplicatedSections,
     theme: source.theme,
-    settings: source.settings,
+    settings: target.type === "presentation" ? ({ ...source.settings, visibility: "private" } as typeof source.settings) : source.settings,
     scoring: source.scoring,
     header,
     // `referenceSingleImage` só retorna url/imageId — reanexa o `contentHash`
@@ -1022,28 +1045,17 @@ export const duplicateFormService = async (
   });
 
   const formOut = fmt<Form>(created);
-  notifyFormChange(formOut, createdBy, "form_created", "form-duplicated", `Formulário ${bold(formOut.title)} foi criado por duplicação.`);
+  notifyFormChange(formOut, createdBy, "form_created", "form-duplicated", `Formulário ${bold(formOut.title)} foi criado por duplicação.`, opts);
   // forms (EventMainTask) pode ter virado true com essa duplicação — só se for form de evento.
   if (formOut.eventId) checkAndNotifyMainTaskProgress(formOut.eventId, createdBy);
   return formOut;
 };
 
-/** `draft → published`. Exige pelo menos 1 seção. */
-export const publishFormService = async (
-  id: string,
-  actorId?: string | null,
-  opts?: { skipActivity?: boolean },
-): Promise<Form> => {
-  // A árvore de forms type:"event" persiste via Yjs com debounce de 2s: grava o que ainda
-  // está pendente ANTES de checar seções e de travar a estrutura, senão a última edição
-  // seria descartada pela trava (e "ao menos 1 seção" olharia um estado velho).
-  await flushActiveFormDoc(id);
-
-  const form = await FormRepository.findById(id);
-  if (!form) throw new NotFoundError("Formulário não encontrado.");
-  if (form.status !== "draft") {
-    throw new ConflictError("Só é possível publicar um formulário em draft.");
-  }
+/**
+ * O que um form precisa para ir ao ar — vale para publicar e para publicar uma REVISÃO (o rascunho passa pelas mesmas
+ * regras: o avaliador nunca recebe uma estrutura que a publicação normal recusaria).
+ */
+export const assertFormPublishable = (form: { sections?: IFormSection[] | null; settings?: { evaluation?: { scoringMode?: string } | null } | null }): void => {
   if (!form.sections || form.sections.length === 0) {
     throw new BadRequestError("Formulário precisa de ao menos 1 seção para ser publicado.");
   }
@@ -1062,6 +1074,35 @@ export const publishFormService = async (
   if (flowIssues.length > 0) {
     throw new BadRequestError(`Corrija a lógica condicional antes de publicar: ${flowIssues.join(" ")}`);
   }
+
+  // Pergunta automática de escolha/grade sem nenhum ponto nas opções/células: toda resposta valeria 0.
+  if (form.settings?.evaluation?.scoringMode === "enabled") {
+    const scoringIssues = collectAutoScoringIssues(form.sections as unknown as AutoScoringIssueSection[]);
+    if (scoringIssues.length > 0) {
+      throw new BadRequestError(
+        `Defina os pontos das opções/células antes de publicar. Perguntas com pontuação automática sem pontos: ${scoringIssues.join(", ")}.`,
+      );
+    }
+  }
+};
+
+/** `draft → published`. Exige pelo menos 1 seção. */
+export const publishFormService = async (
+  id: string,
+  actorId?: string | null,
+  opts?: { skipActivity?: boolean },
+): Promise<Form> => {
+  // A árvore de forms type:"event" persiste via Yjs com debounce de 2s: grava o que ainda
+  // está pendente ANTES de checar seções e de travar a estrutura, senão a última edição
+  // seria descartada pela trava (e "ao menos 1 seção" olharia um estado velho).
+  await flushActiveFormDoc(id);
+
+  const form = await FormRepository.findById(id);
+  if (!form) throw new NotFoundError("Formulário não encontrado.");
+  if (form.status !== "draft") {
+    throw new ConflictError("Só é possível publicar um formulário em draft.");
+  }
+  assertFormPublishable(form);
 
   const actorOid = await resolveUserObjectId(actorId);
   const updated = await FormRepository.updateById(id, {
@@ -1095,6 +1136,7 @@ export const unpublishFormService = async (id: string, actorId?: string | null):
   }
 
   if (form.type === "event") await assertFormNotLinkedToPublishedProject(id, "despublicar");
+  assertNoOpenRevision(form, "despublicar");
 
   const updated = await FormRepository.updateById(id, {
     status: "draft",
@@ -1121,6 +1163,7 @@ export const archiveFormService = async (
     throw new ConflictError("Só é possível arquivar um formulário publicado.");
   }
   await assertFormNotLinkedToPublishedProject(id, "arquivar");
+  assertNoOpenRevision(form, "arquivar");
 
   const updated = await FormRepository.updateById(id, {
     status: "archived",
@@ -1223,6 +1266,8 @@ export const closePublishedEventFormsService = async (eventId: string): Promise<
 
   for (const form of forms) {
     const id = String((form as any)._id);
+    // Revisão aberta no encerramento: o evento acabou, o rascunho nunca vai ao ar — descarta (libera pausa e imagens).
+    if ((form as any).revisionState) await releaseFormRevision(id);
     const updated = await FormRepository.updateById(id, { status: "closed", isPublished: false });
     if (!updated) continue;
     syncFormDocLock(id, "closed");

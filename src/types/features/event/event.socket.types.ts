@@ -129,6 +129,11 @@ export type EventResourceSubType =
   | "form_unpublished"
   | "form_archived"
   | "form_restored"
+  // Revisão do form publicado (PLANO_REVISAO_FORM_EM_ANDAMENTO).
+  | "form_revision_opened"
+  | "form_revision_draft_updated"
+  | "form_revision_discarded"
+  | "form_revised"
   | "project_created"
   | "project_updated"
   | "project_deleted"
@@ -157,8 +162,11 @@ export type EventResourceSubType =
   | "evaluation_discarded"
   | "evaluation_discard_restored"
   | "evaluation_no_show"
-  | "evaluation_round_opened"
-  | "evaluation_claimed";
+  | "evaluation_no_show_undone"
+  | "evaluation_claimed"
+  | "evaluation_released"
+  // Nota recalculada por uma revisão do formulário.
+  | "evaluation_rescored";
 
 /**
  * `resourceId` é o id da entidade afetada (disciplina/form/projeto/etc);

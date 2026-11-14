@@ -8,7 +8,7 @@ import {
   LiveProjectSort,
   LiveProjectSummary,
 } from "../dtos/eventLiveProjects.dto";
-import { LiveRawFormAssignment, latestEvaluationByKey } from "./eventLiveEvaluations.helper";
+import { LiveRawFormAssignment, evaluationByKey } from "./eventLiveEvaluations.helper";
 
 /**
  * Regra única do estado agregado de um projeto (espelha `resolveLiveProjectState` do front):
@@ -43,10 +43,13 @@ export interface LiveProjectsInput {
   formAssignments: LiveRawFormAssignment[];
   sessionAssignments: { formAssignmentId: string; eventSessionId: string }[];
   /** Resumos de avaliação (andamento). Quem não gerencia já os recebe filtrados pelas próprias. */
-  evaluations: Pick<LiveEvaluationSummary, "formAssignmentId" | "evaluatorId" | "round" | "status">[];
+  evaluations: Pick<LiveEvaluationSummary, "formAssignmentId" | "evaluatorId" | "status">[];
   /** Id do membro de quem consulta (o mesmo `userId` dos avaliadores do vínculo); `null` = sem vínculo. */
   currentEvaluatorId: string | null;
-  /** Visão restrita (não gerencia): totais e andamento contam só os vínculos DO PRÓPRIO usuário. */
+  /**
+   * Visão restrita (não gerencia): totais e andamento contam só os vínculos DO PRÓPRIO usuário; projeto que ele não avalia
+   * vem sem andamento nenhum (`evaluationState: null`) — o andamento dos outros avaliadores é informação de gestão.
+   */
   scoped: boolean;
 }
 
@@ -60,13 +63,13 @@ export interface ProjectEvaluationTally {
 
 /**
  * Agregado das avaliações de UM projeto a partir dos vínculos dele: cada avaliador de cada vínculo é 1 avaliação
- * (`total` pela CONFIGURAÇÃO) e `completed`/`ongoing` olham a rodada mais recente (`latest`, ver
- * `latestEvaluationByKey`). `include` recorta os avaliadores considerados (visão restrita = só os do próprio usuário).
+ * (`total` pela CONFIGURAÇÃO) e `completed`/`ongoing` olham o status da avaliação (`byKey`, ver
+ * `evaluationByKey`). `include` recorta os avaliadores considerados (visão restrita = só os do próprio usuário).
  * Fonte única do agregado — o live e a aba "Geral" usam esta função + `resolveLiveProjectState`.
  */
 export const tallyProjectEvaluations = (
   assignments: LiveRawFormAssignment[],
-  latest: Map<string, Pick<LiveEvaluationSummary, "status">>,
+  byKey: Map<string, Pick<LiveEvaluationSummary, "status">>,
   include: (evaluator: LiveRawFormAssignment["gradedEvaluators"][number]) => boolean = () => true,
 ): ProjectEvaluationTally => {
   let totalEvaluations = 0;
@@ -78,7 +81,7 @@ export const tallyProjectEvaluations = (
       if (!include(evaluator)) continue;
 
       totalEvaluations += 1;
-      const status = latest.get(`${assignment.id}:${evaluator.userId}`)?.status;
+      const status = byKey.get(`${assignment.id}:${evaluator.userId}`)?.status;
       if (status === "completed") completedEvaluations += 1;
       else if (status && ONGOING_STATUSES.has(status)) hasOngoing = true;
     }
@@ -96,12 +99,12 @@ const toGroupMember = (member: LiveProjectRecord["groupMembers"][number]): LiveP
 
 /**
  * Uma entrada por projeto do live, com o agregado das avaliações. `total` conta pela CONFIGURAÇÃO (avaliadores de
- * cada vínculo — existe antes do evento começar, quando ainda não há avaliações); `completed`/`ongoing` olham a rodada
- * mais recente de cada vínculo × avaliador. Função pura — toda leitura de Mongo acontece antes, no serviço.
+ * cada vínculo — existe antes do evento começar, quando ainda não há avaliações); `completed`/`ongoing` olham a avaliação
+ * de cada vínculo × avaliador. Função pura — toda leitura de Mongo acontece antes, no serviço.
  */
 export const buildLiveProjectItems = (input: LiveProjectsInput): LiveProjectItem[] => {
   const { currentEvaluatorId, scoped } = input;
-  const latest = latestEvaluationByKey(input.evaluations);
+  const byKey = evaluationByKey(input.evaluations);
 
   const assignmentsByProject = new Map<string, LiveRawFormAssignment[]>();
   for (const assignment of input.formAssignments) {
@@ -123,9 +126,10 @@ export const buildLiveProjectItems = (input: LiveProjectsInput): LiveProjectItem
     const isMine = (evaluator: LiveRawFormAssignment["gradedEvaluators"][number]) =>
       currentEvaluatorId !== null && evaluator.userId === currentEvaluatorId;
     const isAssignedToMe = assignments.some((assignment) => assignment.gradedEvaluators.some(isMine));
+    const canViewProgress = !scoped || isAssignedToMe;
     const { totalEvaluations, completedEvaluations, hasOngoing } = tallyProjectEvaluations(
       assignments,
-      latest,
+      byKey,
       scoped ? isMine : undefined,
     );
 
@@ -143,7 +147,9 @@ export const buildLiveProjectItems = (input: LiveProjectsInput): LiveProjectItem
       sessionIds,
       totalEvaluations,
       completedEvaluations,
-      evaluationState: resolveLiveProjectState({ totalEvaluations, completedEvaluations, hasOngoing }),
+      evaluationState: canViewProgress
+        ? resolveLiveProjectState({ totalEvaluations, completedEvaluations, hasOngoing })
+        : null,
       isAssignedToMe,
     };
   });
@@ -182,8 +188,15 @@ export const filterLiveProjects = (items: LiveProjectItem[], filters: LiveProjec
     .filter((project) => !filters.sessionId || project.sessionIds.includes(filters.sessionId))
     .filter((project) => !filters.state || project.evaluationState === filters.state);
 
+// Sem andamento visível (-1) fica sempre por último na ordenação por progresso, nos dois sentidos.
 const progressRatio = (project: LiveProjectItem): number =>
-  project.totalEvaluations === 0 ? 0 : project.completedEvaluations / project.totalEvaluations;
+  project.evaluationState === null
+    ? -1
+    : project.totalEvaluations === 0
+      ? 0
+      : project.completedEvaluations / project.totalEvaluations;
+const hiddenLast = (a: LiveProjectItem, b: LiveProjectItem) =>
+  Number(a.evaluationState === null) - Number(b.evaluationState === null);
 
 const byName = (a: LiveProjectItem, b: LiveProjectItem) => a.name.localeCompare(b.name, "pt-BR");
 
@@ -191,7 +204,7 @@ const SORTERS: Record<LiveProjectSort, (a: LiveProjectItem, b: LiveProjectItem) 
   nameAsc: byName,
   nameDesc: (a, b) => byName(b, a),
   progressDesc: (a, b) => progressRatio(b) - progressRatio(a) || byName(a, b),
-  progressAsc: (a, b) => progressRatio(a) - progressRatio(b) || byName(a, b),
+  progressAsc: (a, b) => hiddenLast(a, b) || progressRatio(a) - progressRatio(b) || byName(a, b),
 };
 
 /** Não muta a entrada. */

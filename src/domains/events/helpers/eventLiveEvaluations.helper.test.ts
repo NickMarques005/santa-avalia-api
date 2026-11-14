@@ -9,7 +9,7 @@ import {
   UNASSIGNED_GROUP_ID,
   buildLiveActiveEvaluations,
   buildLiveEvaluationGroups,
-  latestEvaluationByKey,
+  evaluationByKey,
   pickAggregateStatus,
   toTemporalState,
 } from "./eventLiveEvaluations.helper";
@@ -53,15 +53,14 @@ const assignment = (id: string, projectId: string, evaluators: string[], created
   createdAt: at(-500 + createdMin),
 });
 
-const evaluation = (formAssignmentId: string, evaluatorId: string, status: EvaluationStatus, round = 1, extra: object = {}): LiveEvaluationSummary => ({
-  id: `eval-${formAssignmentId}-${evaluatorId}-${round}`,
+const evaluation = (formAssignmentId: string, evaluatorId: string, status: EvaluationStatus, extra: object = {}): LiveEvaluationSummary => ({
+  id: `eval-${formAssignmentId}-${evaluatorId}`,
   contextType: "event",
   eventId: "ev1",
   formId: `form-${formAssignmentId}`,
   projectId: "irrelevante",
   formAssignmentId,
   evaluatorId,
-  round,
   status,
   scheduledAt: null,
   lockedAt: null,
@@ -122,16 +121,12 @@ describe("toTemporalState", () => {
   });
 });
 
-describe("latestEvaluationByKey", () => {
-  it("fica com a rodada mais recente de cada vínculo × avaliador", () => {
-    const latest = latestEvaluationByKey([
-      evaluation("fa1", "u1", "completed", 1),
-      evaluation("fa1", "u1", "available", 2),
-      evaluation("fa1", "u2", "completed", 1),
-    ]);
-    expect(latest.get("fa1:u1")?.round).toBe(2);
-    expect(latest.get("fa1:u2")?.round).toBe(1);
-    expect(latest.size).toBe(2);
+describe("evaluationByKey", () => {
+  it("indexa a avaliação por vínculo × avaliador", () => {
+    const byKey = evaluationByKey([evaluation("fa1", "u1", "available"), evaluation("fa1", "u2", "completed")]);
+    expect(byKey.get("fa1:u1")?.status).toBe("available");
+    expect(byKey.get("fa1:u2")?.status).toBe("completed");
+    expect(byKey.size).toBe(2);
   });
 });
 
@@ -195,15 +190,15 @@ describe("buildLiveEvaluationGroups — hierarquia", () => {
 });
 
 describe("buildLiveEvaluationGroups — avaliações e status", () => {
-  it("cada avaliador recebe a avaliação da rodada mais recente; sem avaliação fica null", () => {
+  it("cada avaliador recebe a própria avaliação; sem avaliação fica null", () => {
     const { groups } = buildLiveEvaluationGroups(
       baseInput({
-        evaluations: [evaluation("fa1", "u1", "completed", 1), evaluation("fa1", "u1", "in_progress", 2), evaluation("fa1", "u2", "completed", 1)],
+        evaluations: [evaluation("fa1", "u1", "in_progress"), evaluation("fa1", "u2", "completed")],
       }),
     );
     const fa1 = groups[0].projects[0].formAssignments[0];
-    expect(fa1.evaluators[0].evaluation).toMatchObject({ round: 2, status: "in_progress" });
-    expect(fa1.evaluators[1].evaluation).toMatchObject({ round: 1, status: "completed" });
+    expect(fa1.evaluators[0].evaluation).toMatchObject({ status: "in_progress" });
+    expect(fa1.evaluators[1].evaluation).toMatchObject({ status: "completed" });
     expect(fa1.aggregateStatus).toBe("in_progress");
 
     const fa2 = groups[0].projects[0].formAssignments[1];
@@ -309,10 +304,10 @@ describe("buildLiveEvaluationGroups — filtros e visão restrita", () => {
 describe("buildLiveActiveEvaluations", () => {
   const input = () => ({
     evaluations: [
-      evaluation("fa1", "u1", "in_progress", 1, { updatedAt: at(-5), projectId: "p1" }),
-      evaluation("fa1", "u2", "in_progress", 1, { updatedAt: at(-1), projectId: "p1" }),
-      evaluation("fa3", "u2", "in_progress", 1, { updatedAt: at(-20), projectId: "p2" }),
-      evaluation("fa2", "u1", "completed", 1, { projectId: "p1" }),
+      evaluation("fa1", "u1", "in_progress", { updatedAt: at(-5), projectId: "p1" }),
+      evaluation("fa1", "u2", "in_progress", { updatedAt: at(-1), projectId: "p1" }),
+      evaluation("fa3", "u2", "in_progress", { updatedAt: at(-20), projectId: "p2" }),
+      evaluation("fa2", "u1", "completed", { projectId: "p1" }),
     ],
     formAssignments: [assignment("fa1", "p1", ["u1", "u2"]), assignment("fa2", "p1", ["u1"]), assignment("fa3", "p2", ["u2"])],
     projects: new Map([["p1", card("p1")], ["p2", card("p2")]]),

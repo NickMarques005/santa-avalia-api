@@ -36,7 +36,7 @@ const FULL_RESULT = {
   revisedAt: null,
   closingDisplayScore: null,
   perFormScores: [
-    { formAssignmentId: "fa", formId: "f", formTitle: "F", round: 1, relativeWeight: 100, maxScore: 10, percentage: 80, score: 8, evaluationsCount: 3, discardedCount: 1, outlierEvaluationIds: ["x"] },
+    { formAssignmentId: "fa", formId: "f", formTitle: "F", relativeWeight: 100, maxScore: 10, percentage: 80, score: 8, evaluationsCount: 3, discardedCount: 1, outlierEvaluationIds: ["x"] },
   ],
 };
 

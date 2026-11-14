@@ -1,4 +1,5 @@
 import { Types } from "mongoose";
+import { evaluatorKeyOf } from "@domains/evaluations/utils/evaluatorIdentity.helper";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { FormModel } from "@domains/forms/models/form.model";
 import { ProjectModel } from "@domains/projects/models/project.model";
@@ -10,6 +11,7 @@ import {
     getProjectResultService,
 } from "@domains/evaluations/services/consolidation.service";
 import {
+    buildRankableProjectsQuery,
     findEvaluatorNames,
     findEventForConsolidation,
     findFormsForConsolidation,
@@ -78,14 +80,19 @@ const loadEventReportInput = async (report: ReportDocument): Promise<{ input: Ev
     const results = await getEventResultsService(eventId);
 
     const [projects, disciplines, resultRows, evaluationRows, completedRows, evaluationRecords] = await Promise.all([
-        ProjectModel.find({ eventId: oid(eventId), isPublished: true, isDeleted: { $ne: true } }).select("name disciplineIds").lean().exec(),
+        ProjectModel.find(await buildRankableProjectsQuery(eventId)).select("name disciplineIds").lean().exec(),
         toDisciplineRefs(eventId),
         findProjectResultsByEvent(eventId),
-        EvaluationModel.aggregate<{ _id: { projectId: Types.ObjectId; evaluatorId: Types.ObjectId; status: string }; count: number; lateCount: number }>([
+        EvaluationModel.aggregate<{
+            _id: { projectId: Types.ObjectId; evaluatorId: Types.ObjectId | null; external: { inviteId: Types.ObjectId } | null; status: string };
+            count: number;
+            lateCount: number;
+        }>([
             { $match: { eventId: oid(eventId) } },
             {
                 $group: {
-                    _id: { projectId: "$projectId", evaluatorId: "$evaluatorId", status: "$status" },
+                    // `external` separa cada avaliador externo (evaluatorId null) — ver evaluatorKeyOf.
+                    _id: { projectId: "$projectId", evaluatorId: "$evaluatorId", external: { inviteId: "$external.inviteId" }, status: "$status" },
                     count: { $sum: 1 },
                     lateCount: { $sum: { $cond: [{ $eq: ["$startedLate", true] }, 1, 0] } },
                 },
@@ -93,13 +100,13 @@ const loadEventReportInput = async (report: ReportDocument): Promise<{ input: Ev
         ]),
         report.type === "comparative"
             ? EvaluationModel.find({ eventId: oid(eventId), status: "completed" })
-                  .select("projectId formAssignmentId evaluatorId round finalPercentage discarded")
+                  .select("projectId formAssignmentId evaluatorId external invite finalPercentage discarded")
                   .lean()
                   .exec()
             : Promise.resolve([]),
         report.type === "event" && wantsBlock(report, "evaluations_list")
             ? EvaluationModel.find({ eventId: oid(eventId), status: "completed" })
-                  .select("projectId evaluatorId formId round finalGrade finalPercentage discarded submittedAt updatedAt")
+                  .select("projectId evaluatorId external invite formId finalGrade finalPercentage discarded submittedAt updatedAt")
                   .lean()
                   .exec()
             : Promise.resolve(undefined),
@@ -108,7 +115,7 @@ const loadEventReportInput = async (report: ReportDocument): Promise<{ input: Ev
     const formIds = Array.from(new Set(resultRows.flatMap((row) => row.perFormScores.map((score) => String(score.formId)))));
     const [forms, names] = await Promise.all([
         findFormsForConsolidation(Array.from(new Set([...formIds, ...(evaluationRecords ?? []).map((row) => String(row.formId))]))),
-        findEvaluatorNames(Array.from(new Set(evaluationRows.map((row) => String(row._id.evaluatorId))))),
+        findEvaluatorNames(Array.from(new Set(evaluationRows.map((row) => evaluatorKeyOf(row._id))))),
     ]);
 
     const filterId = report.filters.disciplineId ? String(report.filters.disciplineId) : null;
@@ -121,9 +128,8 @@ const loadEventReportInput = async (report: ReportDocument): Promise<{ input: Ev
         evaluationRecords: evaluationRecords?.map(
             (row): EventEvaluationRecord => ({
                 projectId: String(row.projectId),
-                evaluatorId: String(row.evaluatorId),
+                evaluatorId: evaluatorKeyOf(row),
                 formId: String(row.formId),
-                round: row.round,
                 finalGrade: row.finalGrade ?? null,
                 finalPercentage: row.finalPercentage ?? null,
                 discarded: row.discarded === true,
@@ -145,7 +151,7 @@ const loadEventReportInput = async (report: ReportDocument): Promise<{ input: Ev
         groupBy: report.groupBy === "discipline" ? "discipline" : report.groupBy === "project" ? "project" : null,
         evaluationRows: evaluationRows.map((row) => ({
             projectId: String(row._id.projectId),
-            evaluatorId: String(row._id.evaluatorId),
+            evaluatorId: evaluatorKeyOf(row._id),
             status: row._id.status,
             count: row.count,
             lateCount: row.lateCount,
@@ -163,8 +169,7 @@ const loadEventReportInput = async (report: ReportDocument): Promise<{ input: Ev
             id: String(row._id),
             projectId: String(row.projectId),
             formAssignmentId: String(row.formAssignmentId),
-            evaluatorId: String(row.evaluatorId),
-            round: Number(row.round),
+            evaluatorId: evaluatorKeyOf(row),
             finalPercentage: typeof row.finalPercentage === "number" ? row.finalPercentage : null,
             discarded: row.discarded === true,
         })),
@@ -257,9 +262,9 @@ const aggregateProjectReport = async (report: ReportDocument): Promise<ReportCon
     if (!eventRow || !event) throw new NotFoundError("Evento não encontrado.");
     const anonymous = (event as { settings?: { evaluation?: { anonymous?: boolean } } }).settings?.evaluation?.anonymous === true;
 
-    // Cada formulário do projeto, no round que conta para a nota — mesma fonte da tela de resultados.
+    // Cada formulário do projeto — mesma fonte da tela de resultados.
     const consolidated = await Promise.all(
-        result.perFormScores.map((score) => getConsolidatedResultService(eventId, projectId, score.formAssignmentId, score.round)),
+        result.perFormScores.map((score) => getConsolidatedResultService(eventId, projectId, score.formAssignmentId)),
     );
 
     const formIds = result.perFormScores.map((score) => score.formId);
@@ -293,7 +298,6 @@ const aggregateProjectReport = async (report: ReportDocument): Promise<ReportCon
         reportForms.push({
             formId: score.formId,
             formTitle: score.formTitle,
-            round: score.round,
             maxScore,
             gradeMode,
             relativeWeight: score.relativeWeight,
@@ -312,7 +316,7 @@ const aggregateProjectReport = async (report: ReportDocument): Promise<ReportCon
     const labelEvaluator = makeEvaluatorLabeler(evaluatorIds, anonymous, names);
 
     // Base de comparação: percentual final dos projetos com nota (mesmo universo do ranking).
-    const eventProjects = await ProjectModel.find({ eventId: oid(eventId), isPublished: true, isDeleted: { $ne: true } }).select("disciplineIds").lean().exec();
+    const eventProjects = await ProjectModel.find(await buildRankableProjectsQuery(eventId)).select("disciplineIds").lean().exec();
     const disciplinesByProject = new Map(eventProjects.map((item) => [String(item._id), (item.disciplineIds ?? []).map(String)]));
     const graded = eventResults.items.filter((item) => item.finalPercentage !== null);
     const projectDisciplineIds = (project.disciplineIds ?? []).map(String);
@@ -364,19 +368,18 @@ const aggregateEvaluationReport = async (report: ReportDocument): Promise<Report
         ProjectModel.findById(evaluation.projectId).select("name").lean().exec(),
         FormModel.findById(evaluation.formId).select("title sections settings.evaluation scoring.maxScore").lean().exec(),
         evaluation.eventId ? getEventWithMembers(String(evaluation.eventId)) : Promise.resolve(null),
-        findEvaluatorNames([String(evaluation.evaluatorId)]),
+        findEvaluatorNames([evaluatorKeyOf(evaluation)]),
     ]);
 
     const anonymous = (event as { settings?: { evaluation?: { anonymous?: boolean } } } | null)?.settings?.evaluation?.anonymous === true;
-    const label = makeEvaluatorLabeler([String(evaluation.evaluatorId)], anonymous, namesAsNullable(names))(String(evaluation.evaluatorId));
+    const label = makeEvaluatorLabeler([evaluatorKeyOf(evaluation)], anonymous, namesAsNullable(names))(evaluatorKeyOf(evaluation));
 
     const settings = (form?.settings ?? null) as Parameters<typeof resolveGradeMode>[0];
     const maxScore = resolveMaxScore({ settings, scoring: (form as { scoring?: { maxScore?: number | null } } | null)?.scoring ?? null });
 
-    // Comparação com o grupo: avaliações VÁLIDAS do mesmo vínculo e rodada (a descartada não conta — mesma regra da nota).
+    // Comparação com o grupo: avaliações VÁLIDAS do mesmo vínculo (a descartada não conta — mesma regra da nota).
     const peers = await EvaluationModel.find({
         formAssignmentId: evaluation.formAssignmentId,
-        round: evaluation.round,
         status: "completed",
         discarded: { $ne: true },
         finalGrade: { $ne: null },
@@ -392,7 +395,6 @@ const aggregateEvaluationReport = async (report: ReportDocument): Promise<Report
             evaluatorLabel: label,
             anonymous,
             formTitle: form?.title ?? null,
-            round: evaluation.round,
             status: evaluation.status,
             startedLate: evaluation.startedLate === true,
             discarded: evaluation.discarded === true,

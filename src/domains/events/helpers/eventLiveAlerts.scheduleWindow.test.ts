@@ -58,7 +58,6 @@ const makeGroup = (opts: {
                   projectId: "p1",
                   formAssignmentId: "fa1",
                   evaluatorId: r.evaluatorId,
-                  round: 1,
                   status: r.status,
                   scheduledAt: r.scheduledAt,
                   lockedAt: null,

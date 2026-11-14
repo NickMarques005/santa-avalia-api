@@ -25,6 +25,7 @@ export const STORAGE_GROUPS: { key: string; label: string; description: string; 
   { key: "profile", label: "Fotos de perfil", description: "Avatares dos usuários", prefix: `${STORAGE_ROOT}profile/` },
   { key: "events", label: "Imagens de eventos", description: "Capas e imagens dos eventos", prefix: `${STORAGE_ROOT}events/` },
   { key: "disciplines", label: "Disciplinas", description: "Imagens das disciplinas", prefix: `${STORAGE_ROOT}disciplines/` },
+  { key: "presentations", label: "Apresentações", description: "Avatares das apresentações", prefix: `${STORAGE_ROOT}presentations/` },
   { key: "projects", label: "Projetos", description: "Imagens de projetos e integrantes", prefix: `${STORAGE_ROOT}projects/` },
   { key: "academic-responsibles", label: "Responsáveis acadêmicos", description: "Fotos dos responsáveis", prefix: `${STORAGE_ROOT}academic-responsibles/` },
   { key: "form-images", label: "Imagens de formulários", description: "Banners, imagens internas e de referência", prefix: `${STORAGE_ROOT}forms/` },
@@ -46,18 +47,3 @@ export const DEFAULT_FILE_LIST_LIMIT = 25;
 
 /** Áreas privadas: nunca passam pelo CDN de imagens, só por URL assinada. */
 export const PRIVATE_PREFIXES = [`${STORAGE_ROOT}evaluations/`, `${STORAGE_ROOT}forms/videos/`, `${STORAGE_ROOT}reports/`];
-
-/** "Onde é usado": nome amigável da coleção que cita o arquivo (coleções fora da lista aparecem com o nome cru). */
-export const USAGE_SOURCE_LABELS: Record<string, string> = {
-  academic_events: "Evento",
-  forms: "Formulário",
-  users: "Usuário",
-  presentationprojects: "Projeto",
-  disciplines: "Disciplina",
-  reports: "Relatório",
-  evaluations: "Avaliação",
-  project_results: "Resultado de projeto",
-  tasks: "Tarefa",
-  event_activities: "Atividade",
-};
-export const MAX_FILE_USAGES = 5;

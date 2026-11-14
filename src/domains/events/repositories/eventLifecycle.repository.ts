@@ -43,7 +43,7 @@ export const unarchiveEvent = async (eventId: string | Types.ObjectId) => {
 };
 
 /**
- * Estado operacional do ciclo de vida zerado ao publicar e ao despublicar: nada de uma rodada anterior
+ * Estado operacional do ciclo de vida zerado ao publicar e ao despublicar: nada de uma publicação anterior
  * (prorrogação, horários reais, marcadores de efeitos) pode vazar para a próxima — sem isso, republicar
  * não refaria as avaliações/avisos de início.
  */

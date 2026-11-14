@@ -4,7 +4,11 @@ import type {
   NotificationChannel,
   NotificationPriority,
 } from "@app-types/features/notification/notification.preferences.types";
-import type { NotificationType } from "@app-types/features/notification/notification.types";
+import {
+  NOTIFICATION_REQUIRES_ACTION,
+  type NotificationGroup,
+  type NotificationType,
+} from "@app-types/features/notification/notification.types";
 
 /**
  * Política central de notificações (docs/plans/PLANO_CICLO_DE_VIDA_EVENTO.md, D3/D4).
@@ -96,6 +100,36 @@ export const NOTIFICATION_POLICY = {
 } as const satisfies Record<string, TriggerPolicy>;
 
 export type NotificationTrigger = keyof typeof NOTIFICATION_POLICY;
+
+const REQUEST_TRIGGERS = new Set<NotificationTrigger>([
+  "event_invitation_received",
+  "event_entry_request_received",
+  "event_invitation_resolved",
+  "admin_request_resolved",
+]);
+
+/** Aba da lista: convites/pedidos e suas respostas → Solicitações; avaliações à parte; tarefas/conta → Outros. */
+export const resolveNotificationGroup = (trigger: NotificationTrigger): NotificationGroup => {
+  if (REQUEST_TRIGGERS.has(trigger)) return "requests";
+  const { category } = NOTIFICATION_POLICY[trigger];
+  if (category === "evaluation") return "evaluations";
+  if (category === "event" || category === "results" || category === "invitation") return "events";
+  return "others";
+};
+
+const ALL_TRIGGERS = Object.keys(NOTIFICATION_POLICY) as NotificationTrigger[];
+const ALL_TYPES = Object.keys(NOTIFICATION_REQUIRES_ACTION) as NotificationType[];
+
+/** Filtro de uma aba: pelo `trigger` salvo; as antigas (sem ele) caem pelo `type`. */
+export const notificationGroupQuery = (group: NotificationGroup) => ({
+  $or: [
+    { trigger: { $in: ALL_TRIGGERS.filter((t) => resolveNotificationGroup(t) === group) } },
+    {
+      trigger: { $exists: false },
+      type: { $in: ALL_TYPES.filter((t) => resolveNotificationGroup(resolveNotificationTrigger(t, {})) === group) },
+    },
+  ],
+});
 
 /** Preferências iniciais por categoria — o que o usuário recebe antes de mexer em qualquer coisa. */
 export const DEFAULT_CATEGORY_PREFERENCES: CategoryPreferences = {

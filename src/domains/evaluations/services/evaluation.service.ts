@@ -19,6 +19,7 @@ import { getSocketIO } from "@resources/socket";
 import { scheduleEventProgress } from "@domains/events/services/eventProgress.service";
 import { checkMainTaskProgressIfPending } from "@domains/events/services/eventMainTasks.service";
 import { emitToRoom } from "@resources/socket/utils/emit";
+import { emitPresentationChanged } from "@domains/presentations/helpers/presentationSocket.helper";
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import { EventActivityKind } from "@app-types/features/activity/activity.types";
@@ -26,7 +27,6 @@ import { EventResourceSubType } from "@app-types/features/event/event.socket.typ
 import {
     Evaluation,
     EvaluationListItem,
-    EvaluationRoundSummary,
     EvaluationsOverviewSummary,
 } from "@app-types/features/evaluation/evaluation.types";
 import {
@@ -51,6 +51,7 @@ import {
 } from "../utils/evaluationAvailability.helper";
 import { evaluatorSocketRoom, toEvaluationProgressSummary } from "../utils/evaluationSocketPayload.helper";
 import { EvaluationEventState, getEvaluationDiscardEventBlock, getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
+import { resolveNoShowUndoBlock } from "../utils/noShowUndo.helper";
 import { EditAccessInput, resolveEvaluationEditBlock } from "../utils/evaluationEditAccess.helper";
 import { toEvaluatorView } from "../utils/evaluationVisibility.helper";
 import { conflictKey } from "../utils/evaluatorConflict.helper";
@@ -73,9 +74,17 @@ import {
 export const fmt = (doc: unknown): Evaluation => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Evaluation;
 
 import { loadAvailabilityContext, type AvailabilityContext } from "./availabilityContext.service";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { recordAllEvaluationsCompletedIfDone } from "./evaluationLiveActivity.service";
+import { externalEvaluatorNameOf, isExternalEvaluation, isInvitedAccountEvaluation } from "../utils/evaluatorIdentity.helper";
+import { notifyExternalEvaluationReopened } from "@domains/externalEvaluators/services/externalEvaluatorMail.service";
 import { notifyLiveEvent } from "@domains/events/services/eventLiveNotifications.service";
+import {
+    canRevisePresentationEvaluation,
+    getPresentationEvaluationBlock,
+    getPresentationTurnBlock,
+    loadPresentationEvaluationContext,
+} from "@domains/presentations/helpers/presentationEvaluationAccess.helper";
 export { loadAvailabilityContext, type AvailabilityContext };
 
 /**
@@ -105,7 +114,9 @@ const deriveStatuses = async (
 const fmtWithDisplayNames = async (docs: unknown[]): Promise<EvaluationListItem[]> => {
     const rows = docs as {
         projectId: Types.ObjectId;
-        evaluatorId: Types.ObjectId;
+        evaluatorId: Types.ObjectId | null;
+        external?: { name?: string } | null;
+        invite?: { inviteId?: Types.ObjectId } | null;
         formId: Types.ObjectId;
         eventId?: Types.ObjectId | null;
         status: EvaluationStatus;
@@ -130,7 +141,7 @@ const fmtWithDisplayNames = async (docs: unknown[]): Promise<EvaluationListItem[
     return docs.map((doc, index) => {
         const row = rows[index];
         const project = projectById.get(String(row.projectId));
-        const evaluator = evaluatorById.get(String(row.evaluatorId)) as { name?: string; avatar?: string } | undefined;
+        const evaluator = row.evaluatorId ? (evaluatorById.get(String(row.evaluatorId)) as { name?: string; avatar?: string } | undefined) : undefined;
         const form = formById.get(String(row.formId)) as
             | { title?: string; sections?: { content?: { type?: string }[] }[]; theme?: { color?: string }; settings?: { evaluation?: { scoringMode?: string } }; formSnapshot?: { url?: string } | null }
             | undefined;
@@ -141,8 +152,10 @@ const fmtWithDisplayNames = async (docs: unknown[]): Promise<EvaluationListItem[
             status: derivedStatuses[index],
             projectName: project?.name ?? null,
             projectImageUrl: (project as { image?: { url?: string } | null } | undefined)?.image?.url ?? null,
-            evaluatorName: evaluator?.name ?? null,
+            evaluatorName: evaluator?.name ?? externalEvaluatorNameOf(row),
             evaluatorAvatarUrl: evaluator?.avatar || null,
+            isExternalEvaluator: isExternalEvaluation(row),
+            isInvitedEvaluator: isInvitedAccountEvaluation(row),
             formTitle: form?.title ?? null,
             formThemeColor: form?.theme?.color ?? null,
             formSnapshotUrl: form?.formSnapshot?.url ?? null,
@@ -169,8 +182,7 @@ const mergeAnswers = (existing: IEvaluationAnswer[], incoming: IEvaluationAnswer
 };
 
 /**
- * Status inicial calculado na criação (bulk-create do 4.1 ou abertura de
- * round do 4.2) — `available` se fora da restrição de sessão ou dentro da
+ * Status inicial calculado na criação da avaliação — `available` se fora da restrição de sessão ou dentro da
  * janela da EventSession vinculada, `scheduled` caso contrário.
  */
 export const computeInitialStatus = (
@@ -183,14 +195,15 @@ export const computeInitialStatus = (
 const EVALUATION_ACTIVITY_MESSAGE: Record<
     | "evaluation-completed"
     | "evaluation-claimed"
+    | "evaluation-released"
     | "evaluation-locked"
     | "evaluation-unlocked"
     | "evaluation-reopened"
     | "evaluation-discarded"
     | "evaluation-discard-restored"
     | "evaluation-no-show"
-    | "evaluation-started"
-    | "evaluation-round-opened",
+    | "evaluation-no-show-undone"
+    | "evaluation-started",
     (projectName: string, formTitle: string, extra?: string, actorName?: string) => string
 > = {
     "evaluation-completed": (projectName, formTitle) => `Avaliação de ${bold(formTitle)} para ${bold(projectName)} foi concluída.`,
@@ -200,12 +213,14 @@ const EVALUATION_ACTIVITY_MESSAGE: Record<
     "evaluation-discarded": (projectName, formTitle) => `Avaliação de ${bold(formTitle)} para ${bold(projectName)} foi descartada da consolidação.`,
     "evaluation-discard-restored": (projectName, formTitle) => `Avaliação de ${bold(formTitle)} para ${bold(projectName)} voltou à consolidação.`,
     "evaluation-no-show": (projectName, formTitle, _extra, actorName) =>
-        `${bold(projectName)} foi marcado como não compareceu em ${bold(formTitle)}${actorName ? ` por ${actorName}` : ""}.`,
+        `${bold(projectName)} foi marcado como não compareceu em ${bold(formTitle)}${actorName ? ` por ${bold(actorName)}` : ""}.`,
+    "evaluation-no-show-undone": (projectName, formTitle, _extra, actorName) =>
+        `${actorName ? bold(actorName) : "O avaliador"} desfez o não compareceu de ${bold(projectName)} em ${bold(formTitle)} — a avaliação voltou a ficar disponível.`,
     "evaluation-started": (projectName, formTitle, _extra, actorName) =>
         `${actorName ? bold(actorName) : "Um avaliador"} começou a avaliar ${bold(formTitle)} do projeto ${bold(projectName)}.`,
     "evaluation-claimed": (projectName, formTitle) => `Um avaliador iniciou sua avaliação de ${bold(formTitle)} para ${bold(projectName)}.`,
-    "evaluation-round-opened": (projectName, formTitle, extra) =>
-        `Novo round (${extra}) aberto em ${bold(formTitle)} para ${bold(projectName)}.`,
+    "evaluation-released": (projectName, formTitle, _extra, actorName) =>
+        `${actorName ? bold(actorName) : "Um avaliador"} desistiu da vaga em ${bold(formTitle)} do projeto ${bold(projectName)}.`,
 };
 
 /**
@@ -213,7 +228,7 @@ const EVALUATION_ACTIVITY_MESSAGE: Record<
  * comentário — ver `evaluationSocketPayload.helper`); o payload completo vai apenas ao próprio avaliador
  * (`evaluation:updated`), para sincronizar abas/dispositivos e reagir a bloqueio/desbloqueio.
  */
-const emitEvaluationUpdate = (
+export const emitEvaluationUpdate = (
     eventId: string,
     subType: EventResourceSubType,
     resourceId: string,
@@ -225,7 +240,8 @@ const emitEvaluationUpdate = (
 
     emitResourceSocket(eventId, "evaluation", subType, resourceId, updatedById, summary);
     for (const evaluation of evaluations) {
-        emitToRoom(getSocketIO(), evaluatorSocketRoom(evaluation.evaluatorId), "evaluation:updated", toEvaluatorView(evaluation));
+        // Externo não tem room pessoal (sem conta): a página pública relê pela API.
+        if (evaluation.evaluatorId) emitToRoom(getSocketIO(), evaluatorSocketRoom(evaluation.evaluatorId), "evaluation:updated", toEvaluatorView(evaluation));
     }
     // Painel agregado (coalescido em 2 s): qualquer mudança de avaliação — inclusive o autosave — pode mexer nos contadores.
     scheduleEventProgress(eventId);
@@ -246,6 +262,8 @@ export const notifyEvaluationChange = async (opts: {
     projectId: string;
     formId: string;
     actingUid?: string | null;
+    /** Avaliador externo (sem conta): só o nome do convite, para as mensagens. */
+    externalName?: string;
     kind: keyof typeof EVALUATION_ACTIVITY_MESSAGE;
     subType: EventResourceSubType;
     data?: Evaluation | Evaluation[];
@@ -262,14 +280,16 @@ export const notifyEvaluationChange = async (opts: {
             opts.actingUid ? userRepo.findUserByUid(opts.actingUid) : null,
         ]);
         const actor = actingUser ? buildActivityActor(actingUser) : undefined;
+        const actorName = actor?.name ?? (opts.externalName ? `${opts.externalName} (externo)` : undefined);
 
         await recordEventActivity({
             eventId: opts.eventId,
             kind: opts.kind as EventActivityKind,
             scope: "evaluation",
-            message: EVALUATION_ACTIVITY_MESSAGE[opts.kind](project?.name ?? "", form?.title ?? "", opts.extraMessage, actor?.name),
+            message: EVALUATION_ACTIVITY_MESSAGE[opts.kind](project?.name ?? "", form?.title ?? "", opts.extraMessage, actorName),
             entity: { type: "evaluation", label: form?.title ?? "" },
-            actor,
+            // Externo não tem conta: o nome vira o ator só no feed (sem perfil), senão o card cai no avatar do sistema.
+            actor: actor ?? (actorName ? { id: `external:${opts.evaluationId}`, name: actorName, avatarUrl: null } : undefined),
             resources: { projectId: opts.projectId, formId: opts.formId, evaluationId: opts.evaluationId },
         });
 
@@ -281,7 +301,7 @@ export const notifyEvaluationChange = async (opts: {
                 {
                     subType: "evaluation_started",
                     title: "Avaliação iniciada",
-                    message: `${actor?.name ?? "Um avaliador"} começou a avaliar "${form?.title ?? ""}" do projeto "${project?.name ?? ""}".`,
+                    message: `${actorName ?? "Um avaliador"} começou a avaliar ${bold(form?.title ?? "")} do projeto ${bold(project?.name ?? "")}.`,
                     dedupeKey: `live-evaluation-started:${opts.evaluationId}`,
                 },
                 { excludeUserId: actor?.id },
@@ -292,7 +312,17 @@ export const notifyEvaluationChange = async (opts: {
                 {
                     subType: "evaluation_no_show",
                     title: "Projeto não compareceu",
-                    message: `"${project?.name ?? ""}" foi marcado como não compareceu em "${form?.title ?? ""}"${actor ? ` por ${actor.name}` : ""}.`,
+                    message: `${bold(project?.name ?? "")} foi marcado como não compareceu em ${bold(form?.title ?? "")}${actor ? ` por ${actor.name}` : ""}.`,
+                },
+                { excludeUserId: actor?.id },
+            );
+        } else if (opts.kind === "evaluation-no-show-undone") {
+            await notifyLiveEvent(
+                opts.eventId,
+                {
+                    subType: "evaluation_no_show_undone",
+                    title: "Projeto voltou a ser avaliado",
+                    message: `${actor?.name ?? "Um avaliador"} desfez o não compareceu de ${bold(project?.name ?? "")} em ${bold(form?.title ?? "")}.`,
                 },
                 { excludeUserId: actor?.id },
             );
@@ -326,11 +356,10 @@ const loadEvaluatorEligibility = async (
         (memberIds !== null && !memberIds.has(String(evaluatorId))) || conflicts.has(conflictKey(String(projectId), String(evaluatorId)));
 };
 
-/** Monta os payloads de Evaluation de 1 FormAssignment pra 1 round — compartilhado entre bulk-create (4.1) e abertura de round (4.2). */
+/** Monta os payloads de Evaluation de 1 FormAssignment — compartilhado pelo bulk-create e pelo vínculo aberto. */
 export const buildEvaluationPayloadsForAssignment = (
     eventId: string,
     assignment: { _id: Types.ObjectId; formId: Types.ObjectId; projectId: Types.ObjectId; restrictedToSessionPeriod: boolean; gradedEvaluators: any[] },
-    round: number,
     sessionWindow: { startsAt: Date; endsAt: Date } | null,
     isIneligible: IsEvaluatorIneligible = () => false,
 ) => {
@@ -347,7 +376,6 @@ export const buildEvaluationPayloadsForAssignment = (
         projectId: assignment.projectId,
         formAssignmentId: assignment._id,
         evaluatorId: evaluator.userId,
-        round,
         answers: [],
         status,
         scheduledAt: evaluator.scheduledAt ?? null,
@@ -355,9 +383,9 @@ export const buildEvaluationPayloadsForAssignment = (
 };
 
 /**
- * Materializa as Evaluations (round 1) dos vínculos dados — compartilhado pelo bulk do `event-start` e pela
- * publicação de projeto em evento já `in_progress`. Idempotente: o índice único (formAssignmentId, evaluatorId,
- * round) descarta silenciosamente qualquer duplicata (reentrância do job, republicação).
+ * Materializa as Evaluations dos vínculos dados — compartilhado pelo bulk do `event-start` e pela
+ * publicação de projeto em evento já `in_progress`. Idempotente: o índice único (formAssignmentId, evaluatorId)
+ * descarta silenciosamente qualquer duplicata (reentrância do job, republicação).
  */
 const materializeEvaluationsForAssignments = async (
     eventId: string,
@@ -384,7 +412,6 @@ const materializeEvaluationsForAssignments = async (
         return buildEvaluationPayloadsForAssignment(
             eventId,
             assignment as any,
-            1,
             eventSession ? { startsAt: eventSession.startsAt, endsAt: eventSession.endsAt } : null,
             isIneligible,
         );
@@ -528,11 +555,11 @@ const assertCanManageEvaluation = async (
 
 /** Dono da avaliação ou quem gerencia avaliações do evento; `isSelf` diz qual dos dois. */
 export const assertCanViewEvaluation = async (
-    found: { evaluatorId: Types.ObjectId; contextType: EvaluationContextType; eventId?: Types.ObjectId | null },
+    found: { evaluatorId: Types.ObjectId | null; contextType: EvaluationContextType; eventId?: Types.ObjectId | null },
     requesterUid: string,
 ): Promise<{ isSelf: boolean }> => {
     const selfId = await resolveUserObjectId(requesterUid);
-    const isSelf = !!selfId && String(found.evaluatorId) === String(selfId);
+    const isSelf = !!selfId && !!found.evaluatorId && String(found.evaluatorId) === String(selfId);
     if (!isSelf) await assertCanManageEvaluation(found, requesterUid);
     return { isSelf };
 };
@@ -590,7 +617,6 @@ export interface ListMyEvaluationsOpts {
     status?: EvaluationStatus;
     /** Vários status de uma vez (vence `status`). */
     statuses?: EvaluationStatus[];
-    round?: number;
     page: number;
     limit: number;
 }
@@ -607,7 +633,6 @@ export const listMyEvaluationsService = async (opts: ListMyEvaluationsOpts) => {
         projectId: opts.projectId,
         formAssignmentId: opts.formAssignmentId,
         contextType: opts.contextType,
-        round: opts.round,
     };
     const statusFilter = await resolveStatusFilter(scope, opts.statuses ?? (opts.status ? [opts.status] : undefined));
     const result = await EvaluationsRepository.findEvaluationsPaged({
@@ -625,7 +650,6 @@ export interface ListEventEvaluationsForManagementOpts {
     projectId?: string;
     formAssignmentId?: string;
     status?: EvaluationStatus;
-    round?: number;
     page: number;
     limit: number;
 }
@@ -641,7 +665,6 @@ export const listEventEvaluationsForManagementService = async (opts: ListEventEv
         evaluatorId: opts.evaluatorId,
         projectId: opts.projectId,
         formAssignmentId: opts.formAssignmentId,
-        round: opts.round,
     };
     const statusFilter = await resolveStatusFilter(scope, opts.status ? [opts.status] : undefined);
     const result = await EvaluationsRepository.findEvaluationsPaged({
@@ -716,49 +739,123 @@ const throwIfEventBlocksDiscard = (event: EvaluationEventState & { lifecycle?: {
  * `resolveEvaluationEditBlock` — a mesma que o bundle do detalhe devolve como `edit`, então tela e 409 nunca divergem.
  * `startedLate` = esta edição é o PRIMEIRO toque e acontece depois do fim da sessão (resposta atrasada).
  */
-export const assertEditable = async (id: string, requesterUid: string) => {
+/**
+ * `revision`: o chamador grava SÓ por um novo envio (submit) ou acrescenta anexo — na apresentação com "revisar após
+ * enviar", a avaliação enviada passa nesses dois casos. Autosave e apagar anexo nunca usam (desistir da revisão não
+ * pode mexer no que foi enviado).
+ */
+export const assertEditable = async (id: string, requesterUid: string, opts: { revision?: boolean } = {}) => {
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
 
     const selfId = await resolveUserObjectId(requesterUid);
-    if (!selfId || String(found.evaluatorId) !== String(selfId)) {
+    if (!selfId || !found.evaluatorId || String(found.evaluatorId) !== String(selfId)) {
         throw new ForbiddenError("Você não é o avaliador designado desta avaliação.");
     }
+    return { found, ...(await assertEvaluationEditable(found, { external: false, revision: opts.revision })) };
+};
 
-    // Avaliação de apresentação (Fase C) não tem evento nem sessão.
+export type EvaluationDoc = InstanceType<typeof EvaluationModel>;
+
+/**
+ * Guarda de edição sem identidade (quem é o avaliador já foi conferido pelo chamador). Avaliador externo (magic link):
+ * não é membro/participante — o convite é a autorização —, e a janela da sessão não se aplica (sem atraso).
+ */
+export const assertEvaluationEditable = async (found: EvaluationDoc, opts: { external: boolean; revision?: boolean }) => {
+    // Avaliação de apresentação não tem evento nem sessão: a guarda é a da apresentação (em andamento + participante).
     let event: EditAccessInput["event"] = null;
     let session: EditAccessInput["session"] = null;
     let startedLate = false;
+    let revising = false;
+    if (found.contextType === "presentation") {
+        const presentation = await loadPresentationEvaluationContext(found.presentationId);
+        const memberBlock = getPresentationEvaluationBlock(presentation, String(found.evaluatorId), String(found.projectId));
+        // Externo não é participante (o convite é a autorização), mas a vez do projeto vale para ele também.
+        const presentationBlock =
+            opts.external && memberBlock?.code === "EVALUATOR_NOT_PRESENTATION_MEMBER" && presentation
+                ? getPresentationTurnBlock(presentation, String(found.projectId))
+                : memberBlock;
+        revising = !!opts.revision && canRevisePresentationEvaluation(presentation, found);
+        if (presentationBlock) {
+            throw presentationBlock.httpStatus === 403
+                ? new ForbiddenError(presentationBlock.message, presentationBlock.code)
+                : new ConflictError(presentationBlock.message, presentationBlock.code, presentationBlock.details);
+        }
+    }
     if (found.contextType === "event") {
         if (found.eventId) {
             const doc = await AcademicEventModel.findById(found.eventId).select("status isArchived isDeleted memberIds organizerIds").lean().exec();
             if (!doc || doc.isDeleted) throw new NotFoundError("Evento não encontrado.");
             // Quem saiu (ou foi removido) do evento não edita nem envia mais — vale mesmo que a limpeza das avaliações dele tenha falhado.
             const memberIds = [...(doc.memberIds ?? []), ...(doc.organizerIds ?? [])].map(String);
-            event = { status: doc.status, isArchived: doc.isArchived, isMember: memberIds.includes(String(found.evaluatorId)) };
+            event = { status: doc.status, isArchived: doc.isArchived, isMember: opts.external || memberIds.includes(String(found.evaluatorId)), viaInvite: !!found.invite?.inviteId };
         }
         // A janela só importa para quem ainda não começou (a restrição vale para COMEÇAR).
-        if (found.formAssignmentId && isNotStartedStatus(found.status)) {
+        if (!opts.external && found.formAssignmentId && isNotStartedStatus(found.status)) {
             session = (await loadAvailabilityContext([String(found.formAssignmentId)])).get(String(found.formAssignmentId)) ?? null;
             if (session) startedLate = isLateStart(found.status, session.restricted, session.window);
         }
     }
 
-    const block = resolveEvaluationEditBlock({ event, evaluation: found, session });
+    // Revisão: a guarda de estado olha a avaliação como "em andamento" (descartada/bloqueada continuam barrando).
+    const evaluation = revising
+        ? { status: "in_progress" as const, discarded: found.discarded, lockedAt: found.lockedAt, lockReason: found.lockReason }
+        : found;
+    const block = resolveEvaluationEditBlock({ event, evaluation, session });
     if (block) {
         throw block.httpStatus === 403
             ? new ForbiddenError(block.message, block.code)
             : new ConflictError(block.message, block.code, block.details);
     }
-    return { found, startedLate };
+    return { startedLate };
 };
 
-export const updateEvaluationAnswersService = async (
-    id: string,
-    requesterUid: string,
-    input: { answers?: IEvaluationAnswer[]; generalFeedback?: string },
-): Promise<Evaluation> => {
+/** Quem está agindo: membro (uid) ou externo (nome do convite) — muda só a autoria de activity/socket e o que é exclusivo de membro. */
+export type EvaluationActor = { uid: string } | { externalName: string };
+const actorUid = (actor: EvaluationActor) => ("uid" in actor ? actor.uid : null);
+const actorExternalName = (actor: EvaluationActor) => ("externalName" in actor ? actor.externalName : undefined);
+
+/** Externo não envia arquivo (anexo exige conta): as perguntas `file_upload` saem do form — validação e nota renormalizam sozinhas. */
+export const withoutFileUploadQuestions = <T extends { sections?: unknown }>(form: T): T => ({
+    ...form,
+    sections: ((form.sections ?? []) as { content?: { type?: string; questionType?: string }[] }[]).map((section) => ({
+        ...section,
+        content: (section.content ?? []).filter((item) => !(item.type === "question" && item.questionType === "file_upload")),
+    })),
+});
+
+/** O form foi revisado depois que o cliente o carregou: 409 para ele recarregar (as respostas ficam no servidor). */
+const assertSameFormRevision = (clientRevision: number, currentRevision: number | null | undefined) => {
+    const current = currentRevision ?? 0;
+    if (clientRevision !== current) {
+        throw new ConflictError(
+            "O formulário foi atualizado pela organização. Recarregue para ver a versão nova — suas respostas foram mantidas.",
+            "FORM_REVISION_CHANGED",
+            { currentRevision: current },
+        );
+    }
+};
+
+type SaveAnswersInput = { answers?: IEvaluationAnswer[]; generalFeedback?: string; formRevision?: number };
+
+export const updateEvaluationAnswersService = async (id: string, requesterUid: string, input: SaveAnswersInput): Promise<Evaluation> => {
     const { found, startedLate } = await assertEditable(id, requesterUid);
+    return saveEvaluationAnswers(found, { startedLate, actor: { uid: requesterUid } }, input);
+};
+
+/** Autosave já autorizado (`assertEditable`, ou convite externo + `assertEvaluationEditable`). */
+export const saveEvaluationAnswers = async (
+    found: EvaluationDoc,
+    ctx: { startedLate: boolean; actor: EvaluationActor },
+    input: SaveAnswersInput,
+): Promise<Evaluation> => {
+    const id = String(found._id);
+    const { startedLate } = ctx;
+    const requesterUid = actorUid(ctx.actor);
+    if (input.formRevision !== undefined) {
+        const form = await FormModel.findById(found.formId).select("revision").lean();
+        assertSameFormRevision(input.formRevision, form?.revision);
+    }
     if (input.answers) assertAttachmentRefs(found, input.answers);
 
     const updates: { answers?: IEvaluationAnswer[]; generalFeedback?: string; status?: EvaluationStatus; startedLate?: boolean } = {};
@@ -782,16 +879,18 @@ export const updateEvaluationAnswersService = async (
             projectId: String(found.projectId),
             formId: String(found.formId),
             actingUid: requesterUid,
+            externalName: actorExternalName(ctx.actor),
             kind: "evaluation-started",
             subType: "evaluation_answers_saved",
             silent: true,
         });
     }
-    // eventId ausente (contextType "presentation", Fase C) — sem room de socket definida ainda pra esse caso.
+    // Apresentação: só o 1º toque muda o status do projeto (agendado → em avaliação) — o autosave comum não avisa a sala.
+    if (found.presentationId && updates.status === "in_progress") emitPresentationChanged(String(found.presentationId), "evaluation");
     if (found.eventId) {
         // O save já está gravado: falha de socket não pode virar 500 no autosave.
         try {
-            emitEvaluationUpdate(String(found.eventId), "evaluation_answers_saved", id, requesterUid, out);
+            emitEvaluationUpdate(String(found.eventId), "evaluation_answers_saved", id, requesterUid ?? "external", out);
         } catch (err) {
             console.error("(updateEvaluationAnswers) Falha ao emitir socket:", err);
         }
@@ -799,16 +898,28 @@ export const updateEvaluationAnswersService = async (
     return out;
 };
 
-export const submitEvaluationService = async (
-    id: string,
-    requesterUid: string,
-    input: { answers: IEvaluationAnswer[]; generalFeedback?: string; finalGrade?: number },
-): Promise<Evaluation> => {
-    const { found, startedLate } = await assertEditable(id, requesterUid);
-    if (found.contextType === "event") await assertEvaluatorNotInProjectGroup(String(found.projectId), String(found.evaluatorId));
+type SubmitAnswersInput = { answers: IEvaluationAnswer[]; generalFeedback?: string; finalGrade?: number; formRevision?: number };
 
-    const form = await FormModel.findById(found.formId).lean();
-    if (!form) throw new NotFoundError("Formulário desta avaliação não foi encontrado.");
+export const submitEvaluationService = async (id: string, requesterUid: string, input: SubmitAnswersInput): Promise<Evaluation> => {
+    const { found, startedLate } = await assertEditable(id, requesterUid, { revision: true });
+    if (found.contextType === "event") await assertEvaluatorNotInProjectGroup(String(found.projectId), String(found.evaluatorId));
+    return submitEvaluationAnswers(found, { startedLate, actor: { uid: requesterUid } }, input);
+};
+
+/** Envio já autorizado — validação, nota e notificações iguais para membro e externo (o conflito é checado pelo chamador). */
+export const submitEvaluationAnswers = async (
+    found: EvaluationDoc,
+    ctx: { startedLate: boolean; actor: EvaluationActor },
+    input: SubmitAnswersInput,
+): Promise<Evaluation> => {
+    const id = String(found._id);
+    const { startedLate } = ctx;
+    const requesterUid = actorUid(ctx.actor);
+    const storedForm = await FormModel.findById(found.formId).lean();
+    if (!storedForm) throw new NotFoundError("Formulário desta avaliação não foi encontrado.");
+    const form = requesterUid ? storedForm : withoutFileUploadQuestions(storedForm);
+    // Enviar contra uma versão que o avaliador não viu (ex.: pergunta nova obrigatória) não pode passar em silêncio.
+    if (input.formRevision !== undefined) assertSameFormRevision(input.formRevision, form.revision);
 
     const draftAnswers = mergeAnswers(found.answers, input.answers);
     assertAttachmentRefs(found, draftAnswers);
@@ -843,6 +954,7 @@ export const submitEvaluationService = async (
         generalFeedback: allowGeneralComment ? (input.generalFeedback ?? found.generalFeedback) : "",
         ...(startedLate ? { startedLate: true } : {}),
         ...grade,
+        formRevision: form.revision ?? 0,
     });
     if (!updated) throw new NotFoundError("Avaliação não encontrada.");
 
@@ -854,22 +966,38 @@ export const submitEvaluationService = async (
         projectId: String(found.projectId),
         formId: String(found.formId),
         actingUid: requesterUid,
+        externalName: actorExternalName(ctx.actor),
         kind: "evaluation-completed",
         subType: "evaluation_submitted",
         data: out,
     });
+    if (found.presentationId) emitPresentationChanged(String(found.presentationId), "evaluation");
     // 1º envio do evento ⇒ conquista "responses" (barato nos envios seguintes: a conquista já está registrada).
-    void checkMainTaskProgressIfPending(found.eventId ? String(found.eventId) : null, "responses", requesterUid);
+    if (requesterUid) void checkMainTaskProgressIfPending(found.eventId ? String(found.eventId) : null, "responses", requesterUid);
     return out;
 };
 
+/**
+ * "Não compareceu": a gestão marca qualquer avaliação; o PRÓPRIO avaliador marca a dele enquanto pode respondê-la (mesma
+ * guarda do autosave — evento em andamento, membro, sem bloqueio, dentro da janela). Só a avaliação dele muda; a gestão
+ * é avisada no live e decide pelo resto do grupo. Quem marcou fica gravado (`noShowById`) para o desfazer.
+ */
 export const markNoShowService = async (id: string, actingUid: string): Promise<Evaluation> => {
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
-    throwIfEventBlocksEvaluations(await assertCanManageEvaluation(found, actingUid));
+    const selfId = await resolveUserObjectId(actingUid);
+    const isSelf = !!selfId && !!found.evaluatorId && String(found.evaluatorId) === String(selfId);
+    const managerEvent =
+        isSelf && found.contextType === "event" && found.eventId ? await getEventWithMembers(String(found.eventId)) : null;
+    const actsAsSelf = isSelf && found.contextType === "event" && !(managerEvent && checkEventPermission(managerEvent, actingUid, "canManageEvaluations"));
+    if (actsAsSelf) {
+        await assertEvaluationEditable(found, { external: false });
+    } else {
+        throwIfEventBlocksEvaluations(await assertCanManageEvaluation(found, actingUid));
+    }
     throwIfBlocked(decideNoShow(found), found.status);
 
-    const updated = await EvaluationsRepository.setEvaluationNoShow(id);
+    const updated = await EvaluationsRepository.setEvaluationNoShow(id, selfId ?? null);
     if (!updated) throw new NotFoundError("Avaliação não encontrada.");
 
     const out = fmt(updated);
@@ -881,6 +1009,46 @@ export const markNoShowService = async (id: string, actingUid: string): Promise<
         actingUid,
         kind: "evaluation-no-show",
         subType: "evaluation_no_show",
+        data: out,
+    });
+    return out;
+};
+
+/** O próprio avaliador desfaz o "não compareceu" que marcou (regra em `resolveNoShowUndoBlock`): volta a disponível, respostas mantidas. */
+export const undoNoShowService = async (id: string, actingUid: string): Promise<Evaluation> => {
+    const found = await EvaluationModel.findById(id);
+    if (!found) throw new NotFoundError("Avaliação não encontrada.");
+    if (found.contextType !== "event" || !found.eventId) throw new BadRequestError("Só avaliações de evento podem ser retomadas.");
+    const [selfId, event] = await Promise.all([resolveUserObjectId(actingUid), getEventWithMembers(String(found.eventId))]);
+    if (!event) throw new NotFoundError("Evento não encontrado.");
+    const formAssignmentId = found.formAssignmentId ? String(found.formAssignmentId) : null;
+    const session = formAssignmentId ? ((await loadAvailabilityContext([formAssignmentId])).get(formAssignmentId) ?? null) : null;
+    const memberIds = new Set([...(event.memberIds ?? []), ...(event.organizerIds ?? [])].map(String));
+
+    const block = resolveNoShowUndoBlock({
+        status: found.status,
+        noShowById: found.noShowById,
+        noShowAt: found.noShowAt,
+        selfId: selfId ? String(selfId) : "",
+        event,
+        isMember: !!selfId && memberIds.has(String(selfId)),
+        session,
+        now: new Date(),
+    });
+    if (block) throw block.httpStatus === 403 ? new ForbiddenError(block.message, block.code) : new ConflictError(block.message, block.code);
+
+    const updated = await EvaluationsRepository.unlockEvaluation(id, "available");
+    if (!updated) throw new NotFoundError("Avaliação não encontrada.");
+
+    const out = fmt(updated);
+    notifyEvaluationChange({
+        eventId: String(found.eventId),
+        evaluationId: id,
+        projectId: String(found.projectId),
+        formId: String(found.formId),
+        actingUid,
+        kind: "evaluation-no-show-undone",
+        subType: "evaluation_no_show_undone",
         data: out,
     });
     return out;
@@ -912,20 +1080,31 @@ export const lockEvaluationService = async (id: string, actingUid: string): Prom
 
 /**
  * Desbloqueia e, quando a avaliação estava encerrada pelo avaliador (`completed`/`no_show`), a REABRE — ver
- * `decideUnlock`. Reabrir limpa a nota e avisa o avaliador (#17).
+ * `decideUnlock`. Reabrir limpa a nota (as respostas ficam) e avisa o avaliador (#17), com o motivo opcional.
  */
-export const unlockEvaluationService = async (id: string, actingUid: string): Promise<Evaluation> => {
+export const unlockEvaluationService = async (id: string, actingUid: string, input: { reason?: string } = {}): Promise<Evaluation> => {
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
     const event = await assertCanManageEvaluation(found, actingUid);
     throwIfEventBlocksEvaluations(event);
+    if (found.lockReason === "project_unpublished") {
+        throw new ConflictError("O projeto desta avaliação foi retirado do evento — republique o projeto para liberar as respostas.", "PROJECT_WITHDRAWN");
+    }
+    if (found.lockReason === "form_revision") {
+        throw new ConflictError(
+            "As respostas estão pausadas pela revisão do formulário — elas voltam ao publicar ou descartar a revisão.",
+            "FORM_REVISION_PAUSED",
+        );
+    }
 
     const decision = decideUnlock(found);
     if (!decision.ok) throwIfBlocked(decision, found.status);
     const reopenTo = decision.ok ? decision.reopenTo : null;
 
-    const updated = await EvaluationsRepository.unlockEvaluation(id, reopenTo ?? undefined);
-    if (!updated) throw new NotFoundError("Avaliação não encontrada.");
+    const unlocked = await EvaluationsRepository.unlockEvaluation(id, reopenTo ?? undefined, input.reason);
+    if (!unlocked) throw new NotFoundError("Avaliação não encontrada.");
+    // Bloqueio manual removido / avaliação reaberta com a revisão do form ainda pausando: a pausa continua valendo.
+    const updated = (await EvaluationsRepository.relockIfFormRevisionPaused(unlocked)) ?? unlocked;
 
     const out = fmt(updated);
     const reopened = reopenTo !== null;
@@ -939,7 +1118,10 @@ export const unlockEvaluationService = async (id: string, actingUid: string): Pr
         subType: reopened ? "evaluation_reopened" : "evaluation_unlocked",
         data: out,
     });
-    if (reopened) {
+    if (reopened && !found.evaluatorId) {
+        // Externo não tem notificação in-app: o aviso vai por e-mail, com o link do convite (se ainda válido).
+        void notifyExternalEvaluationReopened(String(found._id), reopenTo === "in_progress" ? input.reason?.trim() || null : null);
+    } else if (reopened) {
         void notifyEvaluationReopened({
             evaluation: {
                 id,
@@ -949,6 +1131,7 @@ export const unlockEvaluationService = async (id: string, actingUid: string): Pr
             },
             event: { id: String(event.id), name: event.name },
             reopenedAt: new Date(),
+            reason: reopenTo === "in_progress" ? input.reason?.trim() || null : null,
         });
     }
     return out;
@@ -1005,90 +1188,18 @@ export const restoreDiscardedEvaluationService = async (id: string, actingUid: s
     return out;
 };
 
-/**
- * Abre round N+1 pra 1 FormAssignment (4.2) — só permitido quando todas as
- * Evaluations do round vigente estão em status terminal, e respeitando o
- * teto `EventEvaluationSettings.multipleRounds` (undefined = ilimitado).
- */
-export const openRoundService = async (
-    eventId: string,
-    projectId: string,
-    formAssignmentId: string,
-    actingUid: string,
-    evaluationSettings: EventEvaluationSettings | undefined,
-): Promise<Evaluation[]> => {
-    const assignment = await FormAssignmentRepository.findById(formAssignmentId);
-    if (!assignment || String(assignment.eventId) !== eventId || String(assignment.projectId) !== projectId) {
-        throw new NotFoundError("Vínculo formulário×projeto não encontrado neste evento/projeto.");
+/** Gestão esconde (ou volta a mostrar) o comentário geral na página pública do projeto. Não mexe na nota. */
+export const setPublicFeedbackHiddenService = async (id: string, actingUid: string, hidden: boolean): Promise<Evaluation> => {
+    const found = await EvaluationModel.findById(id);
+    if (!found) throw new NotFoundError("Avaliação não encontrada.");
+    await assertCanManageEvaluation(found, actingUid);
+    if (found.status !== "completed" || !found.generalFeedback?.trim()) {
+        throw new BadRequestError("Só dá para esconder o comentário de uma avaliação enviada com comentário.");
     }
 
-    const currentRound = await EvaluationsRepository.findLatestRoundByFormAssignment(formAssignmentId);
-    if (currentRound === 0) {
-        throw new BadRequestError("Este vínculo ainda não tem nenhuma avaliação criada.");
-    }
-
-    const cap = evaluationSettings?.multipleRounds;
-    if (cap !== undefined && currentRound >= cap) {
-        throw new ConflictError(`Limite de rounds atingido para este vínculo (máximo ${cap}).`);
-    }
-
-    const pendingCount = await EvaluationsRepository.countNonTerminalByFormAssignmentAndRound(
-        formAssignmentId,
-        currentRound,
-    );
-    if (pendingCount > 0) {
-        const pending = await EvaluationsRepository.findEvaluationsByFormAssignmentAndRound(formAssignmentId, currentRound);
-        const pendingIds = pending.filter((e) => !EVALUATION_TERMINAL_STATUSES.includes(e.status)).map((e) => String(e._id));
-        throw new ConflictError(
-            `Ainda há ${pendingIds.length} avaliação(ões) pendente(s) no round ${currentRound}: ${pendingIds.join(", ")}`,
-        );
-    }
-
-    const sessionAssignment = await ProjectSessionAssignmentRepository.findByFormAssignmentId(formAssignmentId);
-    const eventSession = sessionAssignment
-        ? await EventSessionRepository.findById(String(sessionAssignment.eventSessionId))
-        : null;
-
-    const newRound = currentRound + 1;
-    const payloads = buildEvaluationPayloadsForAssignment(
-        eventId,
-        assignment as any,
-        newRound,
-        eventSession ? { startsAt: eventSession.startsAt, endsAt: eventSession.endsAt } : null,
-        await loadEvaluatorEligibility(eventId, [assignment as any]),
-    );
-
-    const created = await EvaluationsRepository.createManyEvaluations(payloads);
-    const out = created.map(fmt);
-
-    notifyEvaluationChange({
-        eventId,
-        evaluationId: String(assignment._id),
-        projectId,
-        formId: String(assignment.formId),
-        actingUid,
-        kind: "evaluation-round-opened",
-        subType: "evaluation_round_opened",
-        data: out,
-        extraMessage: String(newRound),
-    });
-
-    return out;
-};
-
-export const listRoundsService = async (formAssignmentId: string): Promise<EvaluationRoundSummary[]> => {
-    const rows = await EvaluationsRepository.aggregateRoundsSummaryByFormAssignment(formAssignmentId);
-    const currentRound = rows.length > 0 ? Math.max(...rows.map((r) => r._id as number)) : 0;
-
-    return rows.map((r) => ({
-        round: r._id,
-        total: r.total,
-        completed: r.completed,
-        notEvaluated: r.notEvaluated,
-        noShow: r.noShow,
-        pending: r.total - r.completed - r.notEvaluated - r.noShow,
-        isCurrent: r._id === currentRound,
-    }));
+    const updated = await EvaluationsRepository.setPublicFeedbackHidden(id, hidden);
+    if (!updated) throw new NotFoundError("Avaliação não encontrada.");
+    return fmt(updated);
 };
 
 export const EvaluationService = {
@@ -1106,6 +1217,5 @@ export const EvaluationService = {
     unlockEvaluationService,
     discardEvaluationService,
     restoreDiscardedEvaluationService,
-    openRoundService,
-    listRoundsService,
+    setPublicFeedbackHiddenService,
 };

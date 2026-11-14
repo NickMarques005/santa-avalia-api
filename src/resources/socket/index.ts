@@ -17,6 +17,7 @@ import {
   handleFormBuilderPresenceDisconnect,
 } from "./events/formBuilderPresence.events";
 import { registerReportSocketEvents } from "./events/report.events";
+import { registerPresentationSocketEvents } from "./events/presentation.events";
 import { registerLiveEventsSocketEvents } from "./events/liveEvents.events";
 
 let io: IOServer | undefined;
@@ -34,8 +35,8 @@ const attachRedisAdapter = (server: IOServer) => {
     return;
   }
   try {
-    const pub = getRedisDatabase().duplicate({ connectionName: "socketio-pub" });
-    const sub = pub.duplicate({ connectionName: "socketio-sub" });
+    const pub = getRedisDatabase().duplicate({ connectionName: `socketio-pub:${process.pid}` });
+    const sub = pub.duplicate({ connectionName: `socketio-sub:${process.pid}` });
     [pub, sub].forEach((client) =>
       client.on("error", (err) => console.error("❌ (Socket) Erro no Redis do adapter:", err.message)),
     );
@@ -78,6 +79,7 @@ export const initializeSocket = (server: HttpServer | HttpsServer) => {
     registerCollaborationPresenceEvents(getSocketIO(), socket);
     registerFormBuilderPresenceEvents(getSocketIO(), socket);
     registerReportSocketEvents(getSocketIO(), socket);
+    registerPresentationSocketEvents(getSocketIO(), socket);
     registerLiveEventsSocketEvents(getSocketIO(), socket);
 
     socket.on("disconnect", () => {

@@ -1,3 +1,4 @@
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { Types } from "mongoose";
 import { NotificationService } from "@domains/notifications/services/notification.service";
 import { NotificationRepository } from "@domains/notifications/repositories/notification.repository";
@@ -41,8 +42,8 @@ export const notifyEventProgress = async (event: AcademicEvent, items: EventProg
           title: item.kind === "task" ? "Marco concluído" : `Fase ${item.phase} concluída`,
           message:
             item.kind === "task"
-              ? `Um marco do evento "${event.name}" foi concluído.`
-              : `A fase ${item.phase} do evento "${event.name}" foi concluída.`,
+              ? `Um marco do evento ${bold(event.name)} foi concluído.`
+              : `A fase ${item.phase} do evento ${bold(event.name)} foi concluída.`,
           dedupeKey: `event-progress:${event.id}:${progressKey}`,
           content: {
             eventId: event.id,

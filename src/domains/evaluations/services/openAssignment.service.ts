@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
+import { EVALUATION_PENDING_STATUSES } from "@app-types/models/evaluation.model.types";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
 import type { IFormAssignedEvaluator } from "@app-types/models/formAssignment.model.types";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
@@ -55,9 +56,7 @@ export const claimEvaluationService = async (opts: {
         throw new NotFoundError("Vínculo formulário×projeto não encontrado neste evento.");
     }
 
-    // Round vigente (1 se ainda não existe nenhum): quem entra depois soma na rodada em andamento.
-    const round = Math.max(1, await EvaluationsRepository.findLatestRoundByFormAssignment(formAssignmentId));
-    const existing = await EvaluationModel.findOne({ formAssignmentId, evaluatorId: member.id, round }).lean();
+    const existing = await EvaluationModel.findOne({ formAssignmentId, evaluatorId: member.id }).lean();
     if (existing) return { evaluation: fmt(existing), created: false };
 
     const [project, form] = await Promise.all([
@@ -126,7 +125,6 @@ export const claimEvaluationService = async (opts: {
             restrictedToSessionPeriod: assignment.restrictedToSessionPeriod ?? true,
             gradedEvaluators: [snapshot],
         },
-        round,
         session ? { startsAt: session.startsAt, endsAt: session.endsAt } : null,
     );
 
@@ -135,7 +133,7 @@ export const claimEvaluationService = async (opts: {
         created = await EvaluationsRepository.createEvaluation({ ...payload, createdBy: await resolveUserObjectId(uid) });
     } catch (err: any) {
         if (err?.code === 11000) {
-            const duplicate = await EvaluationModel.findOne({ formAssignmentId, evaluatorId: member.id, round }).lean();
+            const duplicate = await EvaluationModel.findOne({ formAssignmentId, evaluatorId: member.id }).lean();
             if (duplicate) return { evaluation: fmt(duplicate), created: false };
         }
         // Sem avaliação não pode sobrar o avaliador na lista (apareceria no live como "sem iniciar" para sempre).
@@ -157,12 +155,20 @@ export const claimEvaluationService = async (opts: {
     return { evaluation, created: true };
 };
 
+type MineRow = {
+    _id: unknown;
+    lockedAt?: Date | null;
+    lockReason?: OpenAssignmentFormDto["lockReason"];
+    startedLate?: boolean | null;
+    discarded?: boolean | null;
+};
+
 const toForm = (
     formAssignmentId: string,
     form: { _id: unknown; title?: string | null },
     state: OpenAssignmentFormDto["state"],
     slotsLeft: number | null,
-    evaluationId: string | null,
+    evaluation: MineRow | null | undefined,
     evaluationStatus: OpenAssignmentFormDto["evaluationStatus"],
     window: { startsAt: Date; endsAt: Date } | null | undefined,
 ): OpenAssignmentFormDto => ({
@@ -171,8 +177,12 @@ const toForm = (
     formTitle: form.title ?? "",
     state,
     slotsLeft,
-    evaluationId,
+    evaluationId: evaluation ? String(evaluation._id) : null,
     evaluationStatus,
+    lockedAt: evaluation?.lockedAt ? new Date(evaluation.lockedAt).toISOString() : null,
+    lockReason: evaluation?.lockedAt ? (evaluation.lockReason ?? "manual") : null,
+    startedLate: evaluation?.startedLate === true,
+    discarded: evaluation?.discarded === true,
     sessionStartsAt: window ? new Date(window.startsAt).toISOString() : null,
     sessionEndsAt: window ? new Date(window.endsAt).toISOString() : null,
 });
@@ -216,8 +226,7 @@ export const listOpenAssignmentsService = async (opts: { event: ClaimEvent; uid:
             .select("title")
             .lean(),
         EvaluationModel.find({ formAssignmentId: { $in: assignmentIds }, evaluatorId: member.id })
-            .select("formAssignmentId round status")
-            .sort({ round: 1 })
+            .select("formAssignmentId status lockedAt lockReason startedLate discarded")
             .lean(),
         loadAvailabilityContext(assignmentIds),
         loadConflictedPairs(assignments.map((a) => ({ projectId: a.projectId, gradedEvaluators: [{ userId: member.id }] }))),
@@ -225,7 +234,7 @@ export const listOpenAssignmentsService = async (opts: { event: ClaimEvent; uid:
 
     const projectById = new Map(projects.map((p) => [String(p._id), p]));
     const formById = new Map(forms.map((f) => [String(f._id), f]));
-    const latestMine = new Map(mine.map((e) => [String(e.formAssignmentId), e])); // ordenado por round: o último vence
+    const mineByAssignment = new Map(mine.map((e) => [String(e.formAssignmentId), e]));
     const now = new Date();
 
     const byProject = new Map<string, OpenAssignmentProjectDto>();
@@ -238,7 +247,7 @@ export const listOpenAssignmentsService = async (opts: { event: ClaimEvent; uid:
         const id = String(assignment._id);
         const context = availability.get(id);
         const open = evaluateAvailability(context?.restricted ?? true, context?.window, now);
-        const evaluation = latestMine.get(id);
+        const evaluation = mineByAssignment.get(id);
         const slotsLeft = countSlotsLeft(assignment.openEvaluatorsLimit, evaluatorsOf(assignment).length);
         // Quem já consta na lista não ocupa vaga nova ao criar a avaliação.
         const takesSlot = !evaluation && !isListed(assignment, member.id);
@@ -253,9 +262,55 @@ export const listOpenAssignmentsService = async (opts: { event: ClaimEvent; uid:
             byProject,
             project,
             projectId,
-            toForm(id, form, state, takesSlot ? slotsLeft : null, evaluation ? String(evaluation._id) : null, status, context?.window),
+            toForm(id, form, state, takesSlot ? slotsLeft : null, evaluation, status, context?.window),
         );
     }
 
     return { projects: [...byProject.values()].sort((a, b) => a.projectName.localeCompare(b.projectName, "pt-BR")) };
+};
+
+/**
+ * Desistir da vaga de um vínculo aberto: apaga a PRÓPRIA avaliação e tira o usuário de `gradedEvaluators`, liberando a
+ * vaga. Só antes de começar a responder (`scheduled`/`available` — inclui a atrasada, que é derivada): depois disso há
+ * respostas/anexos e a avaliação fica registrada (mesma regra de quem sai do evento, ver evaluatorRemoval.service).
+ * Avaliação feita por convite (`invite`) não é vaga do vínculo e não entra aqui.
+ */
+export const releaseClaimService = async (opts: { event: ClaimEvent; formAssignmentId: string; uid: string }): Promise<void> => {
+    const { event, formAssignmentId, uid } = opts;
+    const member = event.members?.find((m) => m.uid === uid);
+    if (!member) throw new ForbiddenError("Você não é membro deste evento.", "INSUFFICIENT_EVENT_PERMISSION");
+
+    const eventBlock = getEvaluationEventBlock(event);
+    if (eventBlock) throw new ConflictError(eventBlock.message, eventBlock.code);
+
+    const assignment = await FormAssignmentRepository.findById(formAssignmentId);
+    if (!assignment || String(assignment.eventId) !== event.id) {
+        throw new NotFoundError("Vínculo formulário×projeto não encontrado neste evento.");
+    }
+    if (assignment.accessMode !== "open") {
+        throw new ConflictError("Só dá para desistir de um vínculo aberto — fale com a organização.", "ASSIGNMENT_NOT_OPEN");
+    }
+
+    const evaluation = await EvaluationModel.findOne({ formAssignmentId, evaluatorId: member.id, invite: null })
+        .select("status")
+        .lean();
+    if (!evaluation) throw new NotFoundError("Você não tem avaliação neste vínculo.");
+
+    const startedMessage = "Você já começou a responder — a avaliação fica registrada e não dá mais para desistir da vaga.";
+    if (!EVALUATION_PENDING_STATUSES.includes(evaluation.status)) throw new ConflictError(startedMessage, "EVALUATION_ALREADY_STARTED");
+
+    // O filtro pelo status fecha a corrida com o primeiro autosave (que muda para in_progress).
+    const deleted = await EvaluationModel.deleteOne({ _id: evaluation._id, status: { $in: EVALUATION_PENDING_STATUSES } });
+    if (deleted.deletedCount === 0) throw new ConflictError(startedMessage, "EVALUATION_ALREADY_STARTED");
+    await FormAssignmentRepository.pullEvaluator([formAssignmentId], member.id);
+
+    void notifyEvaluationChange({
+        eventId: event.id,
+        evaluationId: String(evaluation._id),
+        projectId: String(assignment.projectId),
+        formId: String(assignment.formId),
+        actingUid: uid,
+        kind: "evaluation-released",
+        subType: "evaluation_released",
+    });
 };

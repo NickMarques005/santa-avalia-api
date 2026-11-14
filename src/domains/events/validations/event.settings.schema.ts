@@ -65,9 +65,6 @@ export const EventRegistrationSettingsSchema = z
 export const EventEvaluationSettingsSchema = z
   .object({
     anonymous: z.boolean().optional(),
-    // Teto de rounds permitidos por FormAssignment (RDN Tarefa 4, seção 6.1)
-    // — undefined = ilimitado. Validado em POST .../rounds.
-    multipleRounds: z.number().int().positive().optional(),
     feedbackVisibleToPublic: z.boolean().optional(),
     // RDN Sessões do Evento §7 — default "free". Só editável em draft (ver
     // gate em eventSettings.service.ts).
@@ -79,6 +76,8 @@ export const EventEvaluationSettingsSchema = z
     // null = desligar (o PATCH faz merge: omitir a chave não limparia o valor salvo).
     outlierThresholdPoints: z.number().positive().nullable().optional(),
     resultsVisibleToEvaluators: z.boolean().optional(),
+    // null = automática (ver EventEvaluationSettings.resultMaxScore).
+    resultMaxScore: z.union([z.literal(10), z.literal(100)]).nullable().optional(),
   })
   .optional();
 
@@ -103,15 +102,6 @@ export const EventFormBuilderSettingsSchema = z
     defaultAverageScore: z.number().min(0).max(1000).nullable().optional(),
     showWeightsToEvaluator: z.boolean().nullable().optional(),
     allowGeneralComment: z.boolean().nullable().optional(),
-  })
-  .optional();
-
-/* Feedback */
-export const EventFeedbackSettingsSchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    allowPublicComments: z.boolean().optional(),
-    anonymousFeedback: z.boolean().optional(),
   })
   .optional();
 
@@ -162,7 +152,6 @@ export const EventSettingsSchema = z.object({
   evaluation: EventEvaluationSettingsSchema,
   submissions: EventSubmissionSettingsSchema,
   formBuilder: EventFormBuilderSettingsSchema,
-  feedback: EventFeedbackSettingsSchema,
   collaboration: EventCollaborationSettingsSchema,
   reports: EventReportsSettingsSchema,
 });

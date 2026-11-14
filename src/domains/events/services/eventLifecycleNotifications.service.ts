@@ -1,3 +1,4 @@
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { NotificationService } from "@domains/notifications/services/notification.service";
 import type { NotificationTrigger } from "@domains/notifications/policy/notificationPolicy";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
@@ -101,8 +102,8 @@ export const notifyEventStarted = async (
   const audience = await resolveAudience(event);
   const dedupeKey = `event-started:${event.id}:${ms(event.actualStartAt)}`;
   const message = opts.manual
-    ? `O evento "${event.name}" foi iniciado antes do horário previsto.`
-    : `O evento "${event.name}" começou.`;
+    ? `O evento ${bold(event.name)} foi iniciado antes do horário previsto.`
+    : `O evento ${bold(event.name)} começou.`;
   const subType = "started";
 
   const priority = unique([...audience.organizers, ...audience.evaluators]);
@@ -134,7 +135,7 @@ export const notifyEventReminder = async (event: AcademicEvent, kind: "24h" | "1
       trigger: "event_reminder_24h",
       subType: "reminder_24h",
       title: "O evento é amanhã",
-      message: `O evento "${event.name}" começa em ${when}.`,
+      message: `O evento ${bold(event.name)} começa em ${when}.`,
       dedupeKey: `event-reminder-24h:${event.id}:${start.getTime()}`,
     });
     return;
@@ -144,7 +145,7 @@ export const notifyEventReminder = async (event: AcademicEvent, kind: "24h" | "1
     trigger: "event_reminder_1h",
     subType: "reminder_1h",
     title: "O evento começa em 1 hora",
-    message: `O evento "${event.name}" começa em ${when}.`,
+    message: `O evento ${bold(event.name)} começa em ${when}.`,
     dedupeKey: `event-reminder-1h:${event.id}:${start.getTime()}`,
   });
 };
@@ -197,7 +198,7 @@ export const notifyEventEndingSoon = async (event: AcademicEvent) => {
         trigger: "event_ending_soon",
         subType: "ending_soon",
         title: "O evento está acabando",
-        message: `Faltam cerca de ${minutes} minutos para o fim de "${event.name}". Você ainda tem ${plural(pending, "avaliação pendente", "avaliações pendentes")}.`,
+        message: `Faltam cerca de ${minutes} minutos para o fim de ${bold(event.name)}. Você ainda tem ${plural(pending, "avaliação pendente", "avaliações pendentes")}.`,
         dedupeKey,
       }),
     ),
@@ -208,7 +209,7 @@ export const notifyEventEndingSoon = async (event: AcademicEvent) => {
     trigger: "event_ending_soon",
     subType: "ending_soon",
     title: "O evento está acabando",
-    message: `Faltam cerca de ${minutes} minutos para o fim de "${event.name}": ${plural(summary.total, "avaliação pendente", "avaliações pendentes")} com ${plural(summary.evaluators, "avaliador", "avaliadores")}.`,
+    message: `Faltam cerca de ${minutes} minutos para o fim de ${bold(event.name)}: ${plural(summary.total, "avaliação pendente", "avaliações pendentes")} com ${plural(summary.evaluators, "avaliador", "avaliadores")}.`,
     dedupeKey: `${dedupeKey}:summary`,
   });
 };
@@ -232,7 +233,7 @@ export const notifyEventCompleted = async (
         trigger: "event_schedule_changed",
         subType: "completed",
         title: "Evento encerrado antes do previsto",
-        message: `O evento "${event.name}" foi encerrado antes do horário previsto.`,
+        message: `O evento ${bold(event.name)} foi encerrado antes do horário previsto.`,
         dedupeKey,
       },
       opts,
@@ -247,7 +248,7 @@ export const notifyEventCompleted = async (
       trigger: "event_completed",
       subType: "completed",
       title: "Evento encerrado",
-      message: `O evento "${event.name}" foi encerrado.`,
+      message: `O evento ${bold(event.name)} foi encerrado.`,
       dedupeKey,
     },
     opts,
@@ -267,7 +268,7 @@ export const notifyEventExtended = async (
       trigger: "event_schedule_changed",
       subType: "extended",
       title: "Prazo do evento estendido",
-      message: `O evento "${event.name}" foi estendido e agora termina em ${formatEventDateTime(opts.newEndAt)}. Motivo: ${opts.reason}`,
+      message: `O evento ${bold(event.name)} foi estendido e agora termina em ${formatEventDateTime(opts.newEndAt)}. Motivo: ${opts.reason}`,
       dedupeKey: `event-extended:${event.id}:${opts.newEndAt.getTime()}`,
     },
     opts,
@@ -287,7 +288,7 @@ export const notifyEventCancelled = async (
       trigger: "event_schedule_changed",
       subType: "cancelled",
       title: "Evento cancelado",
-      message: `O evento "${event.name}" foi cancelado. Motivo: ${opts.reason}`,
+      message: `O evento ${bold(event.name)} foi cancelado. Motivo: ${opts.reason}`,
       dedupeKey: `event-cancelled:${event.id}:${ms(event.lifecycle?.cancelledAt)}`,
     },
     opts,
@@ -317,7 +318,7 @@ export const notifyResultsPublished = async (
       trigger: "results_published",
       subType: "results_published",
       title: "Resultados publicados",
-      message: `Os resultados do evento "${event.name}" já estão disponíveis.`,
+      message: `Os resultados do evento ${bold(event.name)} já estão disponíveis.`,
       dedupeKey: `results-published:${event.id}`,
     },
     opts,
@@ -335,7 +336,7 @@ export const notifyResultsPublished = async (
             trigger: "feedback_available",
             subType: "feedback_available",
             title: "Você recebeu feedback",
-            message: `Os avaliadores deixaram comentários sobre o projeto "${author.name}" no evento "${event.name}".`,
+            message: `Os avaliadores deixaram comentários sobre o projeto ${bold(author.name)} no evento ${bold(event.name)}.`,
             dedupeKey: `feedback-available:${event.id}:${author.projectId}`,
             metadata: { projectId: author.projectId, projectName: author.name, projectSlug: author.slug },
           },
@@ -356,7 +357,7 @@ export const notifyLifecycleFailure = async (
     trigger: "event_lifecycle_failed",
     subType: "transition_failed",
     title: "Falha ao atualizar o evento",
-    message: `Não foi possível ${action} automaticamente o evento "${event.name}". Use o controle manual do evento (${opts.message}).`,
+    message: `Não foi possível ${action} automaticamente o evento ${bold(event.name)}. Use o controle manual do evento (${opts.message}).`,
     dedupeKey: `event-lifecycle-failed:${event.id}:${opts.kind}`,
   });
 };

@@ -187,6 +187,10 @@ export const findUsersByIdsLean = async (ids: string[]): Promise<Map<string, App
   return new Map(users.map((u: any) => [String(u._id), mapToAppUser(u)]));
 };
 
+/** Usuários ativos (não excluídos) de `ids`, só com o papel — para validar adições em lote. */
+export const findActiveUsersByIdsLean = (ids: string[]) =>
+  UserModel.find({ _id: { $in: ids }, isDeleted: { $ne: true }, status: "active" }).select("_id role").lean();
+
 /** Ids (string) dos usuários ativos de `ids` cuja conta tem um dos `roles`. */
 export const findUserIdsByRoles = async (ids: string[], roles: string[]): Promise<string[]> => {
   if (ids.length === 0 || roles.length === 0) return [];

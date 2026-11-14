@@ -44,16 +44,15 @@ const assignment = (id: string, projectId: string, evaluators: string[]): LiveRa
   restrictedToSessionPeriod: true,
 });
 
-const evaluation = (formAssignmentId: string, evaluatorId: string, status: string, round = 1) => ({
+const evaluation = (formAssignmentId: string, evaluatorId: string, status: string) => ({
   formAssignmentId,
   evaluatorId,
-  round,
   status: status as never,
 });
 
 /**
  * P1 "Robô": A1 (u1,u2) + A2 (u1), ambos na sessão S1.   P2 "Água": A3 (u2) na S2.   P3 "Sem vínculo": nenhum.
- * Avaliações: A1:u1 concluída · A1:u2 em andamento · A2:u1 rodada 1 agendada e rodada 2 concluída · A3:u2 agendada.
+ * Avaliações: A1:u1 concluída · A1:u2 em andamento · A2:u1 concluída · A3:u2 agendada.
  */
 const baseInput = (over: Partial<LiveProjectsInput> = {}): LiveProjectsInput => ({
   projects: [project("P1", "Robô"), project("P2", "Água"), project("P3", "Sem vínculo")],
@@ -67,8 +66,7 @@ const baseInput = (over: Partial<LiveProjectsInput> = {}): LiveProjectsInput => 
   evaluations: [
     evaluation("A1", "u1", "completed"),
     evaluation("A1", "u2", "in_progress"),
-    evaluation("A2", "u1", "scheduled", 1),
-    evaluation("A2", "u1", "completed", 2),
+    evaluation("A2", "u1", "completed"),
     evaluation("A3", "u2", "scheduled"),
   ],
   currentEvaluatorId: "u1",
@@ -94,10 +92,10 @@ describe("resolveLiveProjectState", () => {
 describe("buildLiveProjectItems — quem gerencia", () => {
   const items = buildLiveProjectItems(baseInput());
 
-  it("conta cada avaliador de cada vínculo como 1 avaliação e usa a rodada mais recente", () => {
+  it("conta cada avaliador de cada vínculo como 1 avaliação", () => {
     const robo = byId(items, "P1");
     expect(robo.totalEvaluations).toBe(3);
-    // A1:u1 concluída + A2:u1 (rodada 2 concluída; a rodada 1 agendada NÃO conta de novo)
+    // A1:u1 concluída + A2:u1 concluída
     expect(robo.completedEvaluations).toBe(2);
     expect(robo.evaluationState).toBe("in_progress");
   });
@@ -183,10 +181,10 @@ describe("buildLiveProjectItems — visão restrita (não gerencia)", () => {
     expect(byId(items, "P1")).toMatchObject({ totalEvaluations: 2, completedEvaluations: 2, evaluationState: "completed" });
   });
 
-  it("quem nem é membro (id nulo) não tem nenhuma avaliação nem projeto atribuído", () => {
+  it("quem nem é membro (id nulo) não tem nenhuma avaliação nem projeto atribuído, nem vê andamento", () => {
     const items = buildLiveProjectItems(baseInput({ scoped: true, currentEvaluatorId: null }));
     expect(items.every((item) => item.totalEvaluations === 0 && !item.isAssignedToMe)).toBe(true);
-    expect(items.every((item) => item.evaluationState === "unassigned")).toBe(true);
+    expect(items.every((item) => item.evaluationState === null)).toBe(true);
   });
 });
 

@@ -57,5 +57,43 @@ export function normalizeFormSettings(
     });
   }
 
-  return mergeSettingsWithDefaults(JSON.parse(JSON.stringify(base)), parsed.data) as IFormSettings;
+  const merged = mergeSettingsWithDefaults(JSON.parse(JSON.stringify(base)), parsed.data) as IFormSettings;
+  rescaleAverageWithMaxScore(merged, base, parsed.data);
+  assertAverageBelowMaxScore(merged);
+  return merged;
+}
+
+const DEFAULT_MAX_SCORE = 10;
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * A média está na escala da nota (0–maxScore). Se só a nota máxima mudou, a média acompanha na mesma proporção
+ * (ex.: 6 de 10 vira 60 de 100) — a regra vale mesmo quando o cliente manda só a escala.
+ */
+function rescaleAverageWithMaxScore(merged: IFormSettings, base: IFormSettings, patch: unknown): void {
+  const patchEvaluation = (patch as { evaluation?: { maxScore?: unknown; averageScore?: unknown } } | null)?.evaluation;
+  if (patchEvaluation?.maxScore === undefined || patchEvaluation.averageScore !== undefined) return;
+  const evaluation = merged.evaluation;
+  const previousMax = base.evaluation?.maxScore ?? DEFAULT_MAX_SCORE;
+  if (!evaluation || typeof evaluation.averageScore !== "number" || !(previousMax > 0) || !evaluation.maxScore) return;
+  evaluation.averageScore = round2((evaluation.averageScore * evaluation.maxScore) / previousMax);
+}
+
+/** Com a média ligada, ela é obrigatória e fica entre 0 e a nota máxima do formulário (exclusive dos dois lados). */
+function assertAverageBelowMaxScore(settings: IFormSettings): void {
+  const evaluation = settings.evaluation;
+  if (!evaluation?.setAverageScore) return;
+  if (typeof evaluation.averageScore !== "number" || !Number.isFinite(evaluation.averageScore)) {
+    throw new BadRequestError("Informe a nota média ou desligue a opção \"Definir nota média\".", "VALIDATION_ERROR", {
+      fields: [{ field: "evaluation.averageScore", message: "Informe a nota média." }],
+    });
+  }
+  const maxScore = evaluation.maxScore ?? DEFAULT_MAX_SCORE;
+  if (evaluation.averageScore <= 0 || evaluation.averageScore >= maxScore) {
+    throw new BadRequestError(
+      `A nota média precisa ser maior que 0 e menor que a nota máxima do formulário (${maxScore}).`,
+      "VALIDATION_ERROR",
+      { fields: [{ field: "evaluation.averageScore", message: "A média precisa ficar abaixo da nota máxima." }] },
+    );
+  }
 }

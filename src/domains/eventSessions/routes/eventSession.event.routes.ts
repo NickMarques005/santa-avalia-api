@@ -24,7 +24,8 @@ eventSessionEventRouter.post(
   "/:id/assign",
   loadEvent,
   requireEventPermission("canManageSessions"),
-  requireEventNotStarted("alterar os vínculos das sessões"),
+  // Em andamento: só vínculo de projeto despublicado (checado no service — inscrição tardia).
+  requireEventNotFinished("alterar os vínculos das sessões"),
   eventSessionController.assignFormAssignments,
 );
 
@@ -41,7 +42,7 @@ eventSessionEventRouter.delete(
   "/:id/assignments/:formAssignmentId",
   loadEvent,
   requireEventPermission("canManageSessions"),
-  requireEventNotStarted("alterar os vínculos das sessões"),
+  requireEventNotFinished("alterar os vínculos das sessões"),
   eventSessionController.removeAssignment,
 );
 

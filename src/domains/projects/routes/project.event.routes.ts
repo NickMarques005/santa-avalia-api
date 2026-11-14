@@ -2,13 +2,12 @@ import { Router } from "express";
 import { projectController } from "../controllers/project.controller";
 import { loadEvent } from "@middlewares/loadEvent.middleware";
 import { requireEventOpen } from "@middlewares/requireEventOpen.middleware";
-import { requireProjectEditsOpen } from "@middlewares/requireEventPhase.middleware";
+import { requireEventNotStarted, requireProjectEditsOpen } from "@middlewares/requireEventPhase.middleware";
 import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
 import { requireOrganizer } from "@middlewares/requireOrganizer.middleware";
 import { requireOrganizerOrAdmin } from "@middlewares/requireOrganizerOrAdmin.middleware";
 import formAssignmentProjectRouter from "@domains/formAssignments/routes/formAssignment.project.routes";
 import eventSessionProjectRouter from "@domains/eventSessions/routes/eventSession.project.routes";
-import evaluationRoundsRouter from "@domains/evaluations/routes/evaluationRounds.routes";
 import { consolidatedRouter, projectResultRouter } from "@domains/evaluations/routes/consolidation.routes";
 
 const projectEventRouter = Router({ mergeParams: true });
@@ -19,14 +18,6 @@ projectEventRouter.get("/:projectId", projectController.getProjectById);
 
 // FormAssignment — vínculo formulário×projeto (Tarefa 3, Fase 4)
 projectEventRouter.use("/:projectId/form-assignments", formAssignmentProjectRouter);
-
-// Rounds de avaliação de 1 vínculo formulário×projeto (Tarefa 4, 4.2) — sem
-// overlap de path com "/:projectId/form-assignments" acima (aquele só
-// define "/"), então a ordem de registro aqui não importa.
-projectEventRouter.use(
-  "/:projectId/form-assignments/:formAssignmentId/rounds",
-  evaluationRoundsRouter,
-);
 
 // Consolidação (Fase 4b): nota consolidada de 1 vínculo e resultado/posição do projeto — só leitura da gestão.
 projectEventRouter.use("/:projectId/form-assignments/:formAssignmentId/consolidated", consolidatedRouter);
@@ -91,6 +82,8 @@ projectEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  // Em andamento, tirar um projeto do evento é a retirada de emergência (abaixo), que preserva o trabalho já feito.
+  requireEventNotStarted("despublicar o projeto — para retirá-lo do evento, use a retirada de emergência (organizador)"),
   projectController.unpublishProject,
 );
 

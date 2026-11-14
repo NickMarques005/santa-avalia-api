@@ -27,6 +27,7 @@ export const UPLOAD_CONTEXTS = [
   "form-inline",
   "form-reference",
   "report-logo",
+  "presentation",
 ] as const;
 
 export type UploadContext = (typeof UPLOAD_CONTEXTS)[number];
@@ -57,6 +58,7 @@ export const CONTEXT_FOLDER_MAP: Record<UploadContext, string> = {
   "form-inline": "santaavalia/forms/inline-images",
   "form-reference": "santaavalia/forms/reference-images",
   "report-logo": "santaavalia/reports/logos",
+  presentation: "santaavalia/presentations",
 };
 
 /**
@@ -84,4 +86,6 @@ export const CONTEXT_MAX_DIMENSIONS: Record<
   "form-inline": { width: 1200, height: 1200, crop: "limit" },
   "form-reference": { width: 400, height: 400, crop: "fill" },
   "report-logo": { width: 600, height: 300, crop: "limit" },
+  // Avatar da apresentação: quadrado, como os demais avatares.
+  presentation: { width: 500, height: 500, crop: "fill" },
 };

@@ -20,12 +20,18 @@ export const findDisciplineById = (id: string) =>
 export const findDisciplineByIdLean = (id: string) =>
   DisciplineModel.findById(id).where({ isDeleted: false }).lean();
 
+/** Mesmo nome no mesmo dono (evento ou apresentação) — `null` casa com campo ausente nos docs antigos. */
 export const findDisciplineByNameAndEvent = (
   name: string,
-  eventId?: string,
+  eventId?: string | null,
+  presentationId?: string | null,
 ) => {
-  const q: FilterQuery<DisciplineDocument> = { name, isDeleted: false };
-  if (eventId) q.eventId = eventId;
+  const q: FilterQuery<DisciplineDocument> = {
+    name,
+    isDeleted: false,
+    eventId: eventId ?? null,
+    presentationId: presentationId ?? null,
+  };
   return DisciplineModel.findOne(q);
 };
 

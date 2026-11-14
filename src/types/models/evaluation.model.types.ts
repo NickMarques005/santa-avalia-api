@@ -19,7 +19,7 @@ export const EVALUATION_STATUSES = [
 // iniciada cuja sessão já terminou — ver `deriveEvaluationStatus`.
 export type EvaluationStatus = (typeof EVALUATION_STATUSES)[number] | "overdue";
 
-/** Status terminais — condição para abrir um novo round (RDN Tarefa 4, 4.2). */
+/** Status terminais da avaliação. */
 export const EVALUATION_TERMINAL_STATUSES: EvaluationStatus[] = ["completed", "not_evaluated", "no_show"];
 
 /**
@@ -27,6 +27,12 @@ export const EVALUATION_TERMINAL_STATUSES: EvaluationStatus[] = ["completed", "n
  * é o que impede despublicar evento/projeto sem override de emergência (Fase 1.F).
  */
 export const EVALUATION_STARTED_STATUSES: EvaluationStatus[] = ["in_progress", "completed"];
+
+/**
+ * Origem do bloqueio de respostas: o organizador (`manual`), a pausa de uma revisão do formulário (`form_revision`) ou
+ * o projeto retirado do evento em andamento pela emergência (`project_unpublished` — liberado ao republicar).
+ */
+export type EvaluationLockReason = "manual" | "form_revision" | "project_unpublished";
 
 /** Avaliação ainda sem nenhum trabalho do avaliador — descartável sem perda (é recriada por `createEvaluationsForProject`/`bulkCreateEvaluationsForEvent`). */
 export const EVALUATION_PENDING_STATUSES: EvaluationStatus[] = ["scheduled", "available"];
@@ -97,6 +103,13 @@ export interface IEvaluationAttachment {
 export const EVALUATION_GRADE_SOURCES = ["calculated", "manual"] as const;
 export type EvaluationGradeSource = (typeof EVALUATION_GRADE_SOURCES)[number];
 
+/** Avaliador externo (magic link): identidade vem do convite, sem conta. */
+export interface IExternalEvaluator {
+    inviteId: Types.ObjectId;
+    name: string;
+    email: string;
+}
+
 export interface IEvaluation {
     contextType: EvaluationContextType;
     /** Obrigatório se contextType === "event" — validado no DTO (XOR com presentationId). */
@@ -108,8 +121,11 @@ export interface IEvaluation {
     projectId: Types.ObjectId;
     /** FormAssignment (evento) OU PresentationFormAssignment (apresentação, Fase C). */
     formAssignmentId: Types.ObjectId;
-    evaluatorId: Types.ObjectId;
-    round: number;
+    /** Membro avaliador; `null` quando a avaliação é de um externo (`external`). Exatamente um dos dois. */
+    evaluatorId: Types.ObjectId | null;
+    external?: IExternalEvaluator | null;
+    /** Avaliou por convite (magic link) com a própria conta: `evaluatorId` + origem do convite. */
+    invite?: { inviteId: Types.ObjectId; name?: string | null } | null;
     answers: IEvaluationAnswer[];
     /** Arquivos das questões `file_upload` (as respostas apontam para estes pelo `id`). */
     attachments?: IEvaluationAttachment[];
@@ -119,12 +135,26 @@ export interface IEvaluation {
     scheduledAt?: Date | null;
     lockedAt?: Date | null;
     lockedById?: Types.ObjectId | null;
+    /** Quem marcou "não compareceu" e quando (gestão ou o próprio avaliador). */
+    noShowById?: Types.ObjectId | null;
+    noShowAt?: Date | null;
+    /** Origem do bloqueio — ver `EvaluationLockReason`. */
+    lockReason?: EvaluationLockReason | null;
+    /** `Form.revision` vigente no último envio (auditoria/relatórios). */
+    formRevision?: number | null;
+    /** Questões adicionadas por revisão DEPOIS do envio: ficam fora da nota (renormalização). Zera num novo envio. */
+    notApplicableQuestionIds?: string[];
     /** Descarte manual na consolidação (Fase B) — nunca automático. Só avaliação `completed`; fica fora de média/ranking/outlier. */
     discarded?: boolean;
     discardedAt?: Date | null;
     discardedById?: Types.ObjectId | null;
     /** Motivo interno do organizador — nunca exposto ao avaliador. */
     discardReason?: string | null;
+    /** Comentário geral escondido do público pela gestão (a nota continua pública). */
+    publicFeedbackHiddenAt?: Date | null;
+    /** Última reabertura pelo organizador; o motivo (opcional) é visível ao avaliador. */
+    reopenedAt?: Date | null;
+    reopenReason?: string | null;
     /** Marcadores internos dos avisos ao avaliador (#15 sessão abriu / #16 lembrete de pendências) — ver `evaluationReminders.service`. */
     availableNotifiedAt?: Date | null;
     pendingReminderSentAt?: Date | null;

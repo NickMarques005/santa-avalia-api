@@ -63,8 +63,8 @@ const assignment = (id: string, projectId: string, evaluators: string[]): LiveRa
   restrictedToSessionPeriod: true,
 });
 
-const evaluation = (formAssignmentId: string, evaluatorId: string, status: string, round = 1) =>
-  ({ formAssignmentId, evaluatorId, round, status }) as GeneralProjectsInput["evaluations"][number];
+const evaluation = (formAssignmentId: string, evaluatorId: string, status: string) =>
+  ({ formAssignmentId, evaluatorId, status }) as GeneralProjectsInput["evaluations"][number];
 
 describe("buildGeneralProjects", () => {
   const projects = [
@@ -150,15 +150,6 @@ describe("buildGeneralProjects", () => {
       evaluations: [],
     });
     expect(evaluatorCoverage.covered).toBe(0);
-  });
-
-  it("usa a rodada mais recente por vínculo × avaliador", () => {
-    const { distribution } = buildGeneralProjects({
-      projects: [{ id: "p1", isPublished: true }],
-      formAssignments: [assignment("a1", "p1", ["u1"])],
-      evaluations: [evaluation("a1", "u1", "not_evaluated", 1), evaluation("a1", "u1", "completed", 2)],
-    });
-    expect(distribution.find((bucket) => bucket.status === "completed")?.count).toBe(1);
   });
 
   it("evento sem projetos: tudo zerado, sem divisão por zero", () => {

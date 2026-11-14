@@ -4,11 +4,15 @@ import { firebaseAuthService } from "@resources/firebase";
 import { resolveLiveSession } from "@domains/sessions/internal/resolveLiveSession.internal.service";
 import { FormRepository } from "@domains/forms/repositories/form.repository";
 import { AcademicEventModel } from "@domains/events/models/event.model";
+import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
+import type { AcademicEvent } from "@app-types/features/event/event.types";
 
 export interface FormYjsAuthContext {
   uid: string; // usuário autenticado (via cookie de sessão do Firebase)
   formId: string; // formulário do tipo "event" que o usuário está tentando acessar
   eventId: string; // evento vinculado ao formulário, do qual o usuário deve ser membro
+  /** Mesma regra das rotas REST de edição de form (`canManageResources`). Sem ela: vê e tem presença, mas não edita. */
+  canEdit: boolean;
 }
 
 export type FormYjsAuthResult =
@@ -60,8 +64,8 @@ export async function authenticateFormYjsHandshake(request: IncomingMessage): Pr
 
   const eventId = String(form.eventId);
   const event = await AcademicEventModel.findById(eventId)
-    .select({ memberIds: 1, isDeleted: 1 })
-    .populate({ path: "memberIds", select: "_id uid" })
+    .select({ memberIds: 1, organizerIds: 1, "settings.roles": 1, isDeleted: 1 })
+    .populate({ path: "memberIds", select: "_id uid role" })
     .lean()
     .exec();
 
@@ -69,11 +73,20 @@ export async function authenticateFormYjsHandshake(request: IncomingMessage): Pr
     return { ok: false, status: 404, reason: "Evento não encontrado." };
   }
 
-  const members = (event as { memberIds?: Array<{ uid?: string }> }).memberIds ?? [];
+  const raw = event as { memberIds?: Array<{ _id?: unknown; uid?: string; role?: string }>; organizerIds?: unknown[]; settings?: unknown };
+  const members = raw.memberIds ?? [];
   const isMember = members.some((member) => member?.uid === uid);
   if (!isMember) {
     return { ok: false, status: 403, reason: "Usuário não é membro deste evento." };
   }
 
-  return { ok: true, context: { uid, formId, eventId } };
+  // Mesmo formato de membros que o `loadEvent` monta para `checkEventPermission`.
+  const organizerIds = new Set((raw.organizerIds ?? []).map(String));
+  const permissionEvent = {
+    members: members.map((member) => ({ uid: member.uid ?? "", role: member.role ?? "", isOrganizer: organizerIds.has(String(member._id)) })),
+    settings: raw.settings,
+  } as unknown as AcademicEvent;
+  const canEdit = checkEventPermission(permissionEvent, uid, "canManageResources");
+
+  return { ok: true, context: { uid, formId, eventId, canEdit } };
 }

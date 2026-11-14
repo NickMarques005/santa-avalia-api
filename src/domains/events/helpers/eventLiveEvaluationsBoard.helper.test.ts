@@ -29,7 +29,6 @@ const summary = (formAssignmentId: string, evaluatorId: string, status: Evaluati
   projectId: "p",
   formAssignmentId,
   evaluatorId,
-  round: 1,
   status,
   scheduledAt: null,
   lockedAt: null,

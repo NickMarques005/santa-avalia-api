@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Autosave/submit/gestão com o Mongo e o Socket.IO SUBSTITUÍDOS. Prova as regras das Fases 3a/4a-1:
@@ -41,6 +41,12 @@ const state = vi.hoisted(() => ({
   syncDeleted: [] as { assignmentId: string; evaluatorIds: string[] }[],
   syncScheduleUpdates: [] as { assignmentId: string; evaluatorId: string; scheduledAt: Date | null }[],
   syncUpdatedDocs: [] as any[], // o que `updateScheduledAt…` devolve (avaliações ainda abertas do avaliador)
+  presentation: null as Record<string, any> | null,
+}));
+
+vi.mock("@domains/presentations/helpers/presentationEvaluationAccess.helper", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loadPresentationEvaluationContext: vi.fn(async () => state.presentation),
 }));
 
 vi.mock("../models/evaluation.model", () => ({
@@ -179,6 +185,7 @@ vi.mock("../repositories/evaluations.repository", () => ({
       state.managementCalls.push("lock");
       return { ...state.evaluation, id: "eval-1", lockedAt: new Date() };
     }),
+    relockIfFormRevisionPaused: vi.fn(async () => null),
     unlockEvaluation: vi.fn(async (_id: string, reopenTo?: string) => {
       state.managementCalls.push("unlock");
       state.unlockArgs.push(reopenTo);
@@ -196,7 +203,6 @@ vi.mock("../repositories/evaluations.repository", () => ({
         evaluatorId: EVALUATOR_ID,
         projectId: "project-1",
         formAssignmentId: "fa-1",
-        round: 1,
         status: updates.status ?? state.evaluation?.status,
         answers: updates.answers ?? [],
         generalFeedback: updates.generalFeedback,
@@ -241,12 +247,15 @@ import {
   lockEvaluationService,
   markNoShowService,
   restoreDiscardedEvaluationService,
+  undoNoShowService,
   submitEvaluationService,
   syncEvaluationsAfterAssignmentEdit,
   unlockEvaluationService,
   updateEvaluationAnswersService,
 } from "./evaluation.service";
 import { checkMainTaskProgressIfPending } from "@domains/events/services/eventMainTasks.service";
+import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
+import { EvaluationsRepository } from "../repositories/evaluations.repository";
 
 const answers = [{ questionId: "q1", sectionId: "s1", questionType: "text", answer: SECRET }];
 
@@ -334,9 +343,28 @@ describe("guarda de evento no autosave/submit", () => {
 
   it("avaliação de apresentação (sem evento) não consulta evento", async () => {
     state.evaluation = { ...state.evaluation, contextType: "presentation", eventId: null };
+    state.presentation = { status: "in_progress", creatorId: "other", participants: [{ userId: EVALUATOR_ID }] };
 
     await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).resolves.toBeDefined();
     expect(state.eventLookups).toBe(0);
+  });
+
+  it.each([
+    ["draft", "PRESENTATION_NOT_STARTED", 409],
+    ["finished", "PRESENTATION_FINISHED", 409],
+  ])("apresentação %s não aceita autosave (%s)", async (status, code, statusCode) => {
+    state.evaluation = { ...state.evaluation, contextType: "presentation", eventId: null };
+    state.presentation = { status, creatorId: EVALUATOR_ID, participants: [] };
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).rejects.toMatchObject({ code, statusCode });
+  });
+
+  it("quem saiu da apresentação não edita (403)", async () => {
+    state.evaluation = { ...state.evaluation, contextType: "presentation", eventId: null };
+    state.presentation = { status: "in_progress", creatorId: "other", participants: [{ userId: "other" }] };
+    await expect(updateEvaluationAnswersService("eval-1", "uid-1", { answers })).rejects.toMatchObject({
+      code: "EVALUATOR_NOT_PRESENTATION_MEMBER",
+      statusCode: 403,
+    });
   });
 
   it("evento encerrado é a causa informada mesmo com a avaliação bloqueada", async () => {
@@ -547,6 +575,7 @@ describe("nota final no envio (por modo)", () => {
   it("avaliação de apresentação (sem evento) não checa conquista de evento", async () => {
     state.form = formWith({ scoringMode: "enabled" });
     state.evaluation = { ...state.evaluation, contextType: "presentation", eventId: null };
+    state.presentation = { status: "in_progress", creatorId: EVALUATOR_ID, participants: [] };
     vi.mocked(checkMainTaskProgressIfPending).mockClear();
 
     await submitEvaluationService("eval-1", "uid-1", { answers: [rating(5)] });
@@ -606,6 +635,25 @@ describe("transições de gestão (lock / unlock-reabrir / no-show)", () => {
 
       expect(state.unlockArgs).toEqual([undefined]);
       expect(state.dispatched).toHaveLength(0);
+    });
+
+    it("pausada pela revisão do form ⇒ recusa (FORM_REVISION_PAUSED) e não mexe na avaliação", async () => {
+      state.evaluation = { ...state.evaluation, status: "in_progress", lockedAt: new Date(), lockReason: "form_revision" };
+
+      await expect(unlockEvaluationService("eval-1", "uid-org")).rejects.toMatchObject({ statusCode: 409, code: "FORM_REVISION_PAUSED" });
+      expect(state.unlockArgs).toHaveLength(0);
+    });
+
+    it("bloqueio manual com a revisão pausando ⇒ sai do manual e segue na pausa (o retorno já vem pausado)", async () => {
+      state.evaluation = { ...state.evaluation, status: "in_progress", lockedAt: new Date(), lockReason: "manual" };
+      const paused = { ...state.evaluation, id: "eval-1", lockedAt: new Date(), lockReason: "form_revision" };
+      vi.mocked(EvaluationsRepository.relockIfFormRevisionPaused).mockResolvedValueOnce(paused as any);
+
+      const out = await unlockEvaluationService("eval-1", "uid-org");
+
+      expect(state.unlockArgs).toEqual([undefined]);
+      expect(vi.mocked(EvaluationsRepository.relockIfFormRevisionPaused).mock.calls.at(-1)?.[0]).toMatchObject({ lockedAt: null });
+      expect(out.lockReason).toBe("form_revision");
     });
 
     it("completed ⇒ REABRE em in_progress (a nota é limpa no repositório) e avisa o avaliador (#17)", async () => {
@@ -899,7 +947,7 @@ describe("#14 — avaliador designado a projeto publicado com o evento em andame
     expect(state.dispatched[0]).toMatchObject({
       type: "event",
       trigger: "evaluation_assigned",
-      message: 'Você foi designado para avaliar "Projeto" em "Feira de Ciências".',
+      message: 'Você foi designado para avaliar **Projeto** em **Feira de Ciências**.',
       content: { eventId: EVENT_ID, eventName: "Feira de Ciências", metadata: { projectId: "project-1" } },
     });
     expect(state.dispatched[0].dedupeKey).toMatch(/^evaluation-assigned:507f1f77bcf86cd799439022:project-1:u-[12]$/);
@@ -1256,7 +1304,6 @@ describe("vínculo editado com o projeto publicado (syncEvaluationsAfterAssignme
     formId: "form-1",
     formAssignmentId: "fa-1",
     evaluatorId,
-    round: 1,
     status: "available",
     answers: [],
   });
@@ -1273,7 +1320,7 @@ describe("vínculo editado com o projeto publicado (syncEvaluationsAfterAssignme
     expect(state.dispatched[0]).toMatchObject({
       userId: "u-1",
       trigger: "evaluation_schedule_changed",
-      message: 'O horário da sua avaliação de "Projeto" em "Feira de Ciências" agora é 10/10 às 15:30.',
+      message: 'O horário da sua avaliação de **Projeto** em **Feira de Ciências** agora é 10/10 às 15:30.',
     });
     expect(state.progressCalls).toContain(EVENT_ID);
   });
@@ -1345,5 +1392,45 @@ describe("vínculo editado com o projeto publicado (syncEvaluationsAfterAssignme
 
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe("não compareceu pelo próprio avaliador", () => {
+  const asEvaluatorOnly = () => vi.mocked(checkEventPermission).mockReturnValue(false);
+  afterEach(() => vi.mocked(checkEventPermission).mockReturnValue(true));
+
+  it("avaliador (sem gestão) marca a própria avaliação aberta e fica registrado quem marcou", async () => {
+    asEvaluatorOnly();
+    await markNoShowService("eval-1", "uid-1");
+    expect(state.managementCalls).toEqual(["no-show"]);
+    expect(String(vi.mocked(EvaluationsRepository.setEvaluationNoShow).mock.calls.at(-1)?.[1])).toBe(EVALUATOR_ID);
+  });
+
+  it("avaliação bloqueada pela gestão: o avaliador não marca", async () => {
+    asEvaluatorOnly();
+    state.evaluation = { ...state.evaluation, lockedAt: new Date(), lockReason: "manual" };
+    await expect(markNoShowService("eval-1", "uid-1")).rejects.toMatchObject({ statusCode: 409 });
+    expect(state.managementCalls).toEqual([]);
+  });
+
+  it("avaliação de OUTRO avaliador, sem gestão: 403", async () => {
+    asEvaluatorOnly();
+    state.requesterOid = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    await expect(markNoShowService("eval-1", "uid-2")).rejects.toMatchObject({ statusCode: 403 });
+    expect(state.managementCalls).toEqual([]);
+  });
+
+  it("desfazer: quem marcou volta a avaliação para disponível", async () => {
+    state.evaluation = { ...state.evaluation, status: "no_show", noShowById: EVALUATOR_ID, noShowAt: new Date() };
+    state.managedEvent = { ...state.managedEvent, memberIds: [EVALUATOR_ID], organizerIds: [] };
+    await undoNoShowService("eval-1", "uid-1");
+    expect(state.unlockArgs).toEqual(["available"]);
+  });
+
+  it("desfazer o que a gestão marcou: 403 e nada muda", async () => {
+    state.evaluation = { ...state.evaluation, status: "no_show", noShowById: "bbbbbbbbbbbbbbbbbbbbbbbb", noShowAt: new Date() };
+    state.managedEvent = { ...state.managedEvent, memberIds: [EVALUATOR_ID], organizerIds: [] };
+    await expect(undoNoShowService("eval-1", "uid-1")).rejects.toMatchObject({ statusCode: 403, code: "NO_SHOW_UNDO_FORBIDDEN" });
+    expect(state.unlockArgs).toEqual([]);
   });
 });

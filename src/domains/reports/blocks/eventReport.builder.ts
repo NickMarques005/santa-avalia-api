@@ -52,7 +52,6 @@ export interface EventEvaluationRecord {
     projectId: string;
     evaluatorId: string;
     formId: string;
-    round: number;
     finalGrade: number | null;
     finalPercentage: number | null;
     discarded: boolean;
@@ -208,14 +207,13 @@ export const buildEventReportSections = (input: EventReportInput, requested: str
                     project: projectNames.get(record.projectId) ?? "Projeto removido",
                     evaluator: label(record.evaluatorId),
                     form: input.references.get(record.formId)?.title?.trim() || "Formulário",
-                    round: record.round,
                     status: record.discarded ? "Descartada" : record.finalPercentage === null ? "Sem nota" : "Válida",
                     grade: record.finalGrade,
                     percent: record.finalPercentage,
                     // A hora do envio identificaria quem avaliou num evento anônimo.
                     submittedAt: anonymous ? null : record.submittedAt,
                 }))
-                .sort((a, b) => collator(a.project, b.project) || collator(a.evaluator, b.evaluator) || collator(a.form, b.form) || a.round - b.round);
+                .sort((a, b) => collator(a.project, b.project) || collator(a.evaluator, b.evaluator) || collator(a.form, b.form));
 
             return {
                 id: definition.id,
@@ -227,7 +225,6 @@ export const buildEventReportSections = (input: EventReportInput, requested: str
                             { key: "project", label: "Projeto", weight: 3 },
                             { key: "evaluator", label: "Avaliador", weight: 2.2 },
                             { key: "form", label: "Formulário", weight: 2.5 },
-                            { key: "round", label: "Rodada", kind: "integer", align: "right", weight: 0.8 },
                             { key: "status", label: "Situação", weight: 1.2 },
                             { key: "grade", label: "Nota", kind: "score", align: "right", weight: 0.8 },
                             { key: "percent", label: "Percentual", kind: "percent", align: "right", weight: 1 },

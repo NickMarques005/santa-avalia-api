@@ -25,14 +25,17 @@ const state = vi.hoisted(() => ({
   assignment: null as any,
   sessionAssignment: null as any,
   session: null as any,
-  round: [] as any[],
+  assignmentEvaluations: [] as any[],
   projectSelect: "" as string,
+  presentation: null as any,
+  presentationProject: null as any,
+  pairEvaluations: [] as any[],
 }));
 
 vi.mock("../repositories/evaluations.repository", () => ({
   EvaluationsRepository: {
     findEvaluationById: vi.fn(async () => state.evaluation),
-    findStatusesByFormAssignmentAndRound: vi.fn(async () => state.round),
+    findStatusesByFormAssignment: vi.fn(async () => state.assignmentEvaluations),
   },
 }));
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({ resolveUserObjectId: vi.fn(async () => state.requesterOid) }));
@@ -59,6 +62,22 @@ vi.mock("@domains/eventSessions/repositories/eventSession.repository", () => ({
   EventSessionRepository: { findById: vi.fn(async () => state.session) },
 }));
 
+vi.mock("@domains/presentations/helpers/presentationEvaluationAccess.helper", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  loadPresentationEvaluationContext: vi.fn(async () => state.presentation),
+}));
+vi.mock("@domains/presentations/models/presentation-project.model", () => ({
+  PresentationProjectModel: { findById: vi.fn(() => ({ select: () => ({ lean: async () => state.presentationProject }) })) },
+}));
+vi.mock("../models/evaluation.model", () => ({
+  EvaluationModel: { find: vi.fn(() => ({ select: () => ({ lean: async () => state.pairEvaluations }) })) },
+}));
+vi.mock("@domains/users/models/user.model", () => ({
+  UserModel: {
+    find: vi.fn(() => ({ select: () => ({ lean: async () => [{ _id: EVALUATOR, name: "Ana", avatar: null, role: "avaliador" }] }) })),
+  },
+}));
+
 import { getEvaluationDetailService } from "./evaluationDetail.service";
 
 const minutesFromNow = (m: number) => new Date(Date.now() + m * 60_000);
@@ -72,7 +91,6 @@ beforeEach(() => {
     projectId: PROJECT_ID,
     formAssignmentId: FA_ID,
     evaluatorId: EVALUATOR,
-    round: 1,
     status: "in_progress",
     answers: [{ questionId: "q1", answer: "ok" }],
     lockedAt: null,
@@ -117,7 +135,7 @@ beforeEach(() => {
   };
   state.sessionAssignment = null;
   state.session = null;
-  state.round = [
+  state.assignmentEvaluations = [
     { evaluatorId: EVALUATOR, status: "in_progress" },
     { evaluatorId: OTHER_EVALUATOR, status: "completed", discarded: false },
   ];
@@ -127,8 +145,8 @@ describe("o próprio avaliador", () => {
   it("recebe o bundle completo e é marcado como avaliador (não gerencia)", async () => {
     const bundle = await getEvaluationDetailService(OID(100), "uid-ana");
 
-    expect(bundle.viewer).toEqual({ isEvaluator: true, canManage: false, canViewProjectResult: false, projectResultAccess: "not_released" });
-    expect(bundle.evaluation).toMatchObject({ id: OID(100), status: "in_progress", round: 1 });
+    expect(bundle.viewer).toEqual({ isEvaluator: true, canManage: false, canViewProjectResult: false, projectResultAccess: "not_released", canUndoNoShow: false });
+    expect(bundle.evaluation).toMatchObject({ id: OID(100), status: "in_progress" });
     expect(bundle.form).toMatchObject({ id: FORM_ID, title: "Rubrica", sections: [{ id: "s1", content: [] }] });
     expect(bundle.event).toMatchObject({ id: EVENT_ID, name: "Feira de Ciências", slug: "feira" });
     expect(bundle.project).toMatchObject({ id: PROJECT_ID, name: "Horta Solar", imageUrl: "https://img", isPublished: true });
@@ -267,7 +285,7 @@ describe("quem gerencia avaliações do evento", () => {
   it("vê todos os avaliadores, com pesos e o progresso de cada um; `edit` é null (não edita pela avaliação de outro)", async () => {
     const bundle = await getEvaluationDetailService(OID(100), "uid-org");
 
-    expect(bundle.viewer).toEqual({ isEvaluator: false, canManage: true, canViewProjectResult: true, projectResultAccess: "released" });
+    expect(bundle.viewer).toEqual({ isEvaluator: false, canManage: true, canViewProjectResult: true, projectResultAccess: "released", canUndoNoShow: false });
     expect(bundle.edit).toBeNull();
     expect(bundle.assignedEvaluators.map((e) => [e.userId, e.hasCompleted, e.consolidationWeight])).toEqual([
       [EVALUATOR, false, 70],
@@ -289,7 +307,7 @@ describe("quem gerencia avaliações do evento", () => {
 
     const bundle = await getEvaluationDetailService(OID(100), "uid-org");
 
-    expect(bundle.viewer).toEqual({ isEvaluator: true, canManage: true, canViewProjectResult: true, projectResultAccess: "released" });
+    expect(bundle.viewer).toEqual({ isEvaluator: true, canManage: true, canViewProjectResult: true, projectResultAccess: "released", canUndoNoShow: false });
     expect(bundle.edit).toMatchObject({ allowed: false, code: "EVALUATION_DISCARDED" });
     expect(bundle.evaluation).toMatchObject({ discardReason: "motivo interno" });
     expect(bundle.assignedEvaluators).toHaveLength(2);
@@ -318,14 +336,51 @@ describe("recusas", () => {
     }
   });
 
-  it("avaliação de apresentação (Fase C) ⇒ 400", async () => {
-    state.evaluation = { ...state.evaluation, contextType: "presentation", eventId: null };
+  it("avaliação de apresentação de outra pessoa ⇒ 403 (só o próprio avaliador abre)", async () => {
+    usePresentation("in_progress");
+    state.requesterOid = OTHER_EVALUATOR;
+    await expect(getEvaluationDetailService(OID(100), "uid-outro")).rejects.toMatchObject({ statusCode: 403 });
+  });
+});
 
-    await expect(getEvaluationDetailService(OID(100), "uid-ana")).rejects.toMatchObject({ statusCode: 400 });
+describe("avaliação de apresentação", () => {
+  it("devolve o bundle sem evento, com a apresentação e o avaliador do par", async () => {
+    usePresentation("in_progress");
+    const bundle = await getEvaluationDetailService(OID(100), "uid-ana");
+    expect(bundle.event).toBeNull();
+    expect((bundle as any).presentation).toMatchObject({ name: "Banca", status: "in_progress" });
+    expect(bundle.project).toMatchObject({ name: "App", eventId: null });
+    expect(bundle.teamMembers).toEqual([{ id: "member-0", name: "Bia", avatar: null, isLeader: true }]);
+    expect(bundle.assignedEvaluators).toEqual([expect.objectContaining({ userId: EVALUATOR, name: "Ana" })]);
+    expect(bundle.edit).toMatchObject({ allowed: true });
+  });
+
+  it.each([
+    ["draft", "PRESENTATION_NOT_STARTED"],
+    ["finished", "PRESENTATION_FINISHED"],
+  ])("apresentação %s ⇒ somente leitura (%s)", async (status, code) => {
+    usePresentation(status);
+    const bundle = await getEvaluationDetailService(OID(100), "uid-ana");
+    expect(bundle.edit).toMatchObject({ allowed: false, code });
+  });
+
+  it("quem saiu da apresentação ⇒ somente leitura", async () => {
+    usePresentation("in_progress");
+    state.presentation.creatorId = ORGANIZER;
+    state.presentation.participants = [{ userId: ORGANIZER }];
+    const bundle = await getEvaluationDetailService(OID(100), "uid-ana");
+    expect(bundle.edit).toMatchObject({ allowed: false, code: "EVALUATOR_NOT_PRESENTATION_MEMBER" });
   });
 });
 
 /** Restaura os fixtures entre as iterações de um mesmo `it` (o `beforeEach` só roda entre testes). */
+function usePresentation(status: string) {
+  state.evaluation = { ...state.evaluation, contextType: "presentation", eventId: null, presentationId: OID(50) };
+  state.presentation = { _id: OID(50), name: "Banca", status, creatorId: ORGANIZER, participants: [{ userId: ORGANIZER }, { userId: EVALUATOR }] };
+  state.presentationProject = { _id: PROJECT_ID, name: "App", groupMembers: [{ name: "Bia", isLeader: true }] };
+  state.pairEvaluations = [{ evaluatorId: EVALUATOR, status: "in_progress" }];
+}
+
 function beforeEachReset() {
   state.evaluation = {
     _id: OID(100),
@@ -335,7 +390,6 @@ function beforeEachReset() {
     projectId: PROJECT_ID,
     formAssignmentId: FA_ID,
     evaluatorId: EVALUATOR,
-    round: 1,
     status: "in_progress",
     answers: [],
   };

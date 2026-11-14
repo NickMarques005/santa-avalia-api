@@ -16,7 +16,6 @@ const evaluation = (evaluatorId: string, status: EvaluationStatus): LiveEvaluati
   projectId: "p1",
   formAssignmentId: "fa1",
   evaluatorId,
-  round: 1,
   status,
   scheduledAt: null,
   lockedAt: null,

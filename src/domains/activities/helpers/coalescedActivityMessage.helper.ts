@@ -1,5 +1,5 @@
 import { ActivityActor, EventActivityKind } from "@app-types/features/activity/activity.types";
-import { bold } from "./activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 /**
  * Kinds incrementais/contínuos (autosave) sujeitos à coalescência de sessão
@@ -29,17 +29,17 @@ const pluralize = (count: number, singular: string, plural: string): string => (
 
 const TEMPLATES: Partial<Record<EventActivityKind, MessageTemplate>> = {
   "form-updated": {
-    open: ({ label, actorName }) => `Formulário ${bold(label)} está sendo editado por ${actorName}.`,
+    open: ({ label, actorName }) => `Formulário ${bold(label)} está sendo editado por ${bold(actorName)}.`,
     closed: ({ label, count, contributorsLabel }) =>
       `Formulário ${bold(label)} foi atualizado (${count} ${pluralize(count, "edição", "edições")}) por ${contributorsLabel}.`,
   },
   "form-builder-updated": {
-    open: ({ label, actorName }) => `Formulário ${bold(label)} está sendo editado por ${actorName}.`,
+    open: ({ label, actorName }) => `Formulário ${bold(label)} está sendo editado por ${bold(actorName)}.`,
     closed: ({ label, count, contributorsLabel }) =>
       `Formulário ${bold(label)} foi atualizado (${count} ${pluralize(count, "edição", "edições")}) por ${contributorsLabel}.`,
   },
   "event-settings-updated": {
-    open: ({ label, actorName }) => `As configurações do evento ${bold(label)} estão sendo editadas por ${actorName}.`,
+    open: ({ label, actorName }) => `As configurações do evento ${bold(label)} estão sendo editadas por ${bold(actorName)}.`,
     closed: ({ label, count, contributorsLabel }) =>
       `As configurações do evento ${bold(label)} foram atualizadas (${count} ${pluralize(count, "vez", "vezes")}) por ${contributorsLabel}.`,
   },
@@ -47,7 +47,7 @@ const TEMPLATES: Partial<Record<EventActivityKind, MessageTemplate>> = {
 
 const contributorsToLabel = (contributors: ActivityActor[] | undefined, fallback?: ActivityActor): string => {
   const source = contributors && contributors.length > 0 ? contributors : fallback ? [fallback] : [];
-  const names = source.map((c) => c.name);
+  const names = source.map((c) => bold(c.name));
   if (names.length === 0) return "alguém";
   if (names.length === 1) return names[0];
   if (names.length === 2) return `${names[0]} e ${names[1]}`;

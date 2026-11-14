@@ -1,5 +1,7 @@
 import { Types } from "mongoose";
 import { EvaluationModel } from "../models/evaluation.model";
+import { FormModel } from "@domains/forms/models/form.model";
+import { EVALUATOR_KEY_EXPR, MEMBER_EVALUATIONS_FILTER } from "../utils/evaluatorIdentity.helper";
 import {
     EvaluationContextType,
     EvaluationGradeSource,
@@ -8,21 +10,57 @@ import {
     IEvaluationAnswer,
 } from "@app-types/models/evaluation.model.types";
 
-export const createEvaluation = (payload: Partial<IEvaluation> & { createdBy?: Types.ObjectId | null }) =>
-    EvaluationModel.create(payload);
+type NewEvaluationPayload = Partial<IEvaluation> & { createdBy?: Types.ObjectId | null };
 
 /**
- * Bulk-create usado pelo gatilho `event-start` (4.1) e por abertura de round
- * (4.2) — `ordered: false` para que 1 duplicata (índice único
- * formAssignmentId+evaluatorId+round, ex: reentrância do worker) não aborte
- * o restante do lote.
+ * Avaliação criada enquanto a revisão do form pausa as respostas já nasce na pausa (`lockReason: "form_revision"`) —
+ * senão o avaliador responderia a versão antiga. Fonte única para todo ponto de criação (vínculo, claim, convite externo).
+ */
+type PausablePayload = { formId?: unknown; status?: string; lockedAt?: Date | null };
+export const withFormRevisionPause = async <T extends PausablePayload>(payloads: T[]): Promise<T[]> => {
+    const isPausable = (p: T) => !p.lockedAt && !!p.formId && (!p.status || (REVISION_PAUSABLE_STATUSES as string[]).includes(p.status));
+    const formIds = [...new Set(payloads.filter(isPausable).map((p) => String(p.formId)))];
+    if (formIds.length === 0) return payloads;
+    const paused = await FormModel.find({ _id: { $in: formIds }, "revisionState.pauseResponses": true })
+        .select("_id revisionState.startedById")
+        .lean()
+        .exec();
+    if (paused.length === 0) return payloads;
+    const startedBy = new Map(paused.map((form) => [String(form._id), form.revisionState?.startedById ?? null]));
+    const now = new Date();
+    return payloads.map((p) =>
+        isPausable(p) && startedBy.has(String(p.formId))
+            ? { ...p, lockedAt: now, lockedById: startedBy.get(String(p.formId)) ?? null, lockReason: "form_revision" as const }
+            : p,
+    );
+};
+
+/** Avaliação que voltou a ficar aberta (desbloqueio manual/reabertura) com a revisão ainda pausando: a pausa continua. */
+export const relockIfFormRevisionPaused = async (evaluation: { _id: unknown; formId?: unknown; status?: string; lockedAt?: Date | null }) => {
+    const [paused] = await withFormRevisionPause([{ formId: evaluation.formId, status: evaluation.status, lockedAt: evaluation.lockedAt ?? null }]);
+    if (!paused.lockedAt) return null;
+    const { lockedById, lockReason } = paused as typeof paused & Pick<IEvaluation, "lockedById" | "lockReason">;
+    return EvaluationModel.findOneAndUpdate(
+        { _id: evaluation._id, lockedAt: null },
+        { $set: { lockedAt: paused.lockedAt, lockedById, lockReason } },
+        { new: true },
+    );
+};
+
+export const createEvaluation = async (payload: NewEvaluationPayload) =>
+    EvaluationModel.create((await withFormRevisionPause([payload]))[0]);
+
+/**
+ * Bulk-create usado pelo gatilho `event-start` e pela publicação de projeto —
+ * `ordered: false` para que 1 duplicata (índice único formAssignmentId+evaluatorId,
+ * ex: reentrância do worker) não aborte o restante do lote.
  */
 export const createManyEvaluations = async (
-    payloads: (Partial<IEvaluation> & { createdBy?: Types.ObjectId | null })[],
+    payloads: NewEvaluationPayload[],
 ) => {
     if (payloads.length === 0) return [];
     try {
-        return await EvaluationModel.insertMany(payloads, { ordered: false });
+        return await EvaluationModel.insertMany(await withFormRevisionPause(payloads), { ordered: false });
     } catch (err: any) {
         // BulkWriteError com writeErrors parciais — mongoose ainda expõe os docs
         // inseridos com sucesso em `insertedDocs`.
@@ -58,7 +96,6 @@ export interface FindEvaluationsPagedOpts {
      * o service resolve quais ids casam; aqui vira "status gravado em `statuses` OU _id em `ids`". Vence `status`/`statuses`.
      */
     derivedMatch?: { statuses: EvaluationStatus[]; ids: string[] };
-    round?: number;
     page: number;
     limit: number;
 }
@@ -66,7 +103,7 @@ export interface FindEvaluationsPagedOpts {
 /** Filtros de escopo (tudo menos status/paginação) — compartilhado pela listagem e pela resolução do filtro derivado. */
 export type EvaluationScopeFilter = Pick<
     FindEvaluationsPagedOpts,
-    "eventId" | "presentationId" | "evaluatorId" | "projectId" | "formAssignmentId" | "contextType" | "round"
+    "eventId" | "presentationId" | "evaluatorId" | "projectId" | "formAssignmentId" | "contextType"
 >;
 
 const buildScopeQuery = (opts: EvaluationScopeFilter): Record<string, unknown> => {
@@ -77,7 +114,6 @@ const buildScopeQuery = (opts: EvaluationScopeFilter): Record<string, unknown> =
     if (opts.projectId) query.projectId = opts.projectId;
     if (opts.formAssignmentId) query.formAssignmentId = opts.formAssignmentId;
     if (opts.contextType) query.contextType = opts.contextType;
-    if (opts.round) query.round = opts.round;
     return query;
 };
 
@@ -145,11 +181,13 @@ export const getEvaluationsOverviewCounts = async (evaluatorId: string) => {
     const evaluatorObjectId = new Types.ObjectId(evaluatorId);
     const [statusRows, overdueCount] = await Promise.all([
         EvaluationModel.aggregate([
-            { $match: { evaluatorId: evaluatorObjectId } },
+            // Só evento: a lista de "Minhas avaliações" é de evento; avaliação de apresentação vive na página da apresentação.
+            { $match: { evaluatorId: evaluatorObjectId, contextType: "event" } },
             { $group: { _id: "$status", count: { $sum: 1 } } },
         ]),
         EvaluationModel.countDocuments({
             evaluatorId: evaluatorObjectId,
+            contextType: "event",
             status: { $nin: ["completed", "not_evaluated", "no_show"] },
             scheduledAt: { $ne: null, $lt: new Date() },
         }),
@@ -172,19 +210,26 @@ export const submitEvaluation = (
         finalGrade: number | null;
         finalPercentage: number | null;
         gradeSource: EvaluationGradeSource | null;
+        /** `Form.revision` vigente neste envio. */
+        formRevision?: number;
     },
 ) =>
     EvaluationModel.findByIdAndUpdate(
         id,
-        { $set: { ...updates, status: "completed" as EvaluationStatus, submittedAt: new Date() } },
+        // Novo envio responde o form inteiro: nada mais fica "não aplicável" (questões vindas de revisão).
+        { $set: { ...updates, status: "completed" as EvaluationStatus, submittedAt: new Date(), notApplicableQuestionIds: [] } },
         { new: true },
     );
 
-export const setEvaluationNoShow = (id: string) =>
-    EvaluationModel.findByIdAndUpdate(id, { $set: { status: "no_show" as EvaluationStatus } }, { new: true });
+export const setEvaluationNoShow = (id: string, noShowById: Types.ObjectId | null = null) =>
+    EvaluationModel.findByIdAndUpdate(
+        id,
+        { $set: { status: "no_show" as EvaluationStatus, noShowById, noShowAt: new Date() } },
+        { new: true },
+    );
 
 export const lockEvaluation = (id: string, lockedById: Types.ObjectId | null) =>
-    EvaluationModel.findByIdAndUpdate(id, { $set: { lockedAt: new Date(), lockedById } }, { new: true });
+    EvaluationModel.findByIdAndUpdate(id, { $set: { lockedAt: new Date(), lockedById, lockReason: "manual" } }, { new: true });
 
 /** Descarta da consolidação (decisão do organizador). O motivo é interno — nunca vai ao avaliador. */
 export const discardEvaluation = (id: string, discardedById: Types.ObjectId | null, reason?: string) =>
@@ -193,6 +238,10 @@ export const discardEvaluation = (id: string, discardedById: Types.ObjectId | nu
         { $set: { discarded: true, discardedAt: new Date(), discardedById, discardReason: reason?.trim() || null } },
         { new: true },
     );
+
+/** Esconde/mostra o comentário geral na página pública do projeto. */
+export const setPublicFeedbackHidden = (id: string, hidden: boolean) =>
+    EvaluationModel.findByIdAndUpdate(id, { $set: { publicFeedbackHiddenAt: hidden ? new Date() : null } }, { new: true });
 
 export const restoreDiscardedEvaluation = (id: string) =>
     EvaluationModel.findByIdAndUpdate(
@@ -203,37 +252,146 @@ export const restoreDiscardedEvaluation = (id: string) =>
 
 /**
  * Remove o bloqueio manual. Com `reopenTo` a avaliação também é REABERTA: o status volta para `reopenTo` e a nota
- * (`finalGrade/finalPercentage/gradeSource`) é limpa — o envio anterior deixa de valer até um novo envio.
+ * (`finalGrade/finalPercentage/gradeSource`) é limpa — o envio anterior deixa de valer até um novo envio. As respostas
+ * ficam. Reabrir uma ENVIADA (`in_progress`) registra `reopenedAt`/`reopenReason` (aviso ao avaliador).
  */
-export const unlockEvaluation = (id: string, reopenTo?: EvaluationStatus) =>
+export const unlockEvaluation = (id: string, reopenTo?: EvaluationStatus, reopenReason?: string) =>
     EvaluationModel.findByIdAndUpdate(
         id,
         {
             $set: {
                 lockedAt: null,
                 lockedById: null,
-                ...(reopenTo ? { status: reopenTo, submittedAt: null, finalGrade: null, finalPercentage: null, gradeSource: null } : {}),
+                lockReason: null,
+                ...(reopenTo
+                    ? { status: reopenTo, submittedAt: null, finalGrade: null, finalPercentage: null, gradeSource: null, noShowById: null, noShowAt: null }
+                    : {}),
+                ...(reopenTo === "in_progress" ? { reopenedAt: new Date(), reopenReason: reopenReason?.trim() || null } : {}),
             },
         },
         { new: true },
     );
 
-export const findEvaluationsByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
-    EvaluationModel.find({ formAssignmentId, round }).lean();
+// ─── Revisão do formulário (PLANO_REVISAO_FORM_EM_ANDAMENTO) ─────────────────────────────────────────────────────
 
-/** Só quem/status/descarte das avaliações do round (sem respostas) — alimenta o `hasCompleted` do bundle do detalhe. */
-export const findEvaluationStatusesByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
-    EvaluationModel.find({ formAssignmentId: new Types.ObjectId(formAssignmentId), round })
-        .select("evaluatorId status discarded")
+const REVISION_PAUSABLE_STATUSES: EvaluationStatus[] = ["scheduled", "available", "in_progress"];
+
+/**
+ * Pausa da revisão: bloqueia as avaliações ainda abertas do form que NÃO estão bloqueadas (um bloqueio manual fica
+ * como está e não é liberado pela revisão). Devolve os ids bloqueados agora.
+ */
+export const lockOpenEvaluationsForFormRevision = async (formId: string, lockedById: Types.ObjectId | null): Promise<string[]> => {
+    const query = {
+        formId: new Types.ObjectId(formId),
+        status: { $in: REVISION_PAUSABLE_STATUSES },
+        lockedAt: null,
+        discarded: { $ne: true },
+    };
+    const ids = (await EvaluationModel.find(query).select("_id").lean().exec()).map((doc) => doc._id);
+    if (ids.length === 0) return [];
+    await EvaluationModel.updateMany(
+        { _id: { $in: ids }, lockedAt: null },
+        { $set: { lockedAt: new Date(), lockedById, lockReason: "form_revision" } },
+    );
+    return ids.map(String);
+};
+
+/** Avaliações abertas (pausáveis) do form e quantas delas já estão bloqueadas por outro motivo — aviso ao abrir a revisão. */
+export const countPausableEvaluationsForForm = async (formId: string): Promise<{ open: number; alreadyLocked: number }> => {
+    const [row] = await EvaluationModel.aggregate<{ open: number; alreadyLocked: number }>([
+        { $match: { formId: new Types.ObjectId(formId), status: { $in: REVISION_PAUSABLE_STATUSES }, discarded: { $ne: true } } },
+        {
+            $group: {
+                _id: null,
+                open: { $sum: 1 },
+                alreadyLocked: { $sum: { $cond: [{ $eq: [{ $ifNull: ["$lockedAt", null] }, null] }, 0, 1] } },
+            },
+        },
+    ]).exec();
+    return { open: row?.open ?? 0, alreadyLocked: row?.alreadyLocked ?? 0 };
+};
+
+/** Libera SÓ a pausa da revisão (`lockReason: "form_revision"`). Devolve os ids liberados. */
+export const unlockFormRevisionLocks = async (formId: string): Promise<string[]> => {
+    const query = { formId: new Types.ObjectId(formId), lockReason: "form_revision" };
+    const ids = (await EvaluationModel.find(query).select("_id").lean().exec()).map((doc) => doc._id);
+    if (ids.length === 0) return [];
+    await EvaluationModel.updateMany(
+        { _id: { $in: ids }, lockReason: "form_revision" },
+        { $set: { lockedAt: null, lockedById: null, lockReason: null } },
+    );
+    return ids.map(String);
+};
+
+// ─── Projeto retirado do evento em andamento (PLANO_TRAVAS_RECURSOS_EVENTO) ──────────────────────────────────────
+
+/**
+ * Bloqueia as avaliações `in_progress` do projeto retirado. Um bloqueio manual fica como está; a pausa da revisão é
+ * substituída (publicar a revisão não pode liberar avaliação de projeto retirado). Devolve os ids bloqueados agora.
+ */
+export const lockStartedEvaluationsForProjectWithdrawal = async (projectId: string, lockedById: Types.ObjectId | null): Promise<string[]> => {
+    const query = {
+        projectId: new Types.ObjectId(projectId),
+        status: "in_progress" as EvaluationStatus,
+        discarded: { $ne: true },
+        lockReason: { $ne: "manual" },
+    };
+    const ids = (await EvaluationModel.find(query).select("_id").lean().exec()).map((doc) => doc._id);
+    if (ids.length === 0) return [];
+    await EvaluationModel.updateMany({ _id: { $in: ids } }, { $set: { lockedAt: new Date(), lockedById, lockReason: "project_unpublished" } });
+    return ids.map(String);
+};
+
+/** Libera SÓ o bloqueio da retirada (`lockReason: "project_unpublished"`). Devolve os ids liberados. */
+export const unlockProjectWithdrawalLocks = async (projectId: string): Promise<string[]> => {
+    const query = { projectId: new Types.ObjectId(projectId), lockReason: "project_unpublished" };
+    const ids = (await EvaluationModel.find(query).select("_id").lean().exec()).map((doc) => doc._id);
+    if (ids.length === 0) return [];
+    await EvaluationModel.updateMany(
+        { _id: { $in: ids }, lockReason: "project_unpublished" },
+        { $set: { lockedAt: null, lockedById: null, lockReason: null } },
+    );
+    return ids.map(String);
+};
+
+/** Tudo o que a revisão precisa das avaliações do form: uso das respostas (bloqueios) e dados para renotar. */
+export const findEvaluationsForFormRevision = (formId: string) =>
+    EvaluationModel.find({ formId: new Types.ObjectId(formId) })
+        .select("_id eventId projectId evaluatorId external invite status answers discarded finalPercentage notApplicableQuestionIds")
         .lean()
         .exec();
 
-export const countNonTerminalByFormAssignmentAndRound = (formAssignmentId: string, round: number) =>
-    EvaluationModel.countDocuments({
-        formAssignmentId,
-        round,
-        status: { $nin: ["completed", "not_evaluated", "no_show"] },
-    });
+/** Marca questões como "não aplicáveis" nas avaliações dadas (inócuo antes da revisão ir ao ar: o cálculo ignora ids desconhecidos). */
+export const addNotApplicableQuestions = (evaluationIds: string[], questionIds: string[]) =>
+    evaluationIds.length === 0 || questionIds.length === 0
+        ? Promise.resolve()
+        : EvaluationModel.updateMany(
+              { _id: { $in: evaluationIds.map((id) => new Types.ObjectId(id)) } },
+              { $addToSet: { notApplicableQuestionIds: { $each: questionIds } } },
+          ).then(() => undefined);
+
+/** Grava a nota renotada de cada avaliação enviada (uma operação por avaliação, num único bulkWrite). */
+export const setRescoredGrades = (
+    rows: { id: string; finalGrade: number | null; finalPercentage: number | null; gradeSource: EvaluationGradeSource | null }[],
+) =>
+    rows.length === 0
+        ? Promise.resolve()
+        : EvaluationModel.bulkWrite(
+              rows.map(({ id, ...grade }) => ({
+                  updateOne: { filter: { _id: new Types.ObjectId(id), status: "completed" }, update: { $set: grade } },
+              })),
+              { ordered: false },
+          ).then(() => undefined);
+
+export const findEvaluationsByIds = (ids: string[]) =>
+    ids.length === 0 ? Promise.resolve([]) : EvaluationModel.find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } }).lean().exec();
+
+/** Só quem/status/descarte das avaliações do vínculo (sem respostas) — alimenta o `hasCompleted` do bundle do detalhe. */
+export const findEvaluationStatusesByFormAssignment = (formAssignmentId: string) =>
+    EvaluationModel.find({ formAssignmentId: new Types.ObjectId(formAssignmentId) })
+        .select("evaluatorId external invite status discarded")
+        .lean()
+        .exec();
 
 /** O avaliador já ENVIOU alguma avaliação deste projeto no evento (base de "ver o resultado do projeto que avaliei"). */
 export const hasCompletedEvaluationOnProject = async (eventId: string, projectId: string, evaluatorId: string): Promise<boolean> =>
@@ -243,27 +401,6 @@ export const hasCompletedEvaluationOnProject = async (eventId: string, projectId
         evaluatorId: new Types.ObjectId(evaluatorId),
         status: "completed",
     }));
-
-export const findLatestRoundByFormAssignment = async (formAssignmentId: string): Promise<number> => {
-    const latest = await EvaluationModel.findOne({ formAssignmentId }).sort({ round: -1 }).select("round").lean();
-    return latest?.round ?? 0;
-};
-
-/** Resumo por round (contagens de status) — alimenta `GET .../rounds`. */
-export const aggregateRoundsSummaryByFormAssignment = (formAssignmentId: string) =>
-    EvaluationModel.aggregate([
-        { $match: { formAssignmentId: new Types.ObjectId(formAssignmentId) } },
-        {
-            $group: {
-                _id: "$round",
-                total: { $sum: 1 },
-                completed: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
-                notEvaluated: { $sum: { $cond: [{ $eq: ["$status", "not_evaluated"] }, 1, 0] } },
-                noShow: { $sum: { $cond: [{ $eq: ["$status", "no_show"] }, 1, 0] } },
-            },
-        },
-        { $sort: { _id: 1 } },
-    ]);
 
 /** Avaliações (não descartadas) do evento nos status dados — guarda de despublicação do evento. */
 export const countEvaluationsByEventAndStatuses = (eventId: string, statuses: EvaluationStatus[]) =>
@@ -327,18 +464,20 @@ export const findProjectIdsWithFeedback = async (eventId: string): Promise<strin
     return ids.map((id) => String(id));
 };
 
-/** ids (string) dos avaliadores com ao menos 1 avaliação (não descartada) no evento — destinatários dos avisos de ciclo de vida. */
+/** ids (string) dos avaliadores MEMBROS com ao menos 1 avaliação (não descartada) no evento — destinatários dos avisos de ciclo de vida. */
 export const findEvaluatorIdsByEvent = async (eventId: string): Promise<string[]> => {
     const ids = await EvaluationModel.distinct("evaluatorId", {
         eventId: new Types.ObjectId(eventId),
         discarded: { $ne: true },
+        ...MEMBER_EVALUATIONS_FILTER,
     }).exec();
     return ids.map((id) => String(id));
 };
 
 /**
  * Contagem de avaliações do evento nos status dados, por (avaliador, status) — 1 aggregate pro evento inteiro.
- * Alimenta o "falta pouco" (#10) e o resumo de pendências de encerrar/cancelar.
+ * Alimenta o "falta pouco" (#10) e o resumo de pendências de encerrar/cancelar. Só MEMBROS: o rascunho de um
+ * avaliador externo não é pendência esperada (e ele não recebe notificação in-app).
  */
 export const countEvaluationsByEvaluatorAndStatusForEvent = async (
     eventId: string,
@@ -350,6 +489,7 @@ export const countEvaluationsByEvaluatorAndStatusForEvent = async (
                 eventId: new Types.ObjectId(eventId),
                 status: { $in: statuses },
                 discarded: { $ne: true },
+                ...MEMBER_EVALUATIONS_FILTER,
             },
         },
         { $group: { _id: { evaluatorId: "$evaluatorId", status: "$status" }, count: { $sum: 1 } } },
@@ -372,11 +512,11 @@ export const aggregateEvaluationStatusByProjectForEvent = async (
     return rows.map((row) => ({ projectId: String(row._id.projectId), status: row._id.status, count: row.count }));
 };
 
-/** Avaliadores distintos com ao menos uma avaliação (não descartada) no evento. */
+/** Avaliadores distintos com ao menos uma avaliação (não descartada) no evento — cada convite externo conta como 1. */
 export const countDistinctEvaluatorsForEvent = async (eventId: string): Promise<number> => {
     const rows = await EvaluationModel.aggregate<{ n: number }>([
         { $match: { eventId: new Types.ObjectId(eventId), discarded: { $ne: true } } },
-        { $group: { _id: "$evaluatorId" } },
+        { $group: { _id: EVALUATOR_KEY_EXPR } },
         { $count: "n" },
     ]);
     return rows[0]?.n ?? 0;
@@ -477,6 +617,38 @@ export const aggregateResponsesSummaryByForms = async (
     };
 };
 
+/**
+ * Progresso por avaliador no evento (avaliações não descartadas): total e concluídas, agrupado por membro ou convite
+ * externo. `externalName` só vem para o externo (o nome do membro vem do User). Alimenta o pós-evento.
+ */
+export const aggregateEvaluatorProgressForEvent = (eventId: string) =>
+    EvaluationModel.aggregate<{ evaluatorId: Types.ObjectId | null; inviteId: Types.ObjectId | null; externalName: string | null; total: number; completed: number; lastSubmittedAt: Date | null }>([
+        { $match: { eventId: new Types.ObjectId(eventId), discarded: { $ne: true } } },
+        {
+            $group: {
+                _id: EVALUATOR_KEY_EXPR,
+                evaluatorId: { $first: "$evaluatorId" },
+                inviteId: { $first: "$external.inviteId" },
+                externalName: { $first: "$external.name" },
+                total: { $sum: 1 },
+                completed: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
+                lastSubmittedAt: { $max: "$submittedAt" },
+            },
+        },
+        { $match: { _id: { $ne: null } } },
+    ]);
+
+/** Avaliações (não descartadas) de 1 avaliador no evento com a nota que ELE deu — "Sua participação" do pós-evento. */
+export const findOwnEvaluationsWithGradeForEvent = (eventId: string, evaluatorId: string) =>
+    EvaluationModel.find({
+        eventId: new Types.ObjectId(eventId),
+        evaluatorId: new Types.ObjectId(evaluatorId),
+        discarded: { $ne: true },
+    })
+        .select("projectId formId status finalGrade finalPercentage")
+        .lean()
+        .exec();
+
 /** Avaliações CONCLUÍDAS de 1 avaliador no evento, por projeto — estatísticas pessoais do live. */
 export const aggregateCompletedByProjectForEvaluator = async (
     eventId: string,
@@ -505,7 +677,7 @@ export const findEvaluationSummariesByEvent = (eventId: string, opts: { evaluato
     if (opts.evaluatorId) query.evaluatorId = new Types.ObjectId(opts.evaluatorId);
     if (opts.statuses?.length) query.status = { $in: opts.statuses };
     return EvaluationModel.find(query)
-        .select("contextType eventId formId projectId formAssignmentId evaluatorId round status scheduledAt lockedAt lockedById startedLate createdAt updatedAt")
+        .select("contextType eventId formId projectId formAssignmentId evaluatorId external invite status scheduledAt lockedAt lockedById lockReason startedLate createdAt updatedAt")
         .lean()
         .exec();
 };
@@ -628,7 +800,35 @@ export const closeInProgressEvaluationsByEvaluatorForEvent = async (eventId: str
     return result.modifiedCount;
 };
 
+/**
+ * Busca global: avaliações (não descartadas) dos projetos que bateram com o termo, só as do próprio avaliador
+ * ou as de eventos que ele gerencia (`canManageEvaluations`, resolvido por quem chama).
+ */
+export const findEvaluationsForSearch = async (opts: {
+    projectIds: string[];
+    evaluatorId: string;
+    managedEventIds: string[];
+    limit: number;
+}) => {
+    if (opts.projectIds.length === 0) return [];
+    const access: Record<string, unknown>[] = [{ evaluatorId: new Types.ObjectId(opts.evaluatorId) }];
+    if (opts.managedEventIds.length > 0) {
+        access.push({ eventId: { $in: opts.managedEventIds.map((id) => new Types.ObjectId(id)) } });
+    }
+    return EvaluationModel.find({
+        projectId: { $in: opts.projectIds.map((id) => new Types.ObjectId(id)) },
+        discarded: { $ne: true },
+        $or: access,
+    })
+        .sort({ scheduledAt: -1, _id: -1 })
+        .limit(opts.limit)
+        .select("projectId eventId evaluatorId")
+        .lean()
+        .exec();
+};
+
 export const EvaluationsRepository = {
+    findForSearch: findEvaluationsForSearch,
     countByFormAssignmentsAndStatuses: countEvaluationsByFormAssignmentsAndStatuses,
     countByFormAndStatuses: countEvaluationsByFormAndStatuses,
     findEvaluatorIdsByEvent,
@@ -638,6 +838,8 @@ export const EvaluationsRepository = {
     countDistinctEvaluatorsForEvent,
     aggregateCompletedByProjectForEvaluator,
     findSummariesByEvent: findEvaluationSummariesByEvent,
+    aggregateEvaluatorProgressForEvent,
+    findOwnEvaluationsWithGradeForEvent,
     findFormAssignmentIdsWithStatuses: findFormAssignmentIdsWithEvaluationStatuses,
     deleteByProjectAndStatuses: deleteEvaluationsByProjectAndStatuses,
     deleteByEventAndStatuses: deleteEvaluationsByEventAndStatuses,
@@ -666,12 +868,40 @@ export const EvaluationsRepository = {
     setEvaluationNoShow,
     lockEvaluation,
     unlockEvaluation,
+    lockOpenEvaluationsForFormRevision,
+    countPausableEvaluationsForForm,
+    relockIfFormRevisionPaused,
+    unlockFormRevisionLocks,
+    lockStartedEvaluationsForProjectWithdrawal,
+    unlockProjectWithdrawalLocks,
+    findEvaluationsForFormRevision,
+    addNotApplicableQuestions,
+    setRescoredGrades,
+    findEvaluationsByIds,
     discardEvaluation,
     restoreDiscardedEvaluation,
-    findEvaluationsByFormAssignmentAndRound,
-    findStatusesByFormAssignmentAndRound: findEvaluationStatusesByFormAssignmentAndRound,
-    countNonTerminalByFormAssignmentAndRound,
-    findLatestRoundByFormAssignment,
+    setPublicFeedbackHidden,
+    findStatusesByFormAssignment: findEvaluationStatusesByFormAssignment,
     hasCompletedOnProject: hasCompletedEvaluationOnProject,
-    aggregateRoundsSummaryByFormAssignment,
+};
+
+/**
+ * Progresso de avaliação por evento, em AVALIAÇÕES: `total` = não descartadas, `completed` = `status: "completed"`
+ * (mesmo critério de `aggregateResponsesSummaryByForms`). Evento sem avaliações fica fora do mapa.
+ */
+export const countEvaluationProgressByEventIds = async (
+    eventIds: Array<string | Types.ObjectId>,
+): Promise<Map<string, { completed: number; total: number }>> => {
+    if (eventIds.length === 0) return new Map();
+    const rows = await EvaluationModel.aggregate<{ _id: Types.ObjectId; total: number; completed: number }>([
+        { $match: { eventId: { $in: eventIds.map((id) => new Types.ObjectId(String(id))) }, discarded: { $ne: true } } },
+        {
+            $group: {
+                _id: "$eventId",
+                total: { $sum: 1 },
+                completed: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
+            },
+        },
+    ]);
+    return new Map(rows.map((row) => [String(row._id), { completed: row.completed, total: row.total }]));
 };

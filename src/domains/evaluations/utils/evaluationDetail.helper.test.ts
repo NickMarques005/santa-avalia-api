@@ -123,7 +123,7 @@ describe("buildEvaluationFormView", () => {
     });
 
     expect(Object.keys(view).sort()).toEqual(
-      ["description", "eventId", "formSnapshotUrl", "header", "id", "isPublished", "scoring", "sections", "settings", "status", "theme", "title", "type"].sort(),
+      ["description", "eventId", "formSnapshotUrl", "header", "id", "isPublished", "revision", "scoring", "sections", "settings", "status", "theme", "title", "type"].sort(),
     );
     expect(view).toMatchObject({ id: "f1", eventId: "e1", sections: [{ id: "s1" }], description: null, formSnapshotUrl: null });
   });
@@ -148,13 +148,13 @@ describe("buildAssignmentView", () => {
     ],
     createdAt: "2026-10-01T10:00:00Z",
   };
-  const round = [
+  const assignmentEvaluations = [
     { evaluatorId: "u1", status: "completed", discarded: false },
     { evaluatorId: "u2", status: "in_progress" },
   ];
 
   it("o avaliador vê SÓ a própria entrada, sem peso do vínculo nem consolidationWeight, e nada dos demais", () => {
-    const { formAssignment, assignedEvaluators } = buildAssignmentView(assignment, { viewerId: "u2", canManage: false }, round);
+    const { formAssignment, assignedEvaluators } = buildAssignmentView(assignment, { viewerId: "u2", canManage: false }, assignmentEvaluations);
 
     expect(assignedEvaluators).toEqual([{ userId: "u2", name: "Bia", role: "avaliador", scheduledAt: null, hasCompleted: false }]);
     expect(formAssignment.gradedEvaluators).toEqual([{ userId: "u2", name: "Bia", role: "avaliador", scheduledAt: null }]);
@@ -164,7 +164,7 @@ describe("buildAssignmentView", () => {
   });
 
   it("quem gerencia vê todos, com pesos e o progresso (hasCompleted) de cada um", () => {
-    const { formAssignment, assignedEvaluators } = buildAssignmentView(assignment, { viewerId: "org", canManage: true }, round);
+    const { formAssignment, assignedEvaluators } = buildAssignmentView(assignment, { viewerId: "org", canManage: true }, assignmentEvaluations);
 
     expect(assignedEvaluators.map((e) => [e.userId, e.hasCompleted, e.consolidationWeight])).toEqual([
       ["u1", true, 70],
@@ -186,7 +186,7 @@ describe("buildAssignmentView", () => {
   });
 
   it("avaliador que não consta no vínculo recebe lista vazia (não vaza ninguém)", () => {
-    const { assignedEvaluators, formAssignment } = buildAssignmentView(assignment, { viewerId: "intruso", canManage: false }, round);
+    const { assignedEvaluators, formAssignment } = buildAssignmentView(assignment, { viewerId: "intruso", canManage: false }, assignmentEvaluations);
 
     expect(assignedEvaluators).toEqual([]);
     expect(formAssignment.gradedEvaluators).toEqual([]);

@@ -42,6 +42,21 @@ export interface AccountReactivationRequestEmailPayload {
   email: string;
 }
 
+export interface ExternalEvaluatorInviteEmailPayload {
+  name: string;
+  email: string;
+  contextName: string;
+  invitedByName: string;
+  evaluateUrl: string;
+}
+
+/** E-mail já renderizado no enqueue (templates sem processor próprio, ex.: avisos ao avaliador externo). */
+export interface PrebuiltEmailPayload {
+  email: string;
+  subject: string;
+  html: string;
+}
+
 export interface EventInviteEmailPayload {
   name: string;
   email: string;
@@ -75,6 +90,8 @@ export type TransactionalEmailJobData =
   | { type: "account-reactivation-link"; payload: AccountReactivationLinkEmailPayload }
   | { type: "account-reactivation-request"; payload: AccountReactivationRequestEmailPayload }
   | { type: "event-invite"; payload: EventInviteEmailPayload }
+  | { type: "external-evaluator-invite"; payload: ExternalEvaluatorInviteEmailPayload }
+  | { type: "prebuilt"; payload: PrebuiltEmailPayload }
   | { type: "event-join-request"; payload: EventJoinRequestEmailPayload }
   | { type: "request-rejected"; payload: RequestRejectedEmailPayload };
 

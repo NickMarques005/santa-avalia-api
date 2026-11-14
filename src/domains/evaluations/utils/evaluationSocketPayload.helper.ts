@@ -9,10 +9,11 @@ import { isAnsweredValue } from "./scoring/scoreCalculator";
  */
 export interface EvaluationProgressSummary {
     evaluationId: string;
-    evaluatorId: string;
+    /** `null` = avaliador externo (magic link); o nome vem em `externalName` (sem e-mail: a room é ampla). */
+    evaluatorId: string | null;
+    externalName: string | null;
     projectId: string;
     formAssignmentId: string;
-    round: number;
     status: EvaluationStatus;
     /** Quantas perguntas já têm resposta (o total vem do formulário, não daqui). */
     answeredCount: number;
@@ -27,9 +28,9 @@ export interface EvaluationProgressSummary {
 export const toEvaluationProgressSummary = (evaluation: Evaluation): EvaluationProgressSummary => ({
     evaluationId: evaluation.id,
     evaluatorId: evaluation.evaluatorId,
+    externalName: evaluation.evaluatorId ? null : (evaluation.external?.name ?? null),
     projectId: evaluation.projectId,
     formAssignmentId: evaluation.formAssignmentId,
-    round: evaluation.round,
     status: evaluation.status,
     answeredCount: (evaluation.answers ?? []).filter((item) => isAnsweredValue(item.answer)).length,
     locked: Boolean(evaluation.lockedAt),

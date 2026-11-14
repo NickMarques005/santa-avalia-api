@@ -8,6 +8,8 @@ import * as eventLiveService from "../services/eventLive.service";
 import * as eventLiveEvaluationsService from "../services/eventLiveEvaluations.service";
 import * as eventLiveAlertsService from "../services/eventLiveAlerts.service";
 import * as eventLiveProjectsService from "../services/eventLiveProjects.service";
+import * as eventPostEventService from "../services/eventPostEvent.service";
+import { PostEventProjectsQueryDto } from "../dtos/eventPostEvent.dto";
 
 const MAX_ACTIVE_LIMIT = 200;
 
@@ -70,5 +72,18 @@ export const eventLiveController = {
       limit: parseLimit(req.query.limit),
     });
     return handleSuccess({ res, message: "Avaliações em andamento", data, type: "evaluation" });
+  }),
+
+  // GET /:id/post-event — resultado (conforme o papel), engajamento dos avaliadores e participação do usuário
+  retrievePostEvent: asyncHandler(async (req: Request, res: Response) => {
+    const data = await eventPostEventService.getEventPostEvent(req.event!, req.user!.uid);
+    return handleSuccess({ res, message: "Pós-evento", data, type: "event" });
+  }),
+
+  // GET /:id/post-event/projects?search&coverage&sort&page&pageSize — cobertura/nota por projeto (403 sem visão de todos)
+  retrievePostEventProjects: asyncHandler(async (req: Request, res: Response) => {
+    const query = PostEventProjectsQueryDto.parse(req.query);
+    const data = await eventPostEventService.getEventPostEventProjects(req.event!, req.user!.uid, query);
+    return handleSuccess({ res, message: "Projetos do pós-evento", data, type: "project" });
   }),
 };

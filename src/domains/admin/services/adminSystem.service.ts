@@ -50,7 +50,21 @@ export interface SystemHealth {
   };
   errors24h: number;
   warnings24h: number;
+  /** Última hora, uma amostra por minuto (job `sample-system-health`), da mais antiga à mais recente. */
+  history: HealthSample[];
 }
+
+/** Latências em ms (`null` = serviço fora do ar) e memória usada do Redis no momento da amostra. */
+export interface HealthSample {
+  at: string;
+  database: number | null;
+  redis: number | null;
+  storage: number | null;
+  redisUsedBytes: number | null;
+}
+
+const HISTORY_KEY = "system:health:history";
+const HISTORY_SIZE = 60;
 
 const CHECK_TIMEOUT_MS = 5_000;
 const SLOW_MS = 1_500;
@@ -146,18 +160,46 @@ const resolveStatus = (input: {
   return { status: "healthy", statusLabel: "Sistema operando normalmente" };
 };
 
+const probeServices = (): Promise<ServiceCheck[]> => {
+  const bucket = process.env.R2_BUCKET_NAME ?? "";
+  return Promise.all([
+    probe("database", "Banco de dados (MongoDB)", () => mongoose.connection.db!.admin().ping()),
+    probe("redis", "Redis (filas e cache)", () => getRedisDatabase().ping()),
+    probe("storage", "Armazenamento de arquivos (R2)", () => r2Client.send(new HeadBucketCommand({ Bucket: bucket }))),
+  ]);
+};
+
+const readHistory = async (): Promise<HealthSample[]> => {
+  try {
+    const rows = await getRedisDatabase().lrange(HISTORY_KEY, 0, HISTORY_SIZE - 1);
+    return rows.map((row) => JSON.parse(row) as HealthSample).reverse();
+  } catch {
+    return [];
+  }
+};
+
 export const adminSystemService = {
+  /** Mede os serviços e guarda a amostra numa lista curta do Redis (as mais novas na frente, cortada em 60). */
+  async recordHealthSample(): Promise<void> {
+    const [services, redis] = await Promise.all([probeServices(), readRedisHealth()]);
+    const latency = (key: ServiceCheck["key"]) => services.find((service) => service.key === key)?.latencyMs ?? null;
+    const sample: HealthSample = {
+      at: new Date().toISOString(),
+      database: latency("database"),
+      redis: latency("redis"),
+      storage: latency("storage"),
+      redisUsedBytes: redis.snapshot?.usedBytes ?? null,
+    };
+    await getRedisDatabase().multi().lpush(HISTORY_KEY, JSON.stringify(sample)).ltrim(HISTORY_KEY, 0, HISTORY_SIZE - 1).exec();
+  },
+
   async getHealth(): Promise<SystemHealth> {
-    const bucket = process.env.R2_BUCKET_NAME ?? "";
-    const [services, redis, queues, logs] = await Promise.all([
-      Promise.all([
-        probe("database", "Banco de dados (MongoDB)", () => mongoose.connection.db!.admin().ping()),
-        probe("redis", "Redis (filas e cache)", () => getRedisDatabase().ping()),
-        probe("storage", "Armazenamento de arquivos (R2)", () => r2Client.send(new HeadBucketCommand({ Bucket: bucket }))),
-      ]),
+    const [services, redis, queues, logs, history] = await Promise.all([
+      probeServices(),
       readRedisHealth(),
       readQueues(),
       countRecentLogs(),
+      readHistory(),
     ]);
 
     const memory = process.memoryUsage();
@@ -178,6 +220,7 @@ export const adminSystemService = {
       },
       errors24h: logs.errors,
       warnings24h: logs.warnings,
+      history,
     };
   },
 };

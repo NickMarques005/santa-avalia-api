@@ -7,9 +7,7 @@ import { ReportType } from "@app-types/models/report.model.types";
 import { REPORT_BLOCK_CATALOG } from "../constants/reportBlockCatalog.constants";
 import { ReportColumn, ReportKeyValueEntry, ReportRow, ReportSection } from "../documents/reportDocument.types";
 import {
-    ConsolidationEvaluationInput,
     ConsolidationMethod,
-    pickEffectiveRound,
     isValidEvaluation,
     rankResults,
 } from "@domains/evaluations/utils/consolidation/consolidation.helper";
@@ -130,40 +128,20 @@ export interface EffectiveEvaluationRow {
     projectId: string;
     formAssignmentId: string;
     evaluatorId: string;
-    round: number;
     finalPercentage: number | null;
     discarded: boolean;
 }
 
 /**
- * Avaliações que ENTRAM na nota (válidas, no round efetivo de cada vínculo formulário × projeto), por projeto — a mesma
- * seleção da consolidação (Fase 4b). Base do desvio padrão e da comparação por critério do comparativo.
+ * Avaliações que ENTRAM na nota (válidas), por projeto — a mesma seleção da consolidação (Fase 4b). Base do desvio padrão e da comparação por critério do comparativo.
  */
 export const validEvaluationsByProject = (rows: EffectiveEvaluationRow[]): Map<string, EffectiveEvaluationRow[]> => {
-    const byAssignment = new Map<string, EffectiveEvaluationRow[]>();
-    for (const row of rows) {
-        const list = byAssignment.get(row.formAssignmentId) ?? [];
-        list.push(row);
-        byAssignment.set(row.formAssignmentId, list);
-    }
-
     const result = new Map<string, EffectiveEvaluationRow[]>();
-    for (const list of byAssignment.values()) {
-        const inputs: ConsolidationEvaluationInput[] = list.map((row) => ({
-            id: row.id,
-            evaluatorId: row.evaluatorId,
-            round: row.round,
-            finalPercentage: row.finalPercentage,
-            discarded: row.discarded,
-        }));
-        const round = pickEffectiveRound(inputs);
-        if (round === null) continue;
-        for (const row of list) {
-            if (row.round !== round || !isValidEvaluation(row)) continue;
-            const values = result.get(row.projectId) ?? [];
-            values.push(row);
-            result.set(row.projectId, values);
-        }
+    for (const row of rows) {
+        if (!isValidEvaluation(row)) continue;
+        const values = result.get(row.projectId) ?? [];
+        values.push(row);
+        result.set(row.projectId, values);
     }
     return result;
 };

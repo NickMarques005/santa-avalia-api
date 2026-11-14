@@ -35,7 +35,8 @@ export interface LiveProjectItem {
   /** Cada avaliador de cada vínculo form×projeto conta como 1 avaliação. */
   totalEvaluations: number;
   completedEvaluations: number;
-  evaluationState: LiveProjectEvaluationState;
+  /** null = quem consulta não gerencia nem avalia este projeto: o andamento não é exibido (totais vêm zerados). */
+  evaluationState: LiveProjectEvaluationState | null;
   isAssignedToMe: boolean;
 }
 
@@ -65,8 +66,6 @@ export interface LiveProjectsPage {
   /** Resumo e facets descrevem o ESCOPO (Meus/Todos), não os filtros refinados — não "encolhem" ao filtrar. */
   summary: LiveProjectSummary;
   facets: LiveProjectFacets;
-  /** false = só enxerga os projetos que avalia (`scope=all` é tratado como `mine`) — o front esconde o seletor. */
-  canViewAll: boolean;
 }
 
 export const LIVE_PROJECTS_MAX_PAGE_SIZE = 50;

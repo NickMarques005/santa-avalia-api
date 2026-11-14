@@ -40,9 +40,16 @@ export const findLiveDisciplineCards = (ids: Array<string | Types.ObjectId>) =>
 export const findLiveFormTitles = (ids: Array<string | Types.ObjectId>) =>
   ids.length ? FormModel.find({ _id: { $in: ids } }).select("title").lean().exec() : Promise.resolve([]);
 
+/** Escala de nota dos formulários (para `resolveMaxScore`). */
+export const findLiveFormScales = (ids: Array<string | Types.ObjectId>) =>
+  ids.length
+    ? FormModel.find({ _id: { $in: ids } }).select("settings.evaluation.maxScore settings.evaluation.scoringMode settings.evaluation.requireManualFinalGrade scoring.maxScore").lean().exec()
+    : Promise.resolve([]);
+
 export const EventLiveRepository = {
   findProjectCards: findLiveProjectCards,
   findProjects: findLiveProjects,
   findDisciplineCards: findLiveDisciplineCards,
   findFormTitles: findLiveFormTitles,
+  findFormScales: findLiveFormScales,
 };

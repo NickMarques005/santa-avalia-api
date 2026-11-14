@@ -12,9 +12,7 @@ import {
   EventScopeQueryDTO,
   ReadBatchDTO,
   EventProgressSeenDTO,
-  VALID_NOTIFICATION_TYPES,
 } from "../dtos/notification.dto";
-import { NotificationType } from "@app-types/features/notification/notification.types";
 import {
   listUnseenEventProgress,
   markEventProgressSeen,
@@ -43,21 +41,13 @@ export const notificationController = {
 
     const query = ListNotificationsQueryDTO.parse(req.query);
 
-    const types = query.types
-      ? (query.types
-          .split(",")
-          .filter((t) =>
-            VALID_NOTIFICATION_TYPES.includes(t as NotificationType),
-          ) as NotificationType[])
-      : undefined;
-
     const isRead =
       query.isRead !== undefined ? query.isRead === "true" : undefined; // Converte "true"/"false" para booleano ou undefined
 
     const result = await NotificationService.listForUser(userId, {
       page: query.page,
       limit: query.limit,
-      types,
+      group: query.group,
       isRead,
       eventId: query.eventId,
     });

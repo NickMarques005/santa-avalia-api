@@ -10,6 +10,7 @@ import adminEventBinRouter from "./adminEventBin.routes";
 import adminReportManagementRouter from "./adminReportManagement.routes";
 import adminReportBinRouter from "./adminReportBin.routes";
 import adminLogRouter from "./adminLog.routes";
+import adminDashboardRouter from "./adminDashboard.routes";
 import adminSystemRouter from "./adminSystem.routes";
 import adminStorageRouter from "./adminStorage.routes";
 import { adminAuditMiddleware } from "@domains/logs/middlewares/adminAudit.middleware";
@@ -54,6 +55,9 @@ adminRouter.use("/reports", adminReportManagementRouter);
 
 // /admin/logs — registros operacionais (erros, falhas de jobs, ações do admin)
 adminRouter.use("/logs", adminLogRouter);
+
+// /admin/dashboard — seções do Painel (somente leitura)
+adminRouter.use("/dashboard", adminDashboardRouter);
 
 // /admin/system — saúde do sistema
 adminRouter.use("/system", adminSystemRouter);

@@ -349,6 +349,13 @@ const formSchema = new Schema<FormDocument>(
         ownerId: { type: Schema.Types.ObjectId, ref: "User", default: null },
         // Só rastreabilidade — nunca vínculo funcional/vivo.
         originFormId: { type: Schema.Types.ObjectId, ref: "Form", default: null },
+        // Cópia de apresentação: hash do conteúdo da origem quando a cópia foi feita (detecta "desatualizada").
+        originContentHash: { type: String, default: null },
+        // Cópia de apresentação com "Padronizar notas": escala/média originais, devolvidas ao desligar.
+        presentationGradeBackup: {
+            type: new Schema({ maxScore: Number, averageScore: Number, setAverageScore: Boolean }, { _id: false }),
+            default: null,
+        },
         isPublished: { type: Boolean, default: false },
         publishedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
         status: {
@@ -365,6 +372,32 @@ const formSchema = new Schema<FormDocument>(
         viewToken: { type: String },
         // Denormalizado — todo usuário que já editou este form (RDN Fase O, §3).
         editorIds: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
+        // Revisão com o form publicado — ver IForm.revision/revisionState/revisionDraft.
+        revision: { type: Number, default: 0 },
+        revisionState: {
+            type: new Schema(
+                {
+                    startedAt: { type: Date, required: true },
+                    startedById: { type: Schema.Types.ObjectId, ref: "User", default: null },
+                    pauseResponses: { type: Boolean, default: false },
+                },
+                { _id: false },
+            ),
+            default: null,
+        },
+        // Pesado e interno ao builder: nunca vai nas leituras comuns (avaliador, listagens) — só com `+revisionDraft`.
+        revisionDraft: {
+            type: new Schema(
+                {
+                    sections: { type: [formSectionSchema], default: [] },
+                    settings: formSettingsSchema,
+                    scoring: formScoringSchema,
+                },
+                { _id: false },
+            ),
+            default: null,
+            select: false,
+        },
     },
     { timestamps: true }
 );

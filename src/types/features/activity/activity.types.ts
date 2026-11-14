@@ -41,9 +41,10 @@ export type EventActivityKind =
   | "evaluation-reopened"
   | "evaluation-discarded"
   | "evaluation-discard-restored"
-  | "evaluation-round-opened"
   | "evaluation-claimed"
+  | "evaluation-released"
   | "evaluation-no-show"
+  | "evaluation-no-show-undone"
   | "evaluation-started"
   | "external-evaluation-completed"
   | "external-invite-created"
@@ -56,6 +57,7 @@ export type EventActivityKind =
   | "form-attached-to-project"
   | "form-detached-from-project"
   | "form-published"
+  | "form-revised"
   | "form-unpublished"
   | "form-archived"
   | "form-restored"
@@ -199,9 +201,10 @@ export const EVENT_ACTIVITY_SEVERITY_BASE: Partial<
   "evaluation-locked": "warning",
   "evaluation-unlocked": "info",
   "evaluation-reopened": "warning",
-  "evaluation-round-opened": "info",
   "evaluation-claimed": "info",
+  "evaluation-released": "info",
   "evaluation-no-show": "warning",
+  "evaluation-no-show-undone": "info",
   "evaluation-started": "info",
   "event-all-evaluations-completed": "info",
   "session-started": "info",
@@ -223,12 +226,13 @@ export const LIVE_FEED_ACTIVITY_KINDS: readonly EventActivityKind[] = [
   "session-completed",
   "evaluation-started",
   "evaluation-claimed",
+  "evaluation-released",
   "evaluation-completed",
   "evaluation-no-show",
+  "evaluation-no-show-undone",
   "evaluation-locked",
   "evaluation-unlocked",
   "evaluation-reopened",
-  "evaluation-round-opened",
   "evaluation-discarded",
   "evaluation-discard-restored",
   "external-evaluation-completed",

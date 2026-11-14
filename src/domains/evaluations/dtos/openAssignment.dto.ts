@@ -1,5 +1,5 @@
 import type { Evaluation } from "@app-types/features/evaluation/evaluation.types";
-import type { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import type { EvaluationLockReason, EvaluationStatus } from "@app-types/models/evaluation.model.types";
 
 /**
  * Vínculos abertos que o usuário pode avaliar, agrupados por projeto.
@@ -17,6 +17,12 @@ export interface OpenAssignmentFormDto {
     slotsLeft: number | null;
     evaluationId: string | null;
     evaluationStatus: EvaluationStatus | null;
+    /** Bloqueio da avaliação (pausa da gestão, revisão do form, projeto retirado) — o front desativa o "Continuar". */
+    lockedAt: string | null;
+    lockReason: EvaluationLockReason | null;
+    /** Começou depois do fim da sessão — "Concluída com atraso". */
+    startedLate: boolean;
+    discarded: boolean;
     sessionStartsAt: string | null;
     sessionEndsAt: string | null;
 }

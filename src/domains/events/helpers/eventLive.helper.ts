@@ -41,6 +41,7 @@ export const buildLivePermissions = (event: AcademicEvent, uid: string): EventLi
     canViewAlerts: canViewAllLiveEvaluations(event, uid),
     canViewResults: can("canManageEvaluations"),
     canManageEvaluations: can("canManageEvaluations"),
+    canEditEvent: can("canEditEvent"),
   };
 };
 

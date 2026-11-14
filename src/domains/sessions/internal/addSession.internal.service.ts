@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from "uuid";
 import { createUserSession, deleteUserSession } from "../repositories/session.repository";
 import { UserSessionData } from "@app-types/user/session.types";
 import geoip from "geoip-lite";
+import { recordLogin } from "@domains/admin/services/usageRecorder.service";
 
 /**
  * Cria uma nova sessão com base nos dados da requisição
@@ -43,5 +44,6 @@ export const addSessionInternal = async ({
   };
 
   await Promise.all([deleteUserSession(uid, previousSessionId), createUserSession(sessionData)]);
+  recordLogin(uid);
   return sessionId;
 };

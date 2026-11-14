@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "crypto";
+import { generateOpaqueToken, hashOpaqueToken } from "@utils/helpers/token/opaqueToken.helper";
 import { CreateReportShareInput } from "../dtos/reportShare.dto";
 import * as reportRepo from "../repositories/report.repository";
 import * as shareRepo from "../repositories/reportShareLink.repository";
@@ -8,8 +8,6 @@ import { BadRequestError, ForbiddenError, NotFoundError } from "@utils/errors";
 import { CreateReportShareResponse, ReportShareLinkItem } from "@app-types/features/report/report.types";
 import { assertCanAccessReport } from "./reportStatus.service";
 import { buildReportDownloadName } from "../helpers/reportFormat.helper";
-
-const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /**
  * Só sobre relatório `persisted`, bloqueado se `restrictedSelfService`
@@ -30,8 +28,7 @@ export const createReportShareService = async (
         throw new ForbiddenError("Relatórios de geração restrita não podem ser compartilhados.");
     }
 
-    const token = randomBytes(32).toString("hex");
-    const tokenHash = hashToken(token);
+    const { token, tokenHash } = generateOpaqueToken();
     const expiresAt = new Date(Date.now() + input.expiresInDays * 24 * 60 * 60 * 1000);
     const createdBy = await resolveUserObjectId(requesterUid);
 
@@ -103,7 +100,7 @@ export const revokeReportShareService =async (shareId: string, requesterUid: str
  * (não revela existência do token). Retorna signed URL de 30 min.
  */
 export const resolvePublicReportShareService = async (token: string): Promise<{ downloadUrl: string }> => {
-    const tokenHash = hashToken(token);
+    const tokenHash = hashOpaqueToken(token);
     const share = await shareRepo.findReportShareLinkByTokenHash(tokenHash);
 
     if (!share || share.status !== "active" || share.expiresAt <= new Date()) {

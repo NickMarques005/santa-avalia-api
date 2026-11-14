@@ -16,7 +16,7 @@ const fakes = vi.hoisted(() => ({
   presence: vi.fn(async (_io?: unknown) => undefined),
   ensure: vi.fn(async (_opts?: unknown) => 9),
   clean: vi.fn(async () => []),
-  removeLegacy: vi.fn(async () => false),
+  removeLegacy: vi.fn(async (): Promise<string[]> => []),
   info: vi.fn(async (section: string) =>
     section === "memory"
       ? "used_memory:6804000\r\nmaxmemory:0\r\nmaxmemory_policy:noeviction\r\n"
@@ -29,7 +29,7 @@ vi.mock("@resources/database/redis/redis.connection", () => ({ getRedisDatabase:
 vi.mock("@utils/queues/cleanCompletedJobs", () => ({ cleanAllQueues: fakes.clean }));
 vi.mock("@resources/queues/repeatableSchedulers", () => ({
   ensureRepeatableSchedulers: fakes.ensure,
-  removeLegacyEventLifecycleReconciler: fakes.removeLegacy,
+  removeLegacyQueues: fakes.removeLegacy,
 }));
 vi.mock("@domains/events/services/eventLifecycleReconciler.service", () => ({ runEventLifecycleReconciler: fakes.lifecycle }));
 vi.mock("@domains/events/services/eventSessionActivity.service", () => ({ runSessionActivitySweep: fakes.sessionActivity }));

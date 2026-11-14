@@ -12,7 +12,6 @@
  *    ≥ 3 avaliações concluídas (com 2 sempre destoariam entre si); a descartada continua listada (pode ser restaurada);
  *  - projeto: formulários com nota somados por `relativeWeight` RENORMALIZADO entre os que têm nota (peso ausente = 0 se
  *    algum formulário do projeto tem peso; ninguém com peso ⇒ partes iguais);
- *  - round efetivo de um vínculo = o ÚLTIMO round com ≥ 1 avaliação válida;
  *  - ranking: maior percentual primeiro; EMPATE = mesma posição ("1, 1, 3") — não inventamos critério de desempate.
  */
 import { DEFAULT_MAX_SCORE, roundGrade } from "../scoring/gradeMode.helper";
@@ -25,7 +24,6 @@ export const MIN_EVALUATIONS_FOR_OUTLIER = 3;
 export interface ConsolidationEvaluationInput {
     id: string;
     evaluatorId: string;
-    round: number;
     /** Snapshot do envio (0–100); `null` = avaliação sem nota. */
     finalPercentage: number | null;
     discarded: boolean;
@@ -36,16 +34,6 @@ const isNumber = (value: unknown): value is number => typeof value === "number" 
 /** Avaliação que entra na média: tem percentual e não foi descartada. */
 export const isValidEvaluation = (evaluation: Pick<ConsolidationEvaluationInput, "finalPercentage" | "discarded">): boolean =>
     !evaluation.discarded && isNumber(evaluation.finalPercentage);
-
-/** Último round com ≥ 1 avaliação válida (`null` = nenhum round tem nota ainda). */
-export const pickEffectiveRound = (evaluations: ConsolidationEvaluationInput[]): number | null => {
-    let best: number | null = null;
-    for (const evaluation of evaluations) {
-        if (!isValidEvaluation(evaluation)) continue;
-        if (best === null || evaluation.round > best) best = evaluation.round;
-    }
-    return best;
-};
 
 export interface ConsolidationEntry {
     evaluationId: string;
@@ -77,7 +65,7 @@ export interface AssignmentConsolidation {
 }
 
 export interface ConsolidateAssignmentInput {
-    /** Só avaliações `completed` (com ou sem nota) do round consolidado. */
+    /** Só avaliações `completed` (com ou sem nota) do vínculo consolidado. */
     evaluations: ConsolidationEvaluationInput[];
     method: ConsolidationMethod;
     /** `consolidationWeight` por avaliador (id string). */
@@ -151,7 +139,6 @@ export const consolidateAssignment = (input: ConsolidateAssignmentInput): Assign
 export interface FormScoreInput {
     formAssignmentId: string;
     formId: string;
-    round: number;
     /** `FormAssignment.relativeWeight` (bruto, como cadastrado). */
     relativeWeight: number | null;
     maxScore: number;
@@ -161,7 +148,6 @@ export interface FormScoreInput {
 export interface ProjectFormScore {
     formAssignmentId: string;
     formId: string;
-    round: number;
     /** Peso aplicado (0–100), renormalizado entre os formulários com nota — soma 100. 0 = formulário fora da soma. */
     relativeWeight: number;
     maxScore: number;
@@ -180,16 +166,24 @@ export interface ProjectConsolidation {
     evaluationsCount: number;
 }
 
-/** Escala de exibição da nota do projeto: a escala comum dos formulários com nota; escalas diferentes ⇒ padrão (10). */
+/** Escala comum das notas dadas; escalas diferentes (ou nenhuma) ⇒ padrão (10). */
 export const resolveDisplayMaxScore = (maxScores: number[]): number => {
     if (maxScores.length === 0) return DEFAULT_MAX_SCORE;
     const first = maxScores[0];
     return maxScores.every((value) => value === first) ? first : DEFAULT_MAX_SCORE;
 };
 
-export const consolidateProject = (forms: FormScoreInput[]): ProjectConsolidation => {
+/**
+ * Escala em que o evento mostra a nota final — UMA para todos os projetos, senão o ranking mistura "8,7 / 10" com
+ * "85 / 100". A escolhida nas configurações (`evaluation.resultMaxScore`) ou, automática, a comum dos formulários com nota.
+ */
+export const resolveEventDisplayMaxScore = (configured: unknown, formMaxScores: number[]): number =>
+    configured === 10 || configured === 100 ? configured : resolveDisplayMaxScore(formMaxScores);
+
+/** `displayMaxScore` = escala do evento; sem ela, a comum dos formulários do próprio projeto. */
+export const consolidateProject = (forms: FormScoreInput[], eventDisplayMaxScore?: number): ProjectConsolidation => {
     const graded = forms.filter((form) => form.consolidation.percentage !== null);
-    const displayMaxScore = resolveDisplayMaxScore(graded.map((form) => form.maxScore));
+    const displayMaxScore = eventDisplayMaxScore ?? resolveDisplayMaxScore(graded.map((form) => form.maxScore));
     if (graded.length === 0) {
         return { finalPercentage: null, displayScore: null, displayMaxScore, perFormScores: [], evaluationsCount: 0 };
     }
@@ -202,7 +196,6 @@ export const consolidateProject = (forms: FormScoreInput[]): ProjectConsolidatio
     const perFormScores: ProjectFormScore[] = graded.map((form, index) => ({
         formAssignmentId: form.formAssignmentId,
         formId: form.formId,
-        round: form.round,
         relativeWeight: roundGrade((weights[index] / totalWeight) * 100),
         maxScore: form.maxScore,
         percentage: form.consolidation.percentage as number,

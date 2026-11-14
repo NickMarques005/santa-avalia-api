@@ -47,8 +47,6 @@ interface LiveProjectsContext {
   items: LiveProjectItem[];
   /** Sessões do evento (cronológicas) como opções do filtro. */
   sessionOptions: LiveProjectSessionOption[];
-  /** Não gerencia: vê só os projetos que avalia e só o andamento das PRÓPRIAS avaliações. */
-  scoped: boolean;
 }
 
 const loadLiveProjectsContext = async (event: AcademicEvent, uid: string): Promise<LiveProjectsContext> => {
@@ -89,14 +87,14 @@ const loadLiveProjectsContext = async (event: AcademicEvent, uid: string): Promi
     title: occurrence.meta?.title ?? "Sessão",
   }));
 
-  return { items, sessionOptions, scoped: scope.scoped };
+  return { items, sessionOptions };
 };
 
 /**
  * `GET /events/:id/live/projects` — a aba "Projetos": filtros, ordenação e paginação resolvidos aqui.
- * Quem não gerencia o evento só enxerga os projetos que avalia (e o andamento das próprias avaliações), então
- * `scope=all` vira `mine` para ele e `canViewAll` avisa o front para esconder o seletor — o andamento dos demais
- * avaliadores é informação de gestão (mesma regra de `resolveLiveEvaluationScope`).
+ * Todo membro vê TODOS os projetos do evento (Meus/Todos); quem não gerencia só vê o andamento das próprias avaliações —
+ * projeto que ele não avalia vem com `evaluationState: null`. O andamento dos demais avaliadores é informação de gestão
+ * (mesma regra de `resolveLiveEvaluationScope`).
  */
 export const getLiveProjects = async (
   event: AcademicEvent,
@@ -105,8 +103,7 @@ export const getLiveProjects = async (
 ): Promise<LiveProjectsPage> => {
   const context = await loadLiveProjectsContext(event, uid);
 
-  const scope = context.scoped ? "mine" : query.scope;
-  const inScope = scope === "all" ? context.items : context.items.filter((project) => project.isAssignedToMe);
+  const inScope = query.scope === "all" ? context.items : context.items.filter((project) => project.isAssignedToMe);
 
   const filtered = sortLiveProjects(
     filterLiveProjects(inScope, {
@@ -123,18 +120,15 @@ export const getLiveProjects = async (
     total: filtered.length,
     summary: summarizeLiveProjects(inScope),
     facets: buildLiveProjectFacets(inScope, context.sessionOptions),
-    canViewAll: !context.scoped,
   };
 };
 
-/** `GET /events/:id/live/projects/:projectId` — 404 se o projeto não participa do live (ou não é visível para o usuário). */
+/** `GET /events/:id/live/projects/:projectId` — 404 se o projeto não participa do live. Andamento: mesma regra da listagem. */
 export const getLiveProject = async (event: AcademicEvent, uid: string, projectId: string): Promise<LiveProjectItem> => {
   if (!Types.ObjectId.isValid(projectId)) throw new BadRequestError("projectId inválido.");
 
   const context = await loadLiveProjectsContext(event, uid);
   const project = context.items.find((item) => item.id === projectId);
-  if (!project || (context.scoped && !project.isAssignedToMe)) {
-    throw new NotFoundError("Projeto não encontrado neste evento.");
-  }
+  if (!project) throw new NotFoundError("Projeto não encontrado neste evento.");
   return project;
 };

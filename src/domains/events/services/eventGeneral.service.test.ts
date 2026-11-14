@@ -86,7 +86,6 @@ vi.mock("@domains/evaluations/repositories/evaluations.repository", () => ({
         projectId: P_PUB,
         formAssignmentId: A1,
         evaluatorId: EVALUATOR,
-        round: 1,
         status: "completed",
         createdAt: new Date("2026-10-10T10:00:00Z"),
         updatedAt: new Date("2026-10-10T11:00:00Z"),

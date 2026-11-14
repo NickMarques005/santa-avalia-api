@@ -13,6 +13,8 @@ import {
 } from "@domains/notifications/policy/notificationPolicy";
 import { resolveDeliveryChannels } from "@domains/notificationPreferences/services/notificationPreference.service";
 import { addPushNotificationJob } from "./push/pushNotification.job";
+import { stripInlineMarkup } from "@utils/helpers/format/inlineMarkup.helper";
+import { NotificationService } from "@domains/notifications/services/notification.service";
 
 /** Categoria da política → tipo da UserActivity (mesmo vocabulário de scope das EventActivity). */
 const USER_ACTIVITY_ENTITY_BY_CATEGORY: Record<string, UserActivityEntity["type"]> = {
@@ -46,12 +48,13 @@ export const notificationProcessor =async (job: Job<NotificationJobData>) => {
     // tipos marcados true (ex: event_invitation nunca ficava "não lida até agir").
     requiresAction: NOTIFICATION_REQUIRES_ACTION[type] ?? false,
     liveOnly: "liveOnly" in policy && policy.liveOnly === true,
+    trigger,
     new: true,
   });
 
   try {
     const io = getSocketIO();
-    const [formatted] = formatNotifications([notification.toObject()]);
+    const [formatted] = await NotificationService.withMedia(formatNotifications([notification.toObject()]));
     // Nome do evento alinhado ao que o front escuta (`notification:new`) — antes
     // emitia "receiveNotification", que ninguém ouvia (contador não subia ao vivo).
     io.to(`notifications_${userId}`).emit("notification:new", formatted);
@@ -92,7 +95,7 @@ export const notificationProcessor =async (job: Job<NotificationJobData>) => {
         userId,
         payload: {
           title,
-          body: message,
+          body: message ? stripInlineMarkup(message) : message,
           notificationId: String(notification._id),
           type,
           subType,

@@ -21,6 +21,23 @@ export interface IPresentationPeriod {
   timezone?: string | null;
 }
 
+export interface IPresentationSettings {
+  evaluation?: {
+    mode?: "free" | "sequential";
+    projectTimerMinutes?: number | null;
+    allowEditAfterSubmit?: boolean;
+  };
+  grading?: {
+    maxGrade?: number;
+    passingGrade?: number | null;
+    syncFormGrades?: boolean;
+    formWeights?: { formId: Types.ObjectId; weight: number }[] | null;
+  };
+  forms?: {
+    allowGeneralComment?: boolean | null;
+  };
+}
+
 export interface IPresentation {
   name: string;
   description?: string | null;
@@ -32,6 +49,9 @@ export interface IPresentation {
   projectIds: Types.ObjectId[];
   startedAt?: Date | null;
   finishedAt?: Date | null;
+  settings?: IPresentationSettings;
+  currentProjectId?: Types.ObjectId | null;
+  presentedProjectIds?: Types.ObjectId[];
 }
 
 export type PresentationDocument = AuditableDocument<WithLifecycle<IPresentation>>;
@@ -47,6 +67,14 @@ export interface IPresentationProjectMember {
   isLeader?: boolean;
 }
 
+export interface IPresentationProjectTimer {
+  runningSince?: Date | null;
+  accumulatedMs?: number;
+  updatedById?: Types.ObjectId | null;
+  updatedByName?: string | null;
+  updatedAt?: Date | null;
+}
+
 export interface IPresentationProject {
   presentationId: Types.ObjectId;
   name: string;
@@ -54,7 +82,10 @@ export interface IPresentationProject {
   image?: IPresentationImage | null;
   groupMembers: IPresentationProjectMember[];
   formIds: Types.ObjectId[];
+  /** Disciplinas da própria apresentação a que o projeto pertence (Discipline.presentationId). */
+  disciplineIds: Types.ObjectId[];
   totalGrade?: number | null;
+  timer?: IPresentationProjectTimer | null;
 }
 
 export type PresentationProjectDocument = WithDocument<IPresentationProject>;

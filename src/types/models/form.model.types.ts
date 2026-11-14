@@ -364,6 +364,10 @@ export interface IForm {
     ownerId?: Types.ObjectId | null;
     /** Rastreabilidade da cópia — nunca vínculo funcional/vivo. */
     originFormId?: Types.ObjectId | null;
+    /** Cópia de apresentação: hash do conteúdo da origem no momento da cópia. */
+    originContentHash?: string | null;
+    /** Cópia de apresentação com "Padronizar notas": escala/média originais, devolvidas ao desligar. */
+    presentationGradeBackup?: { maxScore?: number | null; averageScore?: number | null; setAverageScore?: boolean | null } | null;
     isPublished: boolean;
     publishedBy?: Types.ObjectId | null;
     status: FormStatus;
@@ -378,6 +382,28 @@ export interface IForm {
      * pública do form.
      */
     editorIds?: Types.ObjectId[];
+    /**
+     * Revisão com o form publicado (ver PLANO_REVISAO_FORM_EM_ANDAMENTO): `revision` sobe a cada revisão publicada (0 =
+     * nunca revisado); `revisionState` = há uma revisão aberta (metadados leves, sempre na leitura); `revisionDraft` = o
+     * rascunho em si (pesado, `select: false` — só os serviços de revisão e o Yjs o leem).
+     */
+    revision?: number;
+    revisionState?: IFormRevisionState | null;
+    revisionDraft?: IFormRevisionDraft | null;
+}
+
+export interface IFormRevisionState {
+    startedAt: Date;
+    startedById?: Types.ObjectId | null;
+    /** As avaliações abertas do form foram bloqueadas (`lockReason: "form_revision"`) ao abrir a revisão. */
+    pauseResponses: boolean;
+}
+
+/** O que a revisão edita: estrutura e pontuação. Título/descrição/tema/header seguem editáveis direto no form. */
+export interface IFormRevisionDraft {
+    sections: IFormSection[];
+    scoring?: IFormScoringConfig;
+    settings?: IFormSettings;
 }
 
 export type FormDocument = AuditableDocument<WithLifecycle<IForm>>;

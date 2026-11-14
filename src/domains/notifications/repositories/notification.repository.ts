@@ -1,10 +1,11 @@
 import { FilterQuery, Types } from "mongoose";
 import { NotificationModel } from "../models/notification.model";
 import { INotification, NotificationDocument } from "@app-types/models/notification.model.types";
-import { InviteResolutionStatus, NotificationType } from "@app-types/features/notification/notification.types";
+import { InviteResolutionStatus, NotificationGroup } from "@app-types/features/notification/notification.types";
+import { notificationGroupQuery } from "../policy/notificationPolicy";
 
 export interface NotificationListFilter {
-  types?: NotificationType[];
+  group?: NotificationGroup;
   isRead?: boolean;
   /** Painel do evento: só os avisos DESTE evento (inclui os `liveOnly`). Sem ele, a lista global exclui os `liveOnly`. */
   eventId?: string;
@@ -24,7 +25,7 @@ export const buildUserQuery = (userId: Types.ObjectId, filter?: NotificationList
     return query;
   }
   query.liveOnly = { $ne: true };
-  if (filter?.types?.length) query.type = { $in: filter.types };
+  if (filter?.group) Object.assign(query, notificationGroupQuery(filter.group));
   return query;
 };
 

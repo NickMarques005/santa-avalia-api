@@ -37,7 +37,7 @@ export interface ClaimInput {
     projectPublished: boolean;
     formPublished: boolean;
     accessMode?: string | null;
-    /** Já consta em `gradedEvaluators` (designado, ou claim anterior sem Evaluation neste round). */
+    /** Já consta em `gradedEvaluators` (designado, ou claim anterior sem Evaluation). */
     alreadyListed: boolean;
     evaluatorCount: number;
     openEvaluatorsLimit?: number | null;

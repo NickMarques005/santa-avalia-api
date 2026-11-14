@@ -11,5 +11,6 @@ const openAssignmentRouter = Router({ mergeParams: true });
 
 openAssignmentRouter.get("/", loadEvent, requireEventMember, openAssignmentController.list);
 openAssignmentRouter.post("/:formAssignmentId/claim", loadEvent, requireEventMember, openAssignmentController.claim);
+openAssignmentRouter.delete("/:formAssignmentId/claim", loadEvent, requireEventMember, openAssignmentController.release);
 
 export default openAssignmentRouter;

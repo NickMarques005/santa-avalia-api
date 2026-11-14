@@ -24,6 +24,8 @@ export interface IDiscipline {
       }
     | null;
   eventId?: string | null;
+  /** Disciplina própria de uma apresentação (exclusivo com eventId). */
+  presentationId?: string | null;
   image?: { url: string; imageId: string | null } | null;
   /** Informativo — não aciona nenhum comportamento (não é avaliador, não é orientador). */
   academicResponsibles?: AcademicResponsible[];

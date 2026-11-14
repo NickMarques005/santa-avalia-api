@@ -5,7 +5,6 @@ const formScoreSchema = new Schema(
     {
         formAssignmentId: { type: Schema.Types.ObjectId, required: true },
         formId: { type: Schema.Types.ObjectId, required: true },
-        round: { type: Number, required: true },
         relativeWeight: { type: Number, required: true },
         maxScore: { type: Number, required: true },
         percentage: { type: Number, required: true },

@@ -193,7 +193,8 @@ const buildFeedQuery = (
   if (filter.kinds) query.kind = { $in: [...filter.kinds] };
 
   if (filter.search) {
-    query.message = { $regex: escapeRegExp(filter.search), $options: "i" };
+    // A mensagem guarda `**nome**`: aceita a marcação entre os caracteres ("evento Feira" acha "evento **Feira**").
+    query.message = { $regex: [...filter.search].map(escapeRegExp).join(String.raw`(?:\*\*)?`), $options: "i" };
   }
 
   if (filter.startDate || filter.endDate) {

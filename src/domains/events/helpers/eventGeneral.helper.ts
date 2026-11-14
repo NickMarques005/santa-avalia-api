@@ -10,7 +10,7 @@ import {
   EventGeneralTaskItem,
   EventGeneralTasks,
 } from "../dtos/eventGeneral.dto";
-import { LiveRawFormAssignment, latestEvaluationByKey } from "./eventLiveEvaluations.helper";
+import { LiveRawFormAssignment, evaluationByKey } from "./eventLiveEvaluations.helper";
 import { resolveLiveProjectState, tallyProjectEvaluations } from "./eventLiveProjects.helper";
 import { resolveProjectStatus } from "@domains/projects/helpers/projectStatus.helper";
 
@@ -61,7 +61,7 @@ export interface GeneralProjectsInput {
   /** Todos os projetos do evento (não apagados/arquivados), inclusive rascunhos. */
   projects: GeneralProjectRecord[];
   formAssignments: LiveRawFormAssignment[];
-  evaluations: Pick<LiveEvaluationSummary, "formAssignmentId" | "evaluatorId" | "round" | "status">[];
+  evaluations: Pick<LiveEvaluationSummary, "formAssignmentId" | "evaluatorId" | "status">[];
   /** Evento encerrado ou cancelado: a distribuição passa a mostrar o resultado final em vez do andamento. */
   eventClosed?: boolean;
 }
@@ -74,7 +74,7 @@ export interface GeneralProjectsInput {
  * também pra rascunhos — é o que falta resolver antes de publicar.
  */
 export const buildGeneralProjects = (input: GeneralProjectsInput): EventGeneralProjects => {
-  const latest = latestEvaluationByKey(input.evaluations);
+  const byKey = evaluationByKey(input.evaluations);
 
   const assignmentsByProject = new Map<string, LiveRawFormAssignment[]>();
   for (const assignment of input.formAssignments) {
@@ -89,7 +89,7 @@ export const buildGeneralProjects = (input: GeneralProjectsInput): EventGeneralP
   let covered = 0;
 
   for (const project of input.projects) {
-    const tally = tallyProjectEvaluations(assignmentsByProject.get(project.id) ?? [], latest);
+    const tally = tallyProjectEvaluations(assignmentsByProject.get(project.id) ?? [], byKey);
     const state = resolveLiveProjectState(tally);
     if (state !== "unassigned") covered += 1;
 

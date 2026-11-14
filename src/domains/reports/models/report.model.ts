@@ -76,6 +76,5 @@ reportSchema.index({ isDeleted: 1, deletedAt: -1 });
 reportSchema.index({ eventId: 1, createdAt: -1 });
 reportSchema.index({ status: 1 });
 reportSchema.index({ scheduleId: 1 });
-reportSchema.index({ createdBy: 1 });
 
 export const ReportModel: Model<ReportDocument> = model<ReportDocument>("Report", reportSchema);

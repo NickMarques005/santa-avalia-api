@@ -10,9 +10,18 @@ import { EventSessionRepository } from "@domains/eventSessions/repositories/even
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import type { Evaluation } from "@app-types/features/evaluation/evaluation.types";
+import { UserModel } from "@domains/users/models/user.model";
+import { PresentationProjectModel } from "@domains/presentations/models/presentation-project.model";
+import {
+    canRevisePresentationEvaluation,
+    getPresentationEvaluationBlock,
+    loadPresentationEvaluationContext,
+} from "@domains/presentations/helpers/presentationEvaluationAccess.helper";
+import { EvaluationModel } from "../models/evaluation.model";
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import { deriveEvaluationStatus, evaluateAvailability, type SessionWindow } from "../utils/evaluationAvailability.helper";
 import { resolveEvaluationEditBlock } from "../utils/evaluationEditAccess.helper";
+import { resolveNoShowUndoBlock } from "../utils/noShowUndo.helper";
 import { resolveProjectResultAccess, toEvaluatorView } from "../utils/evaluationVisibility.helper";
 import {
     buildAssignmentView,
@@ -24,6 +33,101 @@ import {
 } from "../utils/evaluationDetail.helper";
 
 const fmt = <T = unknown>(doc: unknown): T => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as T;
+
+type FoundEvaluation = NonNullable<Awaited<ReturnType<typeof EvaluationsRepository.findEvaluationById>>>;
+
+/**
+ * Bundle da avaliação de APRESENTAÇÃO no mesmo formato do de evento (a tela de avaliar é a mesma): sem evento,
+ * sessão nem janela; o "vínculo" é o par projeto×form (o `formAssignmentId` sintético gerado ao iniciar) e os
+ * avaliadores dele são os participantes. Por enquanto só o próprio avaliador abre — o resultado é a Fase P4.
+ */
+const getPresentationEvaluationDetail = async (found: FoundEvaluation, requesterUid: string) => {
+    const [selfId, presentation] = await Promise.all([
+        resolveUserObjectId(requesterUid),
+        loadPresentationEvaluationContext(found.presentationId),
+    ]);
+    if (!presentation || presentation.isDeleted) throw new NotFoundError("Apresentação não encontrada.");
+    const viewerId = selfId ? String(selfId) : "";
+    if (viewerId === "" || String(found.evaluatorId) !== viewerId) {
+        throw new ForbiddenError("Sem permissão para ver esta avaliação.");
+    }
+
+    const [form, project, pairEvaluations] = await Promise.all([
+        FormModel.findById(found.formId).lean(),
+        PresentationProjectModel.findById(found.projectId).select("name description image.url groupMembers").lean(),
+        EvaluationModel.find({ formAssignmentId: found.formAssignmentId }).select("evaluatorId status discarded").lean(),
+    ]);
+    if (!form) throw new NotFoundError("Formulário desta avaliação não foi encontrado.");
+    if (!project) throw new NotFoundError("Projeto desta avaliação não foi encontrado.");
+
+    const evaluators = await UserModel.find({ _id: { $in: pairEvaluations.map((row) => row.evaluatorId) } })
+        .select("name avatar role")
+        .lean();
+    const { formAssignment, assignedEvaluators } = buildAssignmentView(
+        {
+            id: found.formAssignmentId,
+            formId: found.formId,
+            projectId: found.projectId,
+            eventId: "",
+            accessMode: "restricted",
+            restrictedToSessionPeriod: false,
+            gradedEvaluators: evaluators.map((user) => ({
+                userId: user._id,
+                name: user.name,
+                avatarUrl: (user as { avatar?: string | null }).avatar ?? null,
+                role: (user as { role?: string }).role,
+            })),
+        },
+        { viewerId, canManage: false },
+        pairEvaluations,
+    );
+
+    const block =
+        getPresentationEvaluationBlock(presentation, viewerId, String(found.projectId)) ??
+        resolveEvaluationEditBlock({ event: null, evaluation: found, session: null });
+    // Integrante do grupo da apresentação é aluno (sem id próprio): o índice serve de id estável na tela.
+    const teamMembers = buildTeamMembers(
+        ((project as { groupMembers?: { name?: string; isLeader?: boolean }[] }).groupMembers ?? []).map((member, index) => ({
+            ...member,
+            id: `member-${index}`,
+        })),
+    );
+
+    return {
+        evaluation: toEvaluatorView(fmt<Evaluation>(found)),
+        form: buildEvaluationFormView(withFormSnapshotUrl(fmt<Record<string, any>>(form)) as Record<string, any>),
+        event: null,
+        presentation: { id: String(presentation._id), name: presentation.name, status: presentation.status },
+        project: {
+            id: String(project._id),
+            name: project.name,
+            description: project.description ?? null,
+            imageUrl: project.image?.url ?? null,
+            eventId: null,
+            disciplineIds: [],
+            isPublished: true,
+            groupMembers: teamMembers,
+        },
+        formAssignment,
+        occurrence: null,
+        teamMembers,
+        assignedEvaluators,
+        availability: buildAvailabilityView({ restricted: false, window: null }, new Date()),
+        edit: { allowed: block === null, code: block?.code ?? null, message: block?.message ?? null, details: block?.details ?? null },
+        // "Revisar após enviar": a enviada aceita um novo envio (sem autosave) até a apresentação encerrar.
+        revision: {
+            enabled: presentation.status === "in_progress" && presentation.settings?.evaluation?.allowEditAfterSubmit !== false,
+            allowed: canRevisePresentationEvaluation(presentation, found),
+        },
+        viewer: {
+            isEvaluator: true,
+            canManage: false,
+            canViewProjectResult: false,
+            projectResultAccess: "not_released" as const,
+            canUndoNoShow: false,
+        },
+    };
+};
 
 /**
  * Só o que a tela de avaliar precisa do projeto. A projeção do Mongo já deixa e-mail/RA do grupo de fora — eles
@@ -42,9 +146,8 @@ const PROJECT_FIELDS = "name description image.url eventId disciplineIds isPubli
 export const getEvaluationDetailService = async (id: string, requesterUid: string) => {
     const found = await EvaluationsRepository.findEvaluationById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
-    if (found.contextType !== "event" || !found.eventId) {
-        throw new BadRequestError("O detalhe de avaliação de apresentação ainda não está disponível.");
-    }
+    if (found.contextType === "presentation") return getPresentationEvaluationDetail(found, requesterUid);
+    if (!found.eventId) throw new BadRequestError("Avaliação sem evento.");
 
     const [selfId, event] = await Promise.all([resolveUserObjectId(requesterUid), getEventWithMembers(String(found.eventId))]);
     if (!event) throw new NotFoundError("Evento não encontrado.");
@@ -55,12 +158,12 @@ export const getEvaluationDetailService = async (id: string, requesterUid: strin
     if (!isSelf && !canManage) throw new ForbiddenError("Sem permissão para gerenciar esta avaliação.");
 
     const formAssignmentId = String(found.formAssignmentId);
-    const [form, project, assignment, sessionAssignment, roundEvaluations] = await Promise.all([
+    const [form, project, assignment, sessionAssignment, assignmentEvaluations] = await Promise.all([
         FormModel.findById(found.formId).lean(),
         ProjectModel.findById(found.projectId).select(PROJECT_FIELDS).lean(),
         FormAssignmentRepository.findById(formAssignmentId),
         ProjectSessionAssignmentRepository.findByFormAssignmentId(formAssignmentId),
-        EvaluationsRepository.findStatusesByFormAssignmentAndRound(formAssignmentId, found.round),
+        EvaluationsRepository.findStatusesByFormAssignment(formAssignmentId),
     ]);
     if (!form) throw new NotFoundError("Formulário desta avaliação não foi encontrado.");
     if (!project) throw new NotFoundError("Projeto desta avaliação não foi encontrado.");
@@ -74,7 +177,7 @@ export const getEvaluationDetailService = async (id: string, requesterUid: strin
     const now = new Date();
 
     const teamMembers = buildTeamMembers((project as { groupMembers?: unknown[] }).groupMembers as never);
-    const { formAssignment, assignedEvaluators } = buildAssignmentView(fmt<any>(assignment), { viewerId, canManage }, roundEvaluations);
+    const { formAssignment, assignedEvaluators } = buildAssignmentView(fmt<any>(assignment), { viewerId, canManage }, assignmentEvaluations);
 
     // `status` derivado da janela (scheduled/available); quem edita é decidido pelo status PERSISTIDO — igual ao assertEditable.
     const derivedStatus = deriveEvaluationStatus(found.status, evaluateAvailability(sessionContext.restricted, sessionContext.window, now));
@@ -85,7 +188,7 @@ export const getEvaluationDetailService = async (id: string, requesterUid: strin
     const edit = isSelf
         ? (() => {
               const block = resolveEvaluationEditBlock({
-                  event: { status: event.status, isArchived: (event as { isArchived?: boolean }).isArchived, isMember: memberIds.has(viewerId) },
+                  event: { status: event.status, isArchived: (event as { isArchived?: boolean }).isArchived, isMember: memberIds.has(viewerId), viaInvite: !!found.invite?.inviteId },
                   evaluation: found,
                   session: sessionContext,
                   now,
@@ -95,6 +198,20 @@ export const getEvaluationDetailService = async (id: string, requesterUid: strin
         : null;
 
     const projectResultAccess = canManage ? "released" : resolveProjectResultAccess(event, isSelf && found.status === "completed");
+    // O próprio avaliador pode desfazer o "não compareceu" que marcou (até o fim da sessão).
+    const canUndoNoShow =
+        isSelf &&
+        found.status === "no_show" &&
+        resolveNoShowUndoBlock({
+            status: found.status,
+            noShowById: found.noShowById,
+            noShowAt: found.noShowAt,
+            selfId: viewerId,
+            event: event as { status?: string; isArchived?: boolean },
+            isMember: memberIds.has(viewerId),
+            session: sessionContext,
+            now,
+        }) === null;
 
     return {
         // O motivo de um descarte é do organizador: sai da visão do avaliador (também quando ele nem gerencia).
@@ -124,6 +241,7 @@ export const getEvaluationDetailService = async (id: string, requesterUid: strin
             canManage,
             canViewProjectResult: projectResultAccess === "released",
             projectResultAccess,
+            canUndoNoShow,
         },
     };
 };

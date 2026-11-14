@@ -5,6 +5,7 @@ import * as disciplineRepo from "@domains/discipline/repositories/discipline.rep
 import {
   ListPublicEventProjectsQuery,
   ListPublicProjectsQuery,
+  PublicEvaluationsAudience,
   PublicProjectDetails,
   PublicProjectItem,
   PublicProjectRanking,
@@ -17,11 +18,14 @@ import {
   mapPublicProjectItem,
 } from "../helpers/publicProjectMapper.helper";
 import { isProjectAuthorEmail } from "@domains/projects/helpers/projectAuthors.helper";
+import { EVENT_FINISHED_STATUSES } from "@app-types/features/event/event.structure.types";
 import {
+  EvaluationVisibility,
   PublicProjectResult,
   PublicResultsGateEvent,
   buildPublicRanking,
   canSortPublicProjectsByGrade,
+  isResultsFinal,
   isResultsPublic,
   mapPublicEvaluations,
   resolveEvaluationVisibility,
@@ -42,6 +46,8 @@ import { PUBLIC_PROJECT_BASE_FILTER, buildPublicProjectFilter } from "../helpers
 import {
   findProjectGroupEmails,
   findPublicEvaluationsByProject,
+  isEventEvaluationsManager,
+  findEventManageActions,
   findPublicProjectsByIds,
   findPublicResultsByEvent,
   findPublicResultsByProjects,
@@ -205,8 +211,28 @@ export async function getPublicProjectBySlugService(
       : [];
 
   const resultsPublic = isResultsPublic(event);
-  const [result] = resultsPublic ? await findPublicResultsByProjects([row._id]) : [];
-  const evaluations = resultsPublic ? await loadVisibleEvaluations(row, event, viewer, result?.displayMaxScore) : [];
+  const resultsFinal = isResultsFinal(event);
+  const feedbackVisibleToPublic = event.evaluation?.feedbackVisibleToPublic === true;
+  const visibility = resolveEvaluationVisibility({
+    resultsFinal,
+    resultsPublic,
+    feedbackVisibleToPublic,
+    anonymous: event.evaluation?.anonymous === true,
+    audience: await resolveEvaluationsAudience(row._id, event, viewer, { resultsFinal, resultsPublic, feedbackVisibleToPublic }),
+  });
+
+  const [result] = visibility.showResults ? await findPublicResultsByProjects([row._id]) : [];
+  const evaluations = visibility.showEvaluations ? await loadVisibleEvaluations(row, visibility, result?.displayMaxScore) : [];
+  const actions =
+    visibility.access.audience === "manager" && viewer.uid && (!feedbackVisibleToPublic || visibility.access.preview)
+      ? await findEventManageActions(event._id, viewer.uid)
+      : null;
+  const evaluationsAccess = {
+    ...visibility.access,
+    ...(visibility.showEvaluations && evaluations.length === 0 && { state: "no_evaluations" as const }),
+    settingsEventId: actions?.canManageSettings && !feedbackVisibleToPublic ? String(event._id) : null,
+    publishEventId: actions?.canPublish && visibility.access.preview ? String(event._id) : null,
+  };
 
   return mapPublicProjectDetails(row, {
     canonicalSlug: row.slug,
@@ -214,80 +240,126 @@ export async function getPublicProjectBySlugService(
     disciplines,
     result: result ? toPublicProjectResult(result) : undefined,
     evaluations,
+    evaluationsAccess,
   });
 }
 
 /**
- * Avaliações do projeto que o visitante PODE ver (resultados já publicados). Com `feedbackVisibleToPublic` qualquer um;
- * senão só o autor logado — e-mail VERIFICADO igual ao de um integrante do grupo (os e-mails só são lidos nesse
- * caso e nunca saem na resposta). Anonimato do avaliador vale para todos. Resposta de logado é `private, no-store`.
+ * Como o visitante vê as avaliações. Gestão (organizador / `canManageEvaluations` / admin) só é consultada quando o
+ * resultado já é final; autor só quando publicado sem "Avaliações públicas" — e-mail VERIFICADO igual ao de um
+ * integrante (os e-mails só são lidos nesse caso e nunca saem na resposta). Resposta de logado é `private, no-store`.
  */
-async function loadVisibleEvaluations(
-  row: { _id: Types.ObjectId },
+async function resolveEvaluationsAudience(
+  projectId: Types.ObjectId,
   event: PublicEventRefRow,
   viewer: PublicViewer,
+  gate: { resultsFinal: boolean; resultsPublic: boolean; feedbackVisibleToPublic: boolean },
+): Promise<PublicEvaluationsAudience> {
+  if (!viewer.authenticated || !viewer.uid || !gate.resultsFinal) return "public";
+  if (await isEventEvaluationsManager(event._id, viewer.uid)) return "manager";
+  if (!gate.resultsPublic || gate.feedbackVisibleToPublic) return "public";
+  if (viewer.emailVerified !== true || !viewer.email) return "public";
+  return isProjectAuthorEmail(viewer.email, await findProjectGroupEmails(projectId)) ? "author" : "public";
+}
+
+/** Avaliações enviadas do projeto, já filtradas pela visibilidade resolvida. */
+async function loadVisibleEvaluations(
+  row: { _id: Types.ObjectId },
+  visibility: EvaluationVisibility,
   maxScore: number | undefined,
 ) {
-  const feedbackVisibleToPublic = event.evaluation?.feedbackVisibleToPublic === true;
-  const canBeAuthor = viewer.authenticated && viewer.emailVerified === true && Boolean(viewer.email);
-  const viewerIsAuthor =
-    !feedbackVisibleToPublic && canBeAuthor
-      ? isProjectAuthorEmail(viewer.email, await findProjectGroupEmails(row._id))
-      : false;
-
-  const visibility = resolveEvaluationVisibility({
-    resultsPublic: true,
-    feedbackVisibleToPublic,
-    anonymous: event.evaluation?.anonymous === true,
-    viewerIsAuthor,
-  });
-  if (!visibility.showEvaluations) return [];
-
   const rows = await findPublicEvaluationsByProject(row._id);
-  const people = visibility.showEvaluator
-    ? await findPublicPeople(Array.from(new Set(rows.map((evaluation) => evaluation.evaluatorId))).map((id) => new Types.ObjectId(id)))
-    : new Map();
-  const evaluators = new Map(
-    Array.from(people, ([id, person]) => [id, { name: person.name, avatarUrl: person.avatar ?? null }] as const),
-  );
+  // Avaliador externo não é User: não entra na busca de perfis (o id dele nem é ObjectId de User).
+  const memberIds = Array.from(new Set(rows.filter((evaluation) => !evaluation.externalName).map((evaluation) => evaluation.evaluatorId)));
+  const people = visibility.showEvaluator ? await findPublicPeople(memberIds.map((id) => new Types.ObjectId(id))) : new Map();
+  const evaluators = new Map<string, { name: string; avatarUrl: string | null }>([
+    ...Array.from(people, ([id, person]) => [id, { name: person.name, avatarUrl: person.avatar ?? null }] as [string, { name: string; avatarUrl: string | null }]),
+    ...rows
+      .filter((evaluation) => evaluation.externalName)
+      .map((evaluation) => [evaluation.evaluatorId, { name: `${evaluation.externalName} (externo)`, avatarUrl: null }] as [string, { name: string; avatarUrl: string | null }]),
+  ]);
 
   return mapPublicEvaluations({ rows, evaluators, maxScore: maxScore ?? 10, visibility });
 }
 
+/** Cada evento fica no Top 10 da landing por 3 meses depois de publicar os resultados. */
+export const RANKING_WINDOW_DAYS = 90;
+/** Teto de eventos simultâneos no Top 10; passou disso, sai o publicado há mais tempo. */
+export const RANKING_MAX_EVENTS = 10;
+
 /**
- * Top N de projetos da landing: o ranking do evento listável mais recente com resultados PUBLICADOS (encerrado,
- * congelado, `display.showProjects` ligado). Sem nenhum, devolve vazio e `event: null` (o front esconde a seção).
- * Só entram projetos públicos (publicados e com slug) — o mesmo conjunto que a página pública mostra.
+ * Top N de projetos da landing, um ranking por evento: os listáveis com resultados PUBLICADOS nos últimos
+ * `RANKING_WINDOW_DAYS` (encerrado ou concluído, congelado, `display.showProjects` ligado), do publicado mais
+ * recente para o mais antigo. Lista vazia = o front esconde a seção. Só entram projetos públicos (publicados e com
+ * slug) — o mesmo conjunto que a página pública mostra; evento sem nenhum deles fica de fora.
  */
 export async function getPublicProjectRankingService(
   query: PublicProjectRankingQuery,
   viewer: PublicViewer,
-): Promise<PublicProjectRanking> {
-  const [event] = await findPublicEventRefs({
+  now: Date = new Date(),
+): Promise<PublicProjectRanking[]> {
+  const events = await findPublicEventRefs({
     filter: {
       ...buildProjectEventsFilter(viewer),
-      status: "completed",
-      "lifecycle.resultsPublishedAt": { $ne: null },
+      status: { $in: EVENT_FINISHED_STATUSES },
+      "lifecycle.resultsPublishedAt": { $gte: new Date(now.getTime() - RANKING_WINDOW_DAYS * 86_400_000) },
       "lifecycle.rankFrozenAt": { $ne: null },
     },
-    limit: 1,
+    sort: { "lifecycle.resultsPublishedAt": -1, _id: -1 },
+    limit: RANKING_MAX_EVENTS,
   });
-  if (!event) return { event: null, items: [] };
 
+  const rankings = await Promise.all(events.map((event) => buildEventRanking(event, query.limit)));
+  return rankings.filter((ranking) => ranking.items.length > 0);
+}
+
+async function buildEventRanking(event: PublicEventRefRow, limit: number): Promise<PublicProjectRanking> {
   const results = await findPublicResultsByEvent(event._id);
   const projects = await findPublicProjectsByIds(
     results.map((result) => new Types.ObjectId(result.projectId)),
     PUBLIC_PROJECT_BASE_FILTER,
   );
+
+  // Disciplinas: o card lista as do projeto; o header conta as distintas do evento.
+  const disciplineIds = resolveDisplayFlags(event.display).showDisciplines
+    ? Array.from(new Set(projects.flatMap((project) => (project.disciplineIds ?? []).map(String))))
+    : [];
+  const disciplineNames = new Map(
+    disciplineIds.length > 0
+      ? (await disciplineRepo.findDisciplines({ ids: disciplineIds, limit: disciplineIds.length })).map(
+          (discipline) => [String(discipline._id), discipline.name] as const,
+        )
+      : [],
+  );
+  const projectDisciplines = (ids: Types.ObjectId[] = []) =>
+    Array.from(new Set(ids.map(String)))
+      .filter((id) => disciplineNames.has(id))
+      .map((id) => ({ id, name: disciplineNames.get(id)! }));
+
   const items = buildPublicRanking(
     results,
     new Map(
       projects.map((project) => [
         String(project._id),
-        { slug: project.slug, name: project.name, avatarUrl: project.image?.url ?? null },
+        {
+          slug: project.slug,
+          name: project.name,
+          avatarUrl: project.image?.url ?? null,
+          disciplines: projectDisciplines(project.disciplineIds),
+        },
       ]),
     ),
-    query.limit,
+    limit,
   );
-  return { event: { slug: event.slug, name: event.name }, items };
+  return {
+    event: {
+      slug: event.slug,
+      name: event.name,
+      avatarUrl: event.image?.url ?? null,
+      projectsCount: projects.length,
+      disciplinesCount: disciplineNames.size,
+      publishedAt: new Date(event.resultsPublishedAt!).toISOString(),
+    },
+    items,
+  };
 }

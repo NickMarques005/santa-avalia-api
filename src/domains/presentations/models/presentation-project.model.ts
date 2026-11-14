@@ -19,6 +19,18 @@ const PresentationProjectMemberSchema = new Schema(
   { _id: false },
 );
 
+// Cronômetro do projeto (configuração "Tempo por projeto"): rodando desde `runningSince`; pausado = só `accumulatedMs`.
+const PresentationProjectTimerSchema = new Schema(
+  {
+    runningSince: { type: Date, default: null },
+    accumulatedMs: { type: Number, default: 0 },
+    updatedById: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    updatedByName: { type: String, default: null },
+    updatedAt: { type: Date, default: null },
+  },
+  { _id: false },
+);
+
 const PresentationProjectSchema = new Schema<PresentationProjectDocument>(
   {
     presentationId: {
@@ -32,7 +44,9 @@ const PresentationProjectSchema = new Schema<PresentationProjectDocument>(
     image: { type: PresentationImageSchema, default: null },
     groupMembers: { type: [PresentationProjectMemberSchema], default: [] },
     formIds: [{ type: Schema.Types.ObjectId, ref: "Form", default: [] }],
+    disciplineIds: [{ type: Schema.Types.ObjectId, ref: "Discipline", default: [] }],
     totalGrade: { type: Number, default: null },
+    timer: { type: PresentationProjectTimerSchema, default: null },
   },
   { timestamps: true },
 );

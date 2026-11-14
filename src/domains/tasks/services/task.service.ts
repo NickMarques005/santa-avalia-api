@@ -28,7 +28,7 @@ import {
 } from "@resources/queues/workers/system/taskDueReminder/taskDueReminder.job";
 import { createEntityFormatter } from "@utils/helpers/format/entityFormatter.helper";
 import { ForbiddenError, NotFoundError } from "@utils/errors";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 /**
  * Populate (assignees/assignedBy/confirmedBy) chega como {id,name,username,avatar}
@@ -109,7 +109,7 @@ const notifyNewAssignees = async (task: Task, newAssigneeIds: string[], actorUid
       addNotificationJob({
         userId: assigneeId,
         title: "Você foi designado(a) para uma tarefa",
-        message: `Você foi adicionado(a) à tarefa "${task.title}".`,
+        message: `Você foi adicionado(a) à tarefa ${bold(task.title)}.`,
         type: "task",
         content: {
           taskId: task.id,

@@ -45,9 +45,11 @@ evaluationRouter.get("/:id/attachments/:attachmentId/url", evaluationController.
 evaluationRouter.delete("/:id/attachments/:attachmentId", evaluationController.deleteAttachment);
 evaluationRouter.patch("/:id/submit", evaluationController.submitEvaluation);
 evaluationRouter.patch("/:id/no-show", evaluationController.markNoShow);
+evaluationRouter.patch("/:id/no-show/undo", evaluationController.undoNoShow);
 evaluationRouter.patch("/:id/lock", evaluationController.lockEvaluation);
 evaluationRouter.patch("/:id/unlock", evaluationController.unlockEvaluation);
 evaluationRouter.patch("/:id/discard", evaluationController.discardEvaluation);
 evaluationRouter.patch("/:id/restore-discarded", evaluationController.restoreDiscardedEvaluation);
+evaluationRouter.patch("/:id/public-feedback", evaluationController.setPublicFeedbackHidden);
 
 export default evaluationRouter;

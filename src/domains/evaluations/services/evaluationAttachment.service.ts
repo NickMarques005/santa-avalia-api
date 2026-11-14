@@ -43,7 +43,8 @@ export const uploadEvaluationAttachmentService = async (
     requesterUid: string,
     input: UploadAttachmentInput,
 ): Promise<EvaluationAttachment> => {
-    const { found } = await assertEditable(evaluationId, requesterUid);
+    // Na revisão (apresentação), anexo novo pode entrar: só vale se o novo envio o referenciar (o resto é podado).
+    const { found } = await assertEditable(evaluationId, requesterUid, { revision: true });
 
     const form = await FormModel.findById(found.formId).select("sections").lean();
     const question = form ? findFileUploadQuestion(form.sections as { content?: unknown[] }[], input.questionId) : null;

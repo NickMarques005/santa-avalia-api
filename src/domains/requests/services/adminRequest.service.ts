@@ -1,3 +1,4 @@
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import {
   findRequests,
   countRequests,
@@ -114,7 +115,7 @@ const approveRequest = async (
   addNotificationJob({
     userId: requesterId,
     title: "Solicitação aprovada",
-    message: `Sua solicitação "${request.title}" foi aprovada.`,
+    message: `Sua solicitação ${bold(request.title)} foi aprovada.`,
     type: "solicitation",
     content: {
       solicitationId: id,
@@ -152,7 +153,7 @@ const rejectRequest = async (
   addNotificationJob({
     userId: requesterId,
     title: "Solicitação recusada",
-    message: `Sua solicitação "${request.title}" foi recusada.`,
+    message: `Sua solicitação ${bold(request.title)} foi recusada.`,
     type: "solicitation",
     content: {
       solicitationId: id,
@@ -230,7 +231,7 @@ const approveManyRequests = async (
     pendingNotifications.push({
       userId: requesterId,
       title: "Solicitação aprovada",
-      message: `Sua solicitação "${request.title}" foi aprovada.`,
+      message: `Sua solicitação ${bold(request.title)} foi aprovada.`,
       type: "solicitation",
       content: {
         solicitationId: requestId,

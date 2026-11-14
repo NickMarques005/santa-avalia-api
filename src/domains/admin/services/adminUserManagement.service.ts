@@ -219,6 +219,10 @@ const removeUserToTrash = async (
 ): Promise<void> => {
   const user = await findAdminUserById(id);
   if (!user) throw new NotFoundError("Usuário não encontrado.");
+  // O admin nunca se desativa sozinho: perderia o acesso na hora (vale também para o lote).
+  if (deletedBy && user.uid === deletedBy) {
+    throw new BadRequestError("Você não pode mover a própria conta para a lixeira.", "CANNOT_TRASH_SELF");
+  }
 
   const deletedByOid = await resolveUserObjectId(deletedBy);
   await softDeleteAdminUserById(id, deletedByOid);
@@ -248,6 +252,9 @@ const removeManyUsersToTrash = async (
   deletedBy?: string,
 ): Promise<{ movedCount: number; notFoundIds: string[] }> => {
   const existingUsers = await findAdminUsersByIds(ids);
+  if (deletedBy && existingUsers.some((u) => u.uid === deletedBy)) {
+    throw new BadRequestError("Você não pode mover a própria conta para a lixeira.", "CANNOT_TRASH_SELF");
+  }
   const foundIdSet = new Set(existingUsers.map((u) => String(u._id)));
   const notFoundIds = ids.filter((id) => !foundIdSet.has(id));
 

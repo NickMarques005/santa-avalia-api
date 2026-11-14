@@ -1,5 +1,10 @@
 import { NotificationData, NotificationType } from "@app-types/features/notification/notification.types";
 import { INotification } from "@app-types/models/notification.model.types";
+import {
+  NotificationTrigger,
+  resolveNotificationGroup,
+  resolveNotificationTrigger,
+} from "@domains/notifications/policy/notificationPolicy";
 
 const INVITE_NOTIFICATION_TYPES = new Set(["event_invitation", "event_entry_request"]);
 const TERMINAL_INVITE_STATUSES = new Set(["accepted", "rejected", "cancelled"]);
@@ -28,19 +33,24 @@ export const formatNotifications = <
 >(
   notifications: INotification<T>[]
 ): NotificationData<T>[] => {
-  return notifications.map((n) => ({
-    id: n._id?.toString() ?? "",
-    title: n.title,
-    message: n.message,
-    read: n.read,
-    readAt: n.readAt ? n.readAt.toISOString() : null,
-    requiresAction: resolveRequiresAction(n),
-    ...(n.liveOnly ? { liveOnly: true } : {}),
-    properties: {
-      type: n.type,
-      content: n.content,
-    },
-    createdAt: n.createdAt.toISOString(),
-    updatedAt: n.updatedAt?.toISOString(),
-  }));
+  return notifications.map((n) => {
+    const trigger = (n.trigger as NotificationTrigger | undefined) ?? resolveNotificationTrigger(n.type, n.content);
+    return {
+      id: n._id?.toString() ?? "",
+      title: n.title,
+      message: n.message,
+      read: n.read,
+      readAt: n.readAt ? n.readAt.toISOString() : null,
+      requiresAction: resolveRequiresAction(n),
+      ...(n.liveOnly ? { liveOnly: true } : {}),
+      properties: {
+        type: n.type,
+        content: n.content,
+      },
+      trigger,
+      group: resolveNotificationGroup(trigger),
+      createdAt: n.createdAt.toISOString(),
+      updatedAt: n.updatedAt?.toISOString(),
+    };
+  });
 };

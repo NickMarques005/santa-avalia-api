@@ -1,3 +1,4 @@
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { NotificationService } from "@domains/notifications/services/notification.service";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { FormModel } from "@domains/forms/models/form.model";
@@ -53,8 +54,9 @@ export const notifyEvaluationReopened = async (opts: {
     evaluation: EvaluationNotificationTarget;
     event: { id: string; name: string };
     reopenedAt: Date;
+    reason?: string | null;
 }): Promise<void> => {
-    const { evaluation, event, reopenedAt } = opts;
+    const { evaluation, event, reopenedAt, reason } = opts;
     try {
         const { projectName, formTitle } = await loadLabels(evaluation.projectId, evaluation.formId);
         await NotificationService.dispatchNotification({
@@ -63,7 +65,7 @@ export const notifyEvaluationReopened = async (opts: {
             trigger: "evaluation_reopened",
             subType: "evaluation_reopened",
             title: "Avaliação reaberta",
-            message: `A avaliação de "${projectName}" ("${formTitle}") foi reaberta pela organização — você pode editá-la e enviar novamente.`,
+            message: `A avaliação de ${bold(projectName)} (${bold(formTitle)}) foi reaberta pela organização — você pode editá-la e enviar novamente.${reason ? ` Motivo: ${reason}` : ""}`,
             // 1 aviso por reabertura (uma segunda reabertura da mesma avaliação é outro fato).
             dedupeKey: `evaluation-reopened:${evaluation.id}:${reopenedAt.getTime()}`,
             content: {

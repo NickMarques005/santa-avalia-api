@@ -83,7 +83,7 @@ describe("activity report-generated", () => {
             expect.objectContaining({
                 kind: "report-generated",
                 scope: "report",
-                message: 'Marina gerou o relatório **Relatório do evento — Feira**.',
+                message: '**Marina** gerou o relatório **Relatório do evento — Feira**.',
                 resources: { reportId: "r1" },
                 actor: expect.objectContaining({ id: "u1", name: "Marina" }),
             }),

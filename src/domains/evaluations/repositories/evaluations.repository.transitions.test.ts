@@ -27,7 +27,7 @@ import {
   closeInProgressEvaluationsByEvaluatorForEvent,
   deletePendingEvaluationsByEvaluatorForEvent,
   discardEvaluation,
-  findEvaluationStatusesByFormAssignmentAndRound,
+  findEvaluationStatusesByFormAssignment,
   findEvaluationsPaged,
   restoreDiscardedEvaluation,
   submitEvaluation,
@@ -44,22 +44,33 @@ describe("unlockEvaluation", () => {
   it("sem reopenTo: só remove o bloqueio — status e nota ficam intactos", async () => {
     await unlockEvaluation("eval-1");
 
-    expect(lastUpdate()).toEqual({ lockedAt: null, lockedById: null });
+    expect(lastUpdate()).toEqual({ lockedAt: null, lockedById: null, lockReason: null });
   });
 
-  it("com reopenTo: muda o status E limpa finalGrade/finalPercentage/gradeSource", async () => {
-    await unlockEvaluation("eval-1", "in_progress");
+  it("com reopenTo: muda o status E limpa finalGrade/finalPercentage/gradeSource e o \"não compareceu\"; registra a reabertura e o motivo", async () => {
+    await unlockEvaluation("eval-1", "in_progress", "  faltou a 3ª pergunta  ");
 
     expect(lastUpdate()).toEqual({
       lockedAt: null,
       lockedById: null,
+      lockReason: null,
       status: "in_progress",
       submittedAt: null,
       finalGrade: null,
       finalPercentage: null,
       gradeSource: null,
+      noShowById: null,
+      noShowAt: null,
+      reopenedAt: expect.any(Date),
+      reopenReason: "faltou a 3ª pergunta",
     });
     expect(mocks.findByIdAndUpdate.mock.calls[0][2]).toEqual({ new: true });
+  });
+
+  it("no_show → available não registra reabertura (não havia envio)", async () => {
+    await unlockEvaluation("eval-1", "available");
+
+    expect(lastUpdate()).not.toHaveProperty("reopenedAt");
   });
 });
 
@@ -111,20 +122,19 @@ describe("findEvaluationsPaged — filtro de status", () => {
   });
 });
 
-describe("findEvaluationStatusesByFormAssignmentAndRound", () => {
+describe("findEvaluationStatusesByFormAssignment", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("filtra por vínculo + round e projeta SÓ avaliador/status/descarte (nunca respostas)", async () => {
+  it("filtra por vínculo e projeta SÓ avaliador/status/descarte (nunca respostas)", async () => {
     let selected = "";
     mocks.find.mockReturnValue({ select: (fields: string) => ((selected = fields), { lean: () => ({ exec: async () => [{ evaluatorId: "u1", status: "completed" }] }) }) });
 
-    const rows = await findEvaluationStatusesByFormAssignmentAndRound(OID(4), 2);
+    const rows = await findEvaluationStatusesByFormAssignment(OID(4));
 
     expect(rows).toEqual([{ evaluatorId: "u1", status: "completed" }]);
-    expect(selected).toBe("evaluatorId status discarded");
+    expect(selected).toBe("evaluatorId external invite status discarded");
     const [filter] = mocks.find.mock.calls[0] as unknown as [Record<string, any>];
     expect(String(filter.formAssignmentId)).toBe(OID(4));
-    expect(filter.round).toBe(2);
   });
 });
 

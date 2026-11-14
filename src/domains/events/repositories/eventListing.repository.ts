@@ -1,4 +1,5 @@
 import { Types } from "mongoose";
+import { accentInsensitiveRegex } from "@utils/helpers/search/accentInsensitiveRegex.helper";
 import { AcademicEventModel } from "../models/event.model";
 import { EventMembershipModel } from "../models/eventMembership.model";
 import { EventActivityModel } from "@domains/activities/models/eventActivity.model";
@@ -18,9 +19,8 @@ function buildUserEventsQuery(
   const query: any = { memberIds: { $in: cleanIdentifiers }, isDeleted: { $ne: true } };
   applyQueryOptsToFilter(query, opts);
 
-  if (opts?.search?.trim()) {
-    query.name = { $regex: opts.search.trim(), $options: "i" };
-  }
+  const nameRegex = accentInsensitiveRegex(opts?.search);
+  if (nameRegex) query.name = nameRegex;
 
   if (opts?.updatedPeriod) {
     const range = resolvePeriodToDateObjects(opts.updatedPeriod);
@@ -146,6 +146,8 @@ export interface RecentUserEventRow {
   name: string;
   slug: string | null;
   imageUrl: string | null;
+  /** Evento em andamento (status in_progress) — o card sinaliza e oferece atalho pro live. */
+  isLive: boolean;
   /** Última interação DO USUÁRIO com o evento (ISO-8601 UTC). */
   updatedAt: string;
 }
@@ -168,7 +170,7 @@ export const findRecentEventsByUserIdentifiers = async (
     isDeleted: { $ne: true },
     isArchived: { $ne: true },
   })
-    .select("name slug image.url updatedAt")
+    .select("name slug image.url status updatedAt")
     .lean()
     .exec();
   if (events.length === 0) return [];
@@ -197,6 +199,7 @@ export const findRecentEventsByUserIdentifiers = async (
       name: event.name,
       slug: event.slug ?? null,
       imageUrl: event.image?.url ?? null,
+      isLive: event.status === "in_progress",
       at: lastInteraction.get(String(event._id)) ?? new Date(event.updatedAt ?? 0).getTime(),
     }))
     .sort((a, b) => b.at - a.at)

@@ -41,20 +41,20 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 export const buildAssignedMessage = (opts: { projectName: string; eventName: string }): { title: string; message: string } => ({
     title: "Nova avaliação para você",
-    message: `Você foi designado para avaliar "${opts.projectName}" em "${opts.eventName}".`,
+    message: `Você foi designado para avaliar ${bold(opts.projectName)} em ${bold(opts.eventName)}.`,
 });
 
 /** `scheduledAt` nulo = a organização tirou o horário marcado. `formattedMoment` já vem no fuso do evento ("12/10 às 14:00"). */
 export const buildScheduleChangedMessage = (opts: { projectName: string; eventName: string; formattedMoment: string | null }): { title: string; message: string } => ({
     title: "Horário da avaliação alterado",
     message: opts.formattedMoment
-        ? `O horário da sua avaliação de "${opts.projectName}" em "${opts.eventName}" agora é ${opts.formattedMoment}.`
-        : `O horário marcado para a sua avaliação de "${opts.projectName}" em "${opts.eventName}" foi removido.`,
+        ? `O horário da sua avaliação de ${bold(opts.projectName)} em ${bold(opts.eventName)} agora é ${opts.formattedMoment}.`
+        : `O horário marcado para a sua avaliação de ${bold(opts.projectName)} em ${bold(opts.eventName)} foi removido.`,
 });
 
 export const buildUnassignedMessage = (opts: { projectName: string; eventName: string }): { title: string; message: string } => ({
     title: "Designação removida",
-    message: `Você não é mais avaliador(a) de "${opts.projectName}" em "${opts.eventName}".`,
+    message: `Você não é mais avaliador(a) de ${bold(opts.projectName)} em ${bold(opts.eventName)}.`,
 });
 
 export const buildAvailableMessage =(opts: { count: number; eventName: string; sessionTitles?: string[] }): { title: string; message: string } => {
@@ -62,13 +62,13 @@ export const buildAvailableMessage =(opts: { count: number; eventName: string; s
     const where = titles.length === 1 ? ` (${titles[0]})` : "";
     return {
         title: plural(opts.count, "Avaliação liberada", "Avaliações liberadas"),
-        message: `${opts.count} ${plural(opts.count, "avaliação foi liberada", "avaliações foram liberadas")} em "${opts.eventName}"${where} — a sessão começou.`,
+        message: `${opts.count} ${plural(opts.count, "avaliação foi liberada", "avaliações foram liberadas")} em ${bold(opts.eventName)}${where} — a sessão começou.`,
     };
 };
 
 export const buildPendingReminderMessage = (opts: { count: number; eventName: string }): { title: string; message: string } => ({
     title: "Avaliações pendentes",
-    message: `Você tem ${opts.count} ${plural(opts.count, "avaliação pendente", "avaliações pendentes")} em "${opts.eventName}".`,
+    message: `Você tem ${opts.count} ${plural(opts.count, "avaliação pendente", "avaliações pendentes")} em ${bold(opts.eventName)}.`,
 });
 
 /** Agrupa linhas por avaliador somando as avaliações de cada um (e juntando os títulos de sessão distintos). */
@@ -85,3 +85,4 @@ export const groupByEvaluator = <T extends { evaluationId: string; evaluatorId: 
     }
     return Array.from(groups.values());
 };
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";

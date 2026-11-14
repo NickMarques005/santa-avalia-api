@@ -11,6 +11,8 @@ import { sendPasswordUpdatedEmailProcessor } from "../passwordUpdated/passwordUp
 import { sendAccountReactivationLinkEmailProcessor } from "../accountReactivationLink/accountReactivationLink.mail.processor";
 import { sendAccountReactivationRequestEmailProcessor } from "../accountReactivationRequest/accountReactivationRequest.mail.processor";
 import { sendEventInviteEmailProcessor } from "../eventInvite/eventInvite.mail.processor";
+import { sendExternalEvaluatorInviteEmailProcessor } from "../externalEvaluatorInvite/externalEvaluatorInvite.mail.processor";
+import { sendEmail } from "@resources/mail/base/sendMail";
 import { sendEventJoinRequestEmailProcessor } from "../eventJoinRequest/eventJoinRequest.mail.processor";
 import { sendRequestRejectedEmailProcessor } from "../requestRejected/requestRejected.mail.processor";
 import { trackWorker } from "@resources/queues/workers/workerRegistry";
@@ -26,6 +28,11 @@ const emailProcessors: Record<TransactionalEmailType, (job: Job) => Promise<void
   "account-reactivation-link": sendAccountReactivationLinkEmailProcessor,
   "account-reactivation-request": sendAccountReactivationRequestEmailProcessor,
   "event-invite": sendEventInviteEmailProcessor,
+  "external-evaluator-invite": sendExternalEvaluatorInviteEmailProcessor,
+  prebuilt: async (job) => {
+    const { email, subject, html } = job.data.payload;
+    await sendEmail({ to: email, subject, html });
+  },
   "event-join-request": sendEventJoinRequestEmailProcessor,
   "request-rejected": sendRequestRejectedEmailProcessor,
 };

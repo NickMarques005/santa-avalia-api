@@ -94,19 +94,45 @@ export interface PublicProjectEventRef {
 }
 
 /**
- * Avaliação exibível. A lista `evaluations[]` é `[]` a menos que os resultados estejam publicados E (o evento ligou
- * `settings.evaluation.feedbackVisibleToPublic` OU o visitante logado é autor do projeto — e-mail verificado igual ao
- * de um integrante). `evaluatorName`/`evaluatorAvatarUrl` seguem `settings.evaluation.anonymous` (`null` quando
- * anônimo, para todos). `finalGrade` está na mesma escala do `maxScore` do projeto.
+ * Avaliação ENVIADA exibível (regra em `resolveEvaluationVisibility`). Não-enviadas/não-compareceu nunca saem.
+ * `evaluatorName`/`evaluatorAvatarUrl` são `null` quando anônimo (exceto para a gestão).
+ * `finalGrade` está na mesma escala do `maxScore` do projeto.
  */
 export interface PublicProjectEvaluation {
   id: string;
   evaluatorName: string | null;
   evaluatorAvatarUrl: string | null;
-  status: "completed" | "not_evaluated" | "no_show";
   finalGrade: number | null;
   generalFeedback: string | null;
+  /** Só `true` para a gestão: o comentário está escondido do público. */
+  feedbackHidden: boolean;
   submittedAt: string | null;
+}
+
+/** Como o visitante está vendo as avaliações. `manager` = organizador, `canManageEvaluations` ou admin. */
+export type PublicEvaluationsAudience = "public" | "author" | "manager";
+
+/** Por que a lista está como está — nunca revela dados, só o motivo (dirige o estado vazio do front). */
+export type PublicEvaluationsAccessState =
+  | "visible"
+  | "no_evaluations"
+  | "event_not_finished"
+  | "results_unpublished"
+  | "authors_only";
+
+export interface PublicEvaluationsAccess {
+  state: PublicEvaluationsAccessState;
+  audience: PublicEvaluationsAudience;
+  /** Gestão vendo antes de publicar: o público ainda não vê nota nem avaliações. */
+  preview: boolean;
+  /** `settings.evaluation.feedbackVisibleToPublic` ("Avaliações públicas"). */
+  feedbackPublic: boolean;
+  /** `settings.evaluation.anonymous`. */
+  evaluatorsAnonymous: boolean;
+  /** Id do evento para tornar as avaliações públicas daqui; só com `canManageSettings`, evento não arquivado e avaliações ainda restritas. */
+  settingsEventId: string | null;
+  /** Id do evento para publicar os resultados (página de pós-evento); só na prévia, com `canPublish` e evento não arquivado. */
+  publishEventId: string | null;
 }
 
 export interface PublicProjectDetails extends PublicProjectItem {
@@ -117,6 +143,7 @@ export interface PublicProjectDetails extends PublicProjectItem {
   disciplines: PublicDisciplineItem[];
   groupMembers: PublicGroupMember[];
   evaluations: PublicProjectEvaluation[];
+  evaluationsAccess: PublicEvaluationsAccess;
 }
 
 /** Posição do ranking (empate divide a posição: 1, 1, 3). A lista só sai com os resultados publicados. */
@@ -130,10 +157,23 @@ export interface PublicProjectRankingItem {
   evaluationsCount: number | null;
   /** Escala do `avgGrade`. */
   maxScore: number | null;
+  /** Disciplinas do projeto, na ordem do cadastro; vazio com `display.showDisciplines` desligado. */
+  disciplines: { id: string; name: string }[];
+}
+
+export interface PublicProjectRankingEvent {
+  slug: string;
+  name: string;
+  avatarUrl: string | null;
+  /** Projetos públicos do evento. */
+  projectsCount: number;
+  /** Disciplinas distintas desses projetos (0 com `display.showDisciplines` desligado). */
+  disciplinesCount: number;
+  /** Quando os resultados foram publicados (ISO) — o evento sai do Top 10 três meses depois. */
+  publishedAt: string;
 }
 
 export interface PublicProjectRanking {
-  /** Evento a que o ranking se refere (o mais recente com resultados publicados); `null` se nenhum. */
-  event: { slug: string; name: string } | null;
+  event: PublicProjectRankingEvent;
   items: PublicProjectRankingItem[];
 }

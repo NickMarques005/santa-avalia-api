@@ -1,74 +1,62 @@
 import { Queue } from "bullmq";
 import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
-import type { SchedulerOptions } from "@resources/queues/queueFactory";
-import { scheduleCleanupOrphanTempImagesJob } from "./workers/system/cleanupOrphanTempImages/cleanupOrphanTempImages.job";
-import { scheduleCleanupUnconfirmedAdminUsersJob } from "./workers/system/cleanupUnconfirmedAdminUsers/cleanupUnconfirmedAdminUsers.job";
-import { scheduleAnonymizeDeletedUsersJob } from "./workers/system/anonymizeDeletedUsers/anonymizeDeletedUsers.job";
-import { scheduleCleanupDesyncedAccountsJob } from "./workers/system/cleanupDesyncedAccounts/cleanupDesyncedAccounts.job";
-import { scheduleCleanupExpiredEventInvitationsJob } from "./workers/system/cleanupExpiredEventInvitations/cleanupExpiredEventInvitations.job";
-import { scheduleCleanupPendingDeletionAssetsJob } from "./workers/system/cleanupPendingDeletionAssets/cleanupPendingDeletionAssets.job";
-import { scheduleCleanupEphemeralReportsJob } from "./workers/reports/cleanupEphemeralReports/cleanupEphemeralReports.job";
-import { scheduleCleanupExpiredReportRecordsJob } from "./workers/reports/cleanupExpiredReportRecords/cleanupExpiredReportRecords.job";
-import { schedulePurgeTrashedReportsJob } from "./workers/reports/purgeTrashedReports/purgeTrashedReports.job";
-import { scheduleCleanupExpiredShareLinksJob } from "./workers/reports/cleanupExpiredShareLinks/cleanupExpiredShareLinks.job";
-import { scheduleCheckReportSchedulesJob } from "./workers/reports/checkReportSchedules/checkReportSchedules.job";
+import { createMaintenanceQueue, type SchedulerOptions } from "@resources/queues/queueFactory";
+import { MAINTENANCE_QUEUE_NAME, MAINTENANCE_TASKS } from "./workers/maintenance/maintenance.tasks";
 
 /**
- * Os jobs REPETÍVEIS (limpezas e `check-report-schedules`) guardam o scheduler no Redis e cada um é criado uma
- * vez, no boot, pelo respectivo worker. Se o Redis zerar com a API no ar, os schedulers somem e nada os recria até
- * o próximo boot. Este watchdog os reafirma periodicamente: `upsertJobScheduler` é idempotente (o id do job
- * carrega o horário, então repetir a chamada não duplica nenhuma execução).
- *
- * `check-report-schedules` fica AQUI (BullMQ) e não no loop em processo de propósito: o BullMQ garante um único
- * tick no cluster, e rodá-lo em cada instância duplicaria relatórios agendados.
+ * Os schedulers das tarefas de manutenção vivem no Redis. Se ele zerar com a API no ar, somem e nada os recria até
+ * o próximo boot — por isso, além do boot do worker, o loop de manutenção os reafirma periodicamente.
+ * `upsertJobScheduler` é idempotente: repetir a chamada não duplica nenhuma execução.
  */
-const REPEATABLE_SCHEDULERS: { name: string; ensure: (opts?: SchedulerOptions) => Promise<void> }[] = [
-  { name: "cleanup-orphan-temp-images", ensure: scheduleCleanupOrphanTempImagesJob },
-  { name: "cleanup-unconfirmed-admin-users", ensure: scheduleCleanupUnconfirmedAdminUsersJob },
-  { name: "anonymize-deleted-users", ensure: scheduleAnonymizeDeletedUsersJob },
-  { name: "cleanup-desynced-accounts", ensure: scheduleCleanupDesyncedAccountsJob },
-  { name: "cleanup-expired-event-invitations", ensure: scheduleCleanupExpiredEventInvitationsJob },
-  { name: "cleanup-pending-deletion-assets", ensure: scheduleCleanupPendingDeletionAssetsJob },
-  { name: "cleanup-ephemeral-reports", ensure: scheduleCleanupEphemeralReportsJob },
-  { name: "cleanup-expired-report-records", ensure: scheduleCleanupExpiredReportRecordsJob },
-  { name: "purge-trashed-reports", ensure: schedulePurgeTrashedReportsJob },
-  { name: "cleanup-expired-share-links", ensure: scheduleCleanupExpiredShareLinksJob },
-  { name: "check-report-schedules", ensure: scheduleCheckReportSchedulesJob },
-];
-
-/** Reafirma todos os schedulers repetíveis. Falha de um não impede os outros. Devolve quantos foram reafirmados. */
-export const ensureRepeatableSchedulers = async (opts: SchedulerOptions = {}): Promise<number> => {
+export const ensureRepeatableSchedulers = async ({ quiet = false }: SchedulerOptions = {}): Promise<number> => {
+  const queue = createMaintenanceQueue(MAINTENANCE_QUEUE_NAME);
   let ensured = 0;
-  for (const scheduler of REPEATABLE_SCHEDULERS) {
+  for (const task of MAINTENANCE_TASKS) {
     try {
-      await scheduler.ensure(opts);
+      await queue.upsertJobScheduler(task.name, { pattern: task.pattern }, { name: task.name });
       ensured++;
     } catch (err) {
-      console.error(`❌ (schedulers) Falha ao reafirmar "${scheduler.name}":`, err);
+      console.error(`❌ (schedulers) Falha ao reafirmar "${task.name}":`, err);
     }
   }
+  if (!quiet) console.log(`🕐 (bullmq) ${ensured}/${MAINTENANCE_TASKS.length} tarefas de manutenção agendadas.`);
   return ensured;
 };
 
-const LEGACY_RECONCILER_QUEUE = "event-lifecycle-reconciler";
-const LEGACY_RECONCILER_SCHEDULER = "event-lifecycle-reconcile";
+/**
+ * Filas que deixaram de ter worker: o reconciliador do ciclo de vida (hoje no loop em processo) e as tarefas de
+ * manutenção que tinham uma fila cada (hoje na fila `maintenance`). Um scheduler remanescente nelas continuaria
+ * enfileirando jobs que ninguém consome, ocupando o Redis.
+ */
+export const LEGACY_QUEUES = [
+  "event-lifecycle-reconciler",
+  ...MAINTENANCE_TASKS.map((task) => task.name),
+] as const;
 
 /**
- * O reconciliador do ciclo de vida chegou a ser um job repetível do BullMQ (Fase 2) e hoje roda no loop em processo.
- * Num Redis que já tenha o scheduler antigo, ele continuaria enfileirando ticks que ninguém consome (vazamento).
- * Remove a fila legada se existir — idempotente e sem efeito (nem escrita) quando ela não existe.
+ * Remove as filas legadas que ainda existirem. Idempotente e sem escrita quando nenhuma existe. Falha em uma fila
+ * não impede as demais; devolve as que foram removidas.
  */
-export const removeLegacyEventLifecycleReconciler = async (): Promise<boolean> => {
+export const removeLegacyQueues = async (): Promise<string[]> => {
   const connection = getBullMQRedisConnection();
-  if (!(await connection.exists(`bull:${LEGACY_RECONCILER_QUEUE}:meta`))) return false;
+  const removed: string[] = [];
 
-  const queue = new Queue(LEGACY_RECONCILER_QUEUE, { connection });
-  try {
-    await queue.removeJobScheduler(LEGACY_RECONCILER_SCHEDULER);
-    await queue.obliterate({ force: true });
-  } finally {
-    await queue.close();
+  for (const name of LEGACY_QUEUES) {
+    try {
+      if (!(await connection.exists(`bull:${name}:meta`, `bull:${name}:repeat`))) continue;
+
+      const queue = new Queue(name, { connection });
+      try {
+        await queue.obliterate({ force: true });
+      } finally {
+        await queue.close();
+      }
+      removed.push(name);
+    } catch (err) {
+      console.error(`❌ (bullmq) Falha ao remover a fila legada "${name}":`, err);
+    }
   }
-  console.log("🧹 (bullmq) Fila legada do reconciliador do ciclo de vida removida (agora roda no loop de manutenção).");
-  return true;
+
+  if (removed.length) console.log(`🧹 (bullmq) Filas legadas removidas: ${removed.join(", ")}.`);
+  return removed;
 };

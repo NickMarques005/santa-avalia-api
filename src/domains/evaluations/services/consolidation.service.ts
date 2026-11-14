@@ -13,15 +13,14 @@ import {
 import {
     consolidateAssignment,
     consolidateProject,
-    pickEffectiveRound,
     rankResults,
-    isValidEvaluation,
     type AssignmentConsolidation,
     type ConsolidationEvaluationInput,
     type ProjectConsolidation,
 } from "../utils/consolidation/consolidation.helper";
+import { evaluatorKeyOf, externalEvaluatorNameOf, isExternalEvaluation, isInvitedAccountEvaluation, memberEvaluatorIdOf } from "../utils/evaluatorIdentity.helper";
 import { resolveRevision, type RevisionPatch } from "../utils/consolidation/revision.helper";
-import { DEFAULT_MAX_SCORE, resolveGradeMode, resolveMaxScore } from "../utils/scoring/gradeMode.helper";
+import { DEFAULT_MAX_SCORE, resolveGradeMode, resolveMaxScore, roundGrade } from "../utils/scoring/gradeMode.helper";
 import type {
     ConsolidatedEntryDto,
     ConsolidatedResultDto,
@@ -48,7 +47,7 @@ const SWEEP_BATCH_LIMIT = 50;
 // ---------------------------------------------------------------------------------------------- cálculo (sem I/O)
 
 export interface ConsolidationData {
-    event: Pick<ConsolidationEventRow, "method" | "outlierThresholdPoints">;
+    event: Pick<ConsolidationEventRow, "method" | "outlierThresholdPoints"> & Partial<Pick<ConsolidationEventRow, "displayMaxScore">>;
     assignments: AssignmentRow[];
     forms: Map<string, FormRow>;
     evaluations: CompletedEvaluationRow[];
@@ -57,15 +56,13 @@ export interface ConsolidationData {
 export interface AssignmentComputation {
     assignment: AssignmentRow;
     maxScore: number;
-    /** Round que entra no projeto; `null` = nenhum com avaliação válida. */
-    effectiveRound: number | null;
     consolidation: AssignmentConsolidation;
 }
 
 const toInput = (row: CompletedEvaluationRow): ConsolidationEvaluationInput => ({
     id: String(row._id),
-    evaluatorId: String(row.evaluatorId),
-    round: row.round,
+    // Externo entra com chave própria (fora do mapa de pesos dos membros ⇒ peso médio, como no Vínculo Aberto).
+    evaluatorId: evaluatorKeyOf(row),
     finalPercentage: typeof row.finalPercentage === "number" ? row.finalPercentage : null,
     discarded: row.discarded === true,
 });
@@ -75,24 +72,21 @@ const weightsOf = (assignment: AssignmentRow): Map<string, number | null> =>
 
 const maxScoreOf = (form: FormRow | undefined): number => (form ? resolveMaxScore(form as Parameters<typeof resolveMaxScore>[0]) : DEFAULT_MAX_SCORE);
 
-/** Consolida UM vínculo (no `round` pedido ou, sem ele, no efetivo). Puro. */
+/** Consolida UM vínculo. Puro. */
 export const computeAssignment = (
     data: Pick<ConsolidationData, "event" | "forms" | "evaluations">,
     assignment: AssignmentRow,
-    round?: number,
 ): AssignmentComputation => {
     const inputs = data.evaluations.filter((row) => String(row.formAssignmentId) === String(assignment._id)).map(toInput);
-    const effectiveRound = pickEffectiveRound(inputs);
-    const target = round ?? effectiveRound;
     const maxScore = maxScoreOf(data.forms.get(String(assignment.formId)));
     const consolidation = consolidateAssignment({
-        evaluations: target === null ? [] : inputs.filter((input) => input.round === target),
+        evaluations: inputs,
         method: data.event.method,
         weightByEvaluator: weightsOf(assignment),
         outlierThresholdPoints: data.event.outlierThresholdPoints,
         maxScore,
     });
-    return { assignment, maxScore, effectiveRound, consolidation };
+    return { assignment, maxScore, consolidation };
 };
 
 export interface ProjectComputation {
@@ -104,16 +98,14 @@ export interface ProjectComputation {
 export const computeProject = (data: ConsolidationData): ProjectComputation => {
     const perAssignment = data.assignments.map((assignment) => computeAssignment(data, assignment));
     const project = consolidateProject(
-        perAssignment
-            .filter((item) => item.effectiveRound !== null)
-            .map((item) => ({
-                formAssignmentId: String(item.assignment._id),
-                formId: String(item.assignment.formId),
-                round: item.effectiveRound as number,
-                relativeWeight: item.assignment.relativeWeight ?? null,
-                maxScore: item.maxScore,
-                consolidation: item.consolidation,
-            })),
+        perAssignment.map((item) => ({
+            formAssignmentId: String(item.assignment._id),
+            formId: String(item.assignment.formId),
+            relativeWeight: item.assignment.relativeWeight ?? null,
+            maxScore: item.maxScore,
+            consolidation: item.consolidation,
+        })),
+        data.event.displayMaxScore,
     );
     return { perAssignment, project };
 };
@@ -132,7 +124,6 @@ export const toResultPayload = (
     perFormScores: project.perFormScores.map((score) => ({
         formAssignmentId: oid(score.formAssignmentId),
         formId: oid(score.formId),
-        round: score.round,
         relativeWeight: score.relativeWeight,
         maxScore: score.maxScore,
         percentage: score.percentage,
@@ -178,14 +169,24 @@ export const recomputeProjectResult = async (
     const frozen = !!event.rankFrozenAt;
     const previous = frozen ? await Repo.findProjectResult(eventId, projectId) : null;
     const revision: RevisionPatch | null = resolveRevision({ frozen, previous, nextPercentage: payload.finalPercentage, now });
+    // A escala de exibição mudou depois do encerramento: a nota "de fechamento" acompanha (o percentual é o mesmo).
+    const closingDisplayScore =
+        typeof previous?.closingPercentage === "number" && previous.displayMaxScore !== payload.displayMaxScore
+            ? roundGrade((previous.closingPercentage / 100) * payload.displayMaxScore)
+            : undefined;
 
-    await Repo.saveProjectResult(eventId, projectId, revision ? { ...payload, ...revision } : payload, opts.expectedStaleAt ?? null);
+    await Repo.saveProjectResult(
+        eventId,
+        projectId,
+        { ...payload, ...(closingDisplayScore !== undefined && { closingDisplayScore }), ...revision },
+        opts.expectedStaleAt ?? null,
+    );
     await Repo.setProjectTotalGrade(projectId, payload.displayScore, now);
     if (!frozen) return payload;
     return {
         ...payload,
         closingPercentage: previous?.closingPercentage ?? null,
-        closingDisplayScore: previous?.closingDisplayScore ?? null,
+        closingDisplayScore: closingDisplayScore ?? previous?.closingDisplayScore ?? null,
         revisedAt: previous?.revisedAt ?? null,
         revision: previous?.revision ?? 0,
         ...revision,
@@ -199,6 +200,21 @@ export const markResultStale = async (eventId: string | null | undefined, projec
         await Repo.markProjectResultStale(eventId, projectId, new Date());
     } catch (err) {
         console.error("(consolidation) Falha ao marcar resultado defasado:", err);
+    }
+};
+
+/**
+ * A escala do evento pode ter mudado (formulário de outra escala vinculado, removido ou revisado — modo automático):
+ * os resultados gravados na escala antiga viram defasados e a varredura os recalcula na nova. Sem isso, o ranking
+ * parcial, os relatórios e `Project.totalGrade` misturariam escalas até o encerramento. Best-effort: nunca lança.
+ */
+export const refreshEventResultScale = async (eventId: string | null | undefined): Promise<void> => {
+    if (!eventId) return;
+    try {
+        const event = await Repo.findEventForConsolidation(eventId);
+        if (event) await Repo.markOtherScaleResultsStale(eventId, event.displayMaxScore, new Date());
+    } catch (err) {
+        console.error("(consolidation) Falha ao conferir a escala dos resultados do evento:", err);
     }
 };
 
@@ -308,6 +324,11 @@ export const getEventResultsService = async (eventId: string): Promise<EventResu
     const known = new Set(existing.map((row) => String(row.projectId)));
     const toRecompute = new Map<string, Date | null>();
     for (const ref of stale) toRecompute.set(ref.projectId, ref.staleAt);
+    // Gravado em outra escala (configuração trocada, formulário com escala nova): recalcula para o ranking ficar numa só.
+    for (const row of existing) {
+        const projectId = String(row.projectId);
+        if (row.displayMaxScore !== event.displayMaxScore && !toRecompute.has(projectId)) toRecompute.set(projectId, null);
+    }
     for (const projectId of withEvaluations) if (!known.has(projectId) && !toRecompute.has(projectId)) toRecompute.set(projectId, null);
     for (const [projectId, staleAt] of toRecompute) await recomputeProjectResult(eventId, projectId, { event, expectedStaleAt: staleAt });
 
@@ -339,6 +360,7 @@ export const getEventResultsService = async (eventId: string): Promise<EventResu
             displayMaxScore: row?.displayMaxScore ?? DEFAULT_MAX_SCORE,
             evaluationsCount: row?.evaluationsCount ?? 0,
             formsCount: row?.perFormScores?.length ?? 0,
+            outlierCount: (row?.perFormScores ?? []).reduce((sum, form) => sum + (form.outlierEvaluationIds?.length ?? 0), 0),
             computedAt: iso(row?.computedAt),
             ...toRevisionDto(row),
         };
@@ -392,7 +414,6 @@ export const getProjectResultService = async (eventId: string, projectId: string
             formAssignmentId: String(score.formAssignmentId),
             formId: String(score.formId),
             formTitle: formTitles.get(String(score.formId)) ?? null,
-            round: score.round,
             relativeWeight: score.relativeWeight,
             maxScore: score.maxScore,
             percentage: score.percentage,
@@ -410,7 +431,6 @@ export const getConsolidatedResultService = async (
     eventId: string,
     projectId: string,
     formAssignmentId: string,
-    round?: number,
 ): Promise<ConsolidatedResultDto> => {
     const event = await requireEvent(eventId);
     const assignment = await Repo.findAssignmentById(formAssignmentId);
@@ -425,24 +445,23 @@ export const getConsolidatedResultService = async (
     const form = forms[0];
     const data = { event, forms: new Map(forms.map((item) => [String(item._id), item])), evaluations };
 
-    const inputs = evaluations.map(toInput);
-    const effectiveRound = pickEffectiveRound(inputs);
-    const roundNumbers = Array.from(new Set(inputs.map((input) => input.round))).sort((a, b) => a - b);
-    const viewed = round ?? effectiveRound ?? (roundNumbers.length > 0 ? roundNumbers[roundNumbers.length - 1] : 1);
-
-    const { maxScore, consolidation } = computeAssignment(data, assignment, viewed);
+    const { maxScore, consolidation } = computeAssignment(data, assignment);
     const rowById = new Map(evaluations.map((row) => [String(row._id), row]));
-    const ungradedRows = evaluations.filter((row) => row.round === viewed && typeof row.finalPercentage !== "number");
+    const ungradedRows = evaluations.filter((row) => typeof row.finalPercentage !== "number");
     const names = await Repo.findEvaluatorNames(
-        Array.from(new Set([...consolidation.entries.map((entry) => entry.evaluatorId), ...ungradedRows.map((row) => String(row.evaluatorId))])),
+        Array.from(new Set(evaluations.map(memberEvaluatorIdOf).filter((id): id is string => id !== null))),
     );
+    const nameOf = (row: CompletedEvaluationRow | undefined, key: string) =>
+        (row && externalEvaluatorNameOf(row)) ?? names.get(key) ?? null;
 
     const entries: ConsolidatedEntryDto[] = consolidation.entries.map((entry) => {
         const row = rowById.get(entry.evaluationId);
         return {
             evaluationId: entry.evaluationId,
             evaluatorId: entry.evaluatorId,
-            evaluatorName: names.get(entry.evaluatorId) ?? null,
+            evaluatorName: nameOf(row, entry.evaluatorId),
+            isExternal: !!row && isExternalEvaluation(row),
+            isInvited: !!row && isInvitedAccountEvaluation(row),
             grade: entry.grade,
             percentage: entry.percentage,
             deviation: entry.deviation,
@@ -452,6 +471,7 @@ export const getConsolidatedResultService = async (
             discardReason: entry.discarded ? row?.discardReason ?? null : null,
             discardedAt: entry.discarded ? iso(row?.discardedAt) : null,
             generalFeedback: row?.generalFeedback?.trim() ? row.generalFeedback : null,
+            publicFeedbackHidden: !!row?.publicFeedbackHiddenAt,
             submittedAt: iso(row?.submittedAt ?? row?.updatedAt),
         };
     });
@@ -462,13 +482,6 @@ export const getConsolidatedResultService = async (
         formId: String(assignment.formId),
         formTitle: form?.title ?? null,
         projectId,
-        round: viewed,
-        effectiveRound,
-        countsForProject: effectiveRound !== null && viewed === effectiveRound,
-        rounds: roundNumbers.map((number) => {
-            const ofRound = inputs.filter((input) => input.round === number);
-            return { round: number, completed: ofRound.length, valid: ofRound.filter(isValidEvaluation).length };
-        }),
         gradeMode: resolveGradeMode((form?.settings ?? null) as Parameters<typeof resolveGradeMode>[0]),
         maxScore,
         finalGrade: consolidation.score,
@@ -484,8 +497,10 @@ export const getConsolidatedResultService = async (
         entries,
         ungradedEntries: ungradedRows.map((row) => ({
             evaluationId: String(row._id),
-            evaluatorId: String(row.evaluatorId),
-            evaluatorName: names.get(String(row.evaluatorId)) ?? null,
+            evaluatorId: evaluatorKeyOf(row),
+            evaluatorName: nameOf(row, evaluatorKeyOf(row)),
+            isExternal: isExternalEvaluation(row),
+            isInvited: isInvitedAccountEvaluation(row),
             grade: null,
             percentage: null,
             deviation: null,
@@ -495,6 +510,7 @@ export const getConsolidatedResultService = async (
             discardReason: null,
             discardedAt: null,
             generalFeedback: row.generalFeedback?.trim() ? row.generalFeedback : null,
+            publicFeedbackHidden: !!row.publicFeedbackHiddenAt,
             submittedAt: iso(row.submittedAt ?? row.updatedAt),
         })),
         computedAt: new Date().toISOString(),
@@ -503,6 +519,7 @@ export const getConsolidatedResultService = async (
 
 export const ConsolidationService = {
     markResultStale,
+    refreshEventResultScale,
     recomputeProjectResult,
     recomputeEventResults,
     freezeEventResults,

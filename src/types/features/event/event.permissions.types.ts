@@ -11,7 +11,7 @@ export const EVENT_ROLE_PERMISSIONS = [
   "canInviteGuests",     // convidar usuarios para o evento
   "canViewActivities",   // visualizar feed de atividades e historico do evento
   "canExportData",       // exportar dados e relatorios do evento
-  "canManageEvaluations", // bloquear/desbloquear, marcar no-show, abrir round e descartar avaliacoes de terceiros (Tarefa 4)
+  "canManageEvaluations", // bloquear/desbloquear, marcar no-show e descartar avaliacoes de terceiros (Tarefa 4)
   "canGenerateReports",  // gerar/agendar/compartilhar relatorios do evento (RDN Relatorios, secao 5.1)
 ] as const;
 

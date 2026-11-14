@@ -1,7 +1,8 @@
 import { Types } from "mongoose";
-import { AcademicEvent } from "@app-types/features/event/event.types";
+import { evaluatorKeyOf } from "../utils/evaluatorIdentity.helper";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { canViewAllLiveEvaluations } from "@domains/events/helpers/eventLive.helper";
+import { toPermissionEvent } from "@domains/events/helpers/checkEventPermission.helper";
 import { toDate } from "@domains/events/helpers/eventLifecyclePlan.helper";
 import { EvaluationOverviewRepository } from "../repositories/evaluationOverview.repository";
 import { resolveEventEndIso } from "../utils/evaluationListItem.helper";
@@ -52,17 +53,6 @@ interface OverviewContext {
 }
 
 /** Só `uid`/`role`/`isOrganizer` e `settings.roles` importam para `checkEventPermission`. */
-const toPermissionEvent = (doc: any): AcademicEvent => {
-  const organizerIds = new Set<string>((doc.organizerIds ?? []).map((id: unknown) => String(id)));
-  const members = (doc.memberIds ?? []).map((member: any) => ({
-    id: String(member._id),
-    uid: member.uid ?? "",
-    role: member.role ?? "",
-    isOrganizer: organizerIds.has(String(member._id)),
-  }));
-  return { members, settings: doc.settings } as unknown as AcademicEvent;
-};
-
 const resolveScope = (events: OverviewEventContext[]): OverviewAggregateScope => {
   if (events.length === 0) return "mine";
   const all = events.filter((event) => event.info.scope === "all").length;
@@ -103,7 +93,7 @@ const loadContext = async (uid: string): Promise<OverviewContext> => {
 
   const rows: OverviewEvaluationRow[] = rawRows.map((row: any) => ({
     eventId: String(row.eventId),
-    evaluatorId: String(row.evaluatorId),
+    evaluatorId: evaluatorKeyOf(row),
     status: row.status,
     createdAt: row.createdAt,
     updatedAt: row.status === "completed" ? (row.submittedAt ?? row.updatedAt) : row.updatedAt,

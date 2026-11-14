@@ -16,6 +16,7 @@ import { emitResourceSocket } from "@domains/events/helpers/emitResourceSocket.h
 import { checkAndNotifyMainTaskProgress } from "@domains/events/services/eventMainTasks.service";
 import { EventResourceSubType } from "@app-types/features/event/event.socket.types";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
+import { refreshEventResultScale } from "@domains/evaluations/services/consolidation.service";
 import { assertEvaluatorsNotInProjectGroup } from "@domains/evaluations/services/evaluatorConflict.service";
 import { EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
 import { syncEvaluationsAfterAssignmentEdit } from "@domains/evaluations/services/evaluation.service";
@@ -29,7 +30,7 @@ import {
   getPublishedAssignmentEventBlock,
 } from "../helpers/assignmentEdit.helper";
 import { assertEvaluatorsCanGrade, type GradeCheckEventLike } from "../helpers/evaluatorGrade.helper";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 /**
  * Um vínculo não pode sumir levando junto avaliação já iniciada/concluída (trabalho do avaliador): só chega aqui
@@ -307,6 +308,7 @@ export const createFormAssignmentService = async (opts: CreateOpts): Promise<For
   );
   // evaluations (EventMainTask) pode ter virado true com esse vínculo.
   checkAndNotifyMainTaskProgress(eventId, createdBy);
+  await refreshEventResultScale(eventId);
   return assignmentOut;
 };
 
@@ -428,6 +430,7 @@ export const bulkCreateFormAssignmentsService = async (
       );
     });
     checkAndNotifyMainTaskProgress(eventId, createdBy);
+    await refreshEventResultScale(eventId);
   }
 
   return { createdCount: created.length, created, failed };
@@ -648,6 +651,7 @@ export const deleteFormAssignmentService = async (
     "form_assignment_deleted",
     "form-assignment-deleted",
   );
+  await refreshEventResultScale(eventId);
 };
 
 export interface BulkDeleteFormAssignmentsResult {
@@ -735,6 +739,7 @@ export const bulkDeleteFormAssignmentsService = async (
     );
   });
 
+  await refreshEventResultScale(eventId);
   return { deletedCount: foundIds.length, deletedIds: foundIds, notFoundIds, blockedIds };
 };
 
@@ -756,6 +761,7 @@ export const cascadeUnlinkFormAssignmentsByProject = async (projectId: string): 
   await ProjectSessionAssignmentRepository.deleteByFormAssignmentIds(ids);
   await FormAssignmentRepository.deleteManyByIds(ids);
   await releaseEvaluationsOfRemovedAssignments(ids);
+  for (const eventId of new Set(assignments.map((a) => String(a.eventId)))) await refreshEventResultScale(eventId);
 };
 
 /**

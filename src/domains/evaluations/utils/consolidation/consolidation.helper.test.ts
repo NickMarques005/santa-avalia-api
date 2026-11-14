@@ -4,9 +4,9 @@ import {
   consolidateAssignment,
   consolidateProject,
   isValidEvaluation,
-  pickEffectiveRound,
   rankResults,
   resolveDisplayMaxScore,
+  resolveEventDisplayMaxScore,
   type ConsolidationEvaluationInput,
   type FormScoreInput,
 } from "./consolidation.helper";
@@ -14,28 +14,15 @@ import {
 let seq = 0;
 const ev = (finalPercentage: number | null, patch: Partial<ConsolidationEvaluationInput> = {}): ConsolidationEvaluationInput => {
   seq += 1;
-  return { id: `e${seq}`, evaluatorId: `u${seq}`, round: 1, finalPercentage, discarded: false, ...patch };
+  return { id: `e${seq}`, evaluatorId: `u${seq}`, finalPercentage, discarded: false, ...patch };
 };
 
-describe("isValidEvaluation / pickEffectiveRound", () => {
+describe("isValidEvaluation", () => {
   it("válida = tem percentual e não está descartada", () => {
     expect(isValidEvaluation({ finalPercentage: 0, discarded: false })).toBe(true); // 0 é nota, não ausência
     expect(isValidEvaluation({ finalPercentage: null, discarded: false })).toBe(false);
     expect(isValidEvaluation({ finalPercentage: 80, discarded: true })).toBe(false);
     expect(isValidEvaluation({ finalPercentage: Number.NaN, discarded: false })).toBe(false);
-  });
-
-  it("round efetivo = último round com avaliação válida", () => {
-    expect(pickEffectiveRound([ev(80, { round: 1 }), ev(70, { round: 2 }), ev(60, { round: 2 })])).toBe(2);
-  });
-
-  it("round só com descartada/sem nota não conta — volta ao anterior", () => {
-    expect(pickEffectiveRound([ev(80, { round: 1 }), ev(70, { round: 2, discarded: true }), ev(null, { round: 3 })])).toBe(1);
-  });
-
-  it("sem nenhuma válida ⇒ null", () => {
-    expect(pickEffectiveRound([])).toBeNull();
-    expect(pickEffectiveRound([ev(null), ev(90, { discarded: true })])).toBeNull();
   });
 });
 
@@ -246,7 +233,6 @@ describe("consolidateAssignment — outliers", () => {
 const form = (id: string, percentage: number | null, patch: Partial<FormScoreInput> = {}): FormScoreInput => ({
   formAssignmentId: `fa-${id}`,
   formId: `f-${id}`,
-  round: 1,
   relativeWeight: null,
   maxScore: 10,
   consolidation: {
@@ -301,7 +287,7 @@ describe("consolidateProject", () => {
     withOutlier.consolidation.outlierEvaluationIds = ["x1"];
     const r = consolidateProject([withOutlier, form("b", 60)]);
     expect(r.evaluationsCount).toBe(4);
-    expect(r.perFormScores[0]).toMatchObject({ outlierEvaluationIds: ["x1"], evaluationsCount: 2, discardedCount: 1, round: 1 });
+    expect(r.perFormScores[0]).toMatchObject({ outlierEvaluationIds: ["x1"], evaluationsCount: 2, discardedCount: 1 });
   });
 
   it("escala comum vira a escala de exibição; escalas diferentes ⇒ 10", () => {
@@ -318,6 +304,19 @@ describe("consolidateProject", () => {
     expect(consolidateProject([form("a", 80, { maxScore: 20 }), form("b", null, { maxScore: 5 })]).displayMaxScore).toBe(20);
     expect(resolveDisplayMaxScore([])).toBe(10);
     expect(resolveDisplayMaxScore([5, 5, 5])).toBe(5);
+  });
+
+  it("com a escala do evento, todo projeto sai nela (mesmo com formulários em outra)", () => {
+    const r = consolidateProject([form("a", 87, { maxScore: 10 })], 100);
+    expect(r.displayMaxScore).toBe(100);
+    expect(r.displayScore).toBe(87);
+  });
+
+  it("escala do evento: a configurada ganha; automática = comum dos formulários, senão 10", () => {
+    expect(resolveEventDisplayMaxScore(100, [10, 10])).toBe(100);
+    expect(resolveEventDisplayMaxScore(null, [100, 100])).toBe(100);
+    expect(resolveEventDisplayMaxScore(null, [10, 100])).toBe(10);
+    expect(resolveEventDisplayMaxScore(50, [])).toBe(10);
   });
 });
 

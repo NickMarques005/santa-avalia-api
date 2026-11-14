@@ -32,9 +32,6 @@ export interface EventRegistrationSettings {
 /** avaliação / assessment */
 export interface EventEvaluationSettings {
   anonymous?: boolean; // avaliações anônimas
-  // Teto de rounds permitidos por FormAssignment — undefined = ilimitado
-  // (RDN Tarefa 4, seção 6.1). Validado em POST .../rounds.
-  multipleRounds?: number;
   feedbackVisibleToPublic?: boolean; // se usuários veem feedback
   // RDN Sessões do Evento §7 — default "free". Só editável em draft.
   sessionMode?: "assigned" | "free";
@@ -47,6 +44,10 @@ export interface EventEvaluationSettings {
   outlierThresholdPoints?: number | null;
   // Depois que o evento termina, o avaliador vê o resultado consolidado (nota e posição) dos projetos que avaliou.
   resultsVisibleToEvaluators?: boolean;
+  // Escala em que a nota final dos projetos aparece (ranking, pós-evento, área pública, relatórios). null/ausente =
+  // automática: a escala comum dos formulários com nota do evento; escalas diferentes ⇒ 0 a 10. Só exibição — o
+  // ranking é sempre pelo percentual.
+  resultMaxScore?: 10 | 100 | null;
 }
 
 // Prazo de avaliação dos projetos do evento e o que acontece depois dele —
@@ -81,13 +82,6 @@ export interface EventFormBuilderSettings {
   defaultAverageScore?: number | null; // nota média de referência da justificativa
   showWeightsToEvaluator?: boolean | null;
   allowGeneralComment?: boolean | null;
-}
-
-/** feedback & transparência */
-export interface EventFeedbackSettings {
-  enabled?: boolean;
-  allowPublicComments?: boolean;
-  anonymousFeedback?: boolean;
 }
 
 /**
@@ -136,7 +130,6 @@ export interface EventSettings {
   evaluation?: EventEvaluationSettings;
   submissions?: EventSubmissionSettings;
   formBuilder?: EventFormBuilderSettings;
-  feedback?: EventFeedbackSettings;
   collaboration?: EventCollaborationSettings;
   reports?: EventReportsSettings;
 }

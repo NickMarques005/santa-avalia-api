@@ -149,6 +149,8 @@ const NotificationSchema = new Schema<NotificationDocument>(
     requiresAction: { type: Boolean, default: false },
     // Aviso do andamento do evento (política `liveOnly`): só aparece no painel do evento, nunca na lista global.
     liveOnly: { type: Boolean, default: false },
+    // Gatilho da política: decide a aba da lista (resolveNotificationGroup).
+    trigger: { type: String },
   },
   { timestamps: true },
 );

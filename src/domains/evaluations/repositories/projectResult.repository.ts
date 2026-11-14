@@ -1,10 +1,14 @@
 import { EVENT_FINISHED_STATUSES } from "@app-types/features/event/event.structure.types";
+import { EXTERNAL_KEY_PREFIX } from "../utils/evaluatorIdentity.helper";
+import { ExternalEvaluatorInviteModel } from "@domains/externalEvaluators/models/externalEvaluatorInvite.model";
 import { Types } from "mongoose";
 import { EvaluationModel } from "../models/evaluation.model";
 import { ProjectResultModel } from "../models/projectResult.model";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { FormAssignmentModel } from "@domains/formAssignments/models/formAssignment.model";
 import { FormModel } from "@domains/forms/models/form.model";
+import { resolveEventDisplayMaxScore } from "../utils/consolidation/consolidation.helper";
+import { resolveGradeMode, resolveMaxScore } from "../utils/scoring/gradeMode.helper";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { UserModel } from "@domains/users/models/user.model";
 import type { IProjectResult } from "@app-types/models/projectResult.model.types";
@@ -20,23 +24,25 @@ const oid = (id: string) => new Types.ObjectId(id);
 export interface CompletedEvaluationRow {
     _id: Types.ObjectId;
     formAssignmentId: Types.ObjectId;
-    evaluatorId: Types.ObjectId;
-    round: number;
+    /** `null` = avaliador externo (`external`). */
+    evaluatorId: Types.ObjectId | null;
+    external?: { inviteId: Types.ObjectId; name: string } | null;
     finalGrade?: number | null;
     finalPercentage?: number | null;
     discarded?: boolean;
     discardReason?: string | null;
     discardedAt?: Date | null;
     generalFeedback?: string | null;
+    publicFeedbackHiddenAt?: Date | null;
     updatedAt?: Date;
     submittedAt?: Date | null;
 }
 
-/** Avaliações CONCLUÍDAS (de qualquer round, descartadas incluídas) dos vínculos — o motor filtra o que entra na média. */
+/** Avaliações CONCLUÍDAS (descartadas incluídas) dos vínculos — o motor filtra o que entra na média. */
 export const findCompletedEvaluationsByAssignments = async (formAssignmentIds: string[]): Promise<CompletedEvaluationRow[]> => {
     if (formAssignmentIds.length === 0) return [];
     return (await EvaluationModel.find({ formAssignmentId: { $in: formAssignmentIds.map(oid) }, status: "completed" })
-        .select("formAssignmentId evaluatorId round finalGrade finalPercentage discarded discardReason discardedAt generalFeedback submittedAt updatedAt")
+        .select("formAssignmentId evaluatorId external invite finalGrade finalPercentage discarded discardReason discardedAt generalFeedback publicFeedbackHiddenAt submittedAt updatedAt")
         .lean()
         .exec()) as unknown as CompletedEvaluationRow[];
 };
@@ -67,7 +73,19 @@ export interface ConsolidationEventRow {
     rankFrozenAt: Date | null;
     /** Resultados publicados pelo organizador (Fase 6); ausente/`null` = não. */
     resultsPublishedAt?: Date | null;
+    /** Escala da nota final de TODOS os projetos do evento (`resolveEventDisplayMaxScore`). */
+    displayMaxScore: number;
 }
+
+/** Escalas dos formulários com nota (calculada ou manual) vinculados ao evento. */
+const findEventFormMaxScores = async (eventId: Types.ObjectId): Promise<number[]> => {
+    const formIds = await FormAssignmentModel.distinct("formId", { eventId }).exec();
+    if (formIds.length === 0) return [];
+    const forms = (await FormModel.find({ _id: { $in: formIds } }).select("settings.evaluation scoring.maxScore").lean().exec()) as unknown as FormRow[];
+    return forms
+        .filter((form) => resolveGradeMode(form.settings as Parameters<typeof resolveGradeMode>[0]) !== "none")
+        .map((form) => resolveMaxScore(form as Parameters<typeof resolveMaxScore>[0]));
+};
 
 export const findEventForConsolidation = async (eventId: string): Promise<ConsolidationEventRow | null> => {
     const event = await AcademicEventModel.findById(eventId).select("status settings.evaluation lifecycle.rankFrozenAt lifecycle.resultsPublishedAt").lean().exec();
@@ -76,6 +94,8 @@ export const findEventForConsolidation = async (eventId: string): Promise<Consol
     const lifecycle = (event as { lifecycle?: { rankFrozenAt?: Date | null; resultsPublishedAt?: Date | null } }).lifecycle;
     const frozenAt = lifecycle?.rankFrozenAt;
     const publishedAt = lifecycle?.resultsPublishedAt;
+    const configured = (evaluation as { resultMaxScore?: unknown } | undefined)?.resultMaxScore;
+    const displayMaxScore = resolveEventDisplayMaxScore(configured, configured === 10 || configured === 100 ? [] : await findEventFormMaxScores(event._id as Types.ObjectId));
     return {
         id: String(event._id),
         status: String((event as { status?: string }).status ?? ""),
@@ -83,6 +103,7 @@ export const findEventForConsolidation = async (eventId: string): Promise<Consol
         outlierThresholdPoints: typeof evaluation?.outlierThresholdPoints === "number" ? evaluation.outlierThresholdPoints : null,
         rankFrozenAt: frozenAt ? new Date(frozenAt) : null,
         resultsPublishedAt: publishedAt ? new Date(publishedAt) : null,
+        displayMaxScore,
     };
 };
 
@@ -120,18 +141,41 @@ export const findFormsForConsolidation = async (formIds: string[]): Promise<Form
         .exec()) as unknown as FormRow[];
 };
 
-export const findEvaluatorNames = async (userIds: string[]): Promise<Map<string, string>> => {
-    if (userIds.length === 0) return new Map();
-    const users = await UserModel.find({ _id: { $in: userIds.map(oid) } })
-        .select("name")
-        .lean()
-        .exec();
-    return new Map(users.map((user) => [String(user._id), (user as { name?: string }).name ?? ""]));
+/**
+ * Nome por chave de avaliador (`evaluatorKeyOf`): id do User, ou `external:<inviteId>` — o externo sai como
+ * "Nome (externo)". Chave de externo nunca vai para o `UserModel` (não é ObjectId de User).
+ */
+export const findEvaluatorNames = async (evaluatorKeys: string[]): Promise<Map<string, string>> => {
+    const userIds = evaluatorKeys.filter((key) => key && !key.startsWith(EXTERNAL_KEY_PREFIX));
+    const inviteIds = evaluatorKeys.filter((key) => key.startsWith(EXTERNAL_KEY_PREFIX)).map((key) => key.slice(EXTERNAL_KEY_PREFIX.length));
+    const [users, invites] = await Promise.all([
+        userIds.length ? UserModel.find({ _id: { $in: userIds.map(oid) } }).select("name").lean().exec() : Promise.resolve([]),
+        inviteIds.length ? ExternalEvaluatorInviteModel.find({ _id: { $in: inviteIds.map(oid) } }).select("name").lean().exec() : Promise.resolve([]),
+    ]);
+    return new Map([
+        ...users.map((user): [string, string] => [String(user._id), (user as { name?: string }).name ?? ""]),
+        ...invites.map((invite): [string, string] => [`${EXTERNAL_KEY_PREFIX}${String(invite._id)}`, `${invite.name} (externo)`]),
+    ]);
 };
 
-/** Projetos publicados e vivos do evento (o universo do ranking). */
+/**
+ * Filtro do universo do ranking/relatórios: projeto não excluído nem arquivado que está publicado OU foi retirado do
+ * evento em andamento (emergência) com ao menos 1 avaliação válida — o trabalho concluído segue contando até o
+ * projeto ser arquivado (PLANO_TRAVAS_RECURSOS_EVENTO). Fonte única: não repetir `isPublished: true` nas consultas.
+ */
+export const buildRankableProjectsQuery = async (eventId: string) => {
+    const withGrades = await findProjectIdsWithGradedEvaluations(eventId);
+    return {
+        eventId: oid(eventId),
+        isDeleted: { $ne: true },
+        isArchived: { $ne: true },
+        $or: [{ isPublished: true }, { _id: { $in: withGrades.map(oid) } }],
+    };
+};
+
+/** Projetos que entram no ranking — ver `buildRankableProjectsQuery`. */
 export const findRankableProjects = async (eventId: string): Promise<{ id: string; name: string; image: string | null }[]> => {
-    const projects = await ProjectModel.find({ eventId: oid(eventId), isPublished: true, isDeleted: { $ne: true } })
+    const projects = await ProjectModel.find(await buildRankableProjectsQuery(eventId))
         .select("name image.url")
         .lean()
         .exec();
@@ -196,6 +240,15 @@ export const findStaleResultRefsByEvent = async (eventId: string): Promise<Stale
     return rows.map((row) => ({ eventId: String(row.eventId), projectId: String(row.projectId), staleAt: row.staleAt as Date }));
 };
 
+/** Marca como defasados os resultados do evento gravados numa escala diferente de `displayMaxScore`. */
+export const markOtherScaleResultsStale = async (eventId: string, displayMaxScore: number, at: Date): Promise<number> => {
+    const result = await ProjectResultModel.updateMany(
+        { eventId: oid(eventId), displayMaxScore: { $ne: displayMaxScore } },
+        { $set: { staleAt: at } },
+    ).exec();
+    return result.modifiedCount;
+};
+
 export type ProjectResultPayload = Omit<IProjectResult, "eventId" | "projectId" | "staleAt">;
 
 /**
@@ -251,12 +304,14 @@ export const ProjectResultRepository = {
     findFormsForConsolidation,
     findEvaluatorNames,
     findRankableProjects,
+    buildRankableProjectsQuery,
     findProjectInEvent,
     findProjectResult,
     findProjectResultsByEvent,
     markProjectResultStale,
     findStaleResultRefs,
     findStaleResultRefsByEvent,
+    markOtherScaleResultsStale,
     saveProjectResult,
     setProjectTotalGrade,
     snapshotClosingResults,

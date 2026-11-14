@@ -3,8 +3,13 @@ import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
 import * as projectService from "../services/presentation-project.service";
+import { controlPresentationTimerService } from "../services/presentationTimer.service";
+import { z } from "zod";
+
+const PresentationTimerDto = z.object({ action: z.enum(["start", "pause", "reset"]) });
 import {
   CreatePresentationProjectDto,
+  LinkPresentationProjectFormDto,
   UpdatePresentationProjectDto,
 } from "../dtos/presentation-project.dto";
 
@@ -46,5 +51,29 @@ export const presentationProjectController = {
     const { presentationId, projectId } = req.params;
     await projectService.deletePresentationProjectService(uid, presentationId, projectId);
     return handleSuccess({ res, message: "Projeto removido.", type: "presentationProject" });
+  }),
+
+  linkForm: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user!.uid;
+    const { presentationId, projectId } = req.params;
+    const { formId } = LinkPresentationProjectFormDto.parse(req.body);
+    const updated = await projectService.linkFormToPresentationProjectService(uid, presentationId, projectId, formId);
+    return handleSuccess({ res, status: 201, message: "Formulário vinculado.", data: updated, type: "presentationProject" });
+  }),
+
+  /** PATCH /:projectId/timer { action: "start" | "pause" | "reset" } — cronômetro do projeto. */
+  controlTimer: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user!.uid;
+    const { presentationId, projectId } = req.params;
+    const { action } = PresentationTimerDto.parse(req.body);
+    const timer = await controlPresentationTimerService(uid, presentationId, projectId, action);
+    return handleSuccess({ res, message: "Cronômetro atualizado.", data: { projectId, timer }, type: "presentationProject" });
+  }),
+
+  unlinkForm: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user!.uid;
+    const { presentationId, projectId, formId } = req.params;
+    const updated = await projectService.unlinkFormFromPresentationProjectService(uid, presentationId, projectId, formId);
+    return handleSuccess({ res, message: "Formulário desvinculado.", data: updated, type: "presentationProject" });
   }),
 };

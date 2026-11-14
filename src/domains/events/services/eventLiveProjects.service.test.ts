@@ -32,7 +32,6 @@ const evalDoc = (formAssignmentId: string, evaluatorId: string, status: string, 
   projectId,
   formAssignmentId,
   evaluatorId,
-  round: 1,
   status,
   updatedAt: new Date("2026-10-10T11:00:00Z"),
   createdAt: new Date("2026-10-10T10:00:00Z"),
@@ -141,10 +140,9 @@ beforeEach(() => {
 });
 
 describe("getLiveProjects — quem gerencia", () => {
-  it("scope=all lista todos os projetos do live com o agregado e libera o seletor", async () => {
+  it("scope=all lista todos os projetos do live com o agregado", async () => {
     const page = await getLiveProjects(event, "uid-org", query({ scope: "all" }));
 
-    expect(page.canViewAll).toBe(true);
     expect(page.total).toBe(3);
     expect(ids(page.items)).toEqual([P_AGUA, P_ROBO, P_SOLO]); // Água, Robô, Sem vínculo
     expect(page.items.find((p) => p.id === P_ROBO)).toMatchObject({
@@ -196,18 +194,36 @@ describe("getLiveProjects — quem gerencia", () => {
 });
 
 describe("getLiveProjects — quem não gerencia", () => {
-  it("scope=all vira mine: só o projeto que avalia, e o seletor é escondido", async () => {
-    const page = await getLiveProjects(event, "uid-eval", query({ scope: "all" }));
-    expect(page.canViewAll).toBe(false);
-    expect(ids(page.items)).toEqual([P_ROBO]);
-    expect(page.total).toBe(1);
+  it("scope=all lista todos os projetos do evento; scope=mine só os que avalia", async () => {
+    const all = await getLiveProjects(event, "uid-eval", query({ scope: "all" }));
+    expect(all).not.toHaveProperty("canViewAll");
+    expect(all.total).toBeGreaterThan(1);
+    expect(ids(all.items)).toContain(P_ROBO);
+
+    const mine = await getLiveProjects(event, "uid-eval", query({ scope: "mine" }));
+    expect(ids(mine.items)).toEqual([P_ROBO]);
   });
 
   it("o andamento conta só as próprias avaliações e o repositório recebe só o id dele", async () => {
-    const page = await getLiveProjects(event, "uid-eval", query({ scope: "all" }));
+    const page = await getLiveProjects(event, "uid-eval", query({ scope: "mine" }));
     // o outro avaliador do mesmo vínculo está "em andamento", mas isso não pode contaminar o estado do projeto
     expect(page.items[0]).toMatchObject({ totalEvaluations: 1, completedEvaluations: 1, evaluationState: "completed" });
     expect(state.summaryCalls[0].opts.evaluatorId).toBe(EVALUATOR);
+  });
+
+  it("projeto que ele não avalia vem sem andamento e fica fora do resumo e do filtro de status", async () => {
+    const page = await getLiveProjects(event, "uid-eval", query({ scope: "all" }));
+    const others = page.items.filter((project) => project.id !== P_ROBO);
+    expect(others.length).toBeGreaterThan(0);
+    others.forEach((project) =>
+      expect(project).toMatchObject({ isAssignedToMe: false, evaluationState: null, totalEvaluations: 0, completedEvaluations: 0 }),
+    );
+    const { total, ...byState } = page.summary;
+    expect(total).toBe(page.total);
+    expect(Object.values(byState).reduce((sum, count) => sum + count, 0)).toBe(1);
+
+    const unassigned = await getLiveProjects(event, "uid-eval", query({ scope: "all", state: "unassigned" }));
+    expect(unassigned.items).toEqual([]);
   });
 
   it("nunca devolve e-mail ou RA dos integrantes (nem para quem gerencia)", async () => {
@@ -219,10 +235,11 @@ describe("getLiveProjects — quem não gerencia", () => {
     }
   });
 
-  it("quem nem é membro não avalia nada: lista vazia", async () => {
-    const page = await getLiveProjects(event, "uid-estranho", query({ scope: "all" }));
-    expect(page.items).toEqual([]);
-    expect(page.canViewAll).toBe(false);
+  it("quem não avalia nada: Meus vazio e, em Todos, nenhum andamento", async () => {
+    const mine = await getLiveProjects(event, "uid-estranho", query({ scope: "mine" }));
+    expect(mine.items).toEqual([]);
+    const all = await getLiveProjects(event, "uid-estranho", query({ scope: "all" }));
+    all.items.forEach((project) => expect(project.evaluationState).toBeNull());
   });
 });
 
@@ -237,8 +254,9 @@ describe("getLiveProject", () => {
     expect(project).toMatchObject({ id: P_ROBO, isAssignedToMe: true });
   });
 
-  it("404 para quem não gerencia e pede um projeto que não avalia", async () => {
-    await expect(getLiveProject(event, "uid-eval", P_AGUA)).rejects.toMatchObject({ statusCode: 404 });
+  it("quem não gerencia abre um projeto que não avalia, mas sem o andamento", async () => {
+    const project = await getLiveProject(event, "uid-eval", P_AGUA);
+    expect(project).toMatchObject({ id: P_AGUA, isAssignedToMe: false, evaluationState: null });
   });
 
   it("404 para projeto que não participa do live", async () => {

@@ -8,7 +8,6 @@ import {
   EventEvaluationSettingsSchema,
   EventSubmissionSettingsSchema,
   EventFormBuilderSettingsSchema,
-  EventFeedbackSettingsSchema,
   EventCollaborationSettingsSchema,
   EventReportsSettingsSchema,
 } from "../validations/event.settings.schema";
@@ -24,7 +23,6 @@ export const UpdateEventSettingsDto = z.object({
   evaluation: EventEvaluationSettingsSchema,
   submissions: EventSubmissionSettingsSchema,
   formBuilder: EventFormBuilderSettingsSchema,
-  feedback: EventFeedbackSettingsSchema,
   collaboration: EventCollaborationSettingsSchema,
   reports: EventReportsSettingsSchema,
 });

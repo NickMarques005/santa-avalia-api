@@ -36,7 +36,7 @@ import {
   DisciplineLinkageFilterValue,
   DisciplineTypeFilterValue,
 } from "../helpers/parseQuery";
-import { bold } from "@domains/activities/helpers/activityMarkup.helper";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 const fmt = createEntityFormatter<Discipline>(withAvatarUrl);
 
@@ -143,6 +143,7 @@ type CreateOpts = {
   name: string;
   description?: string;
   eventId?: string | null;
+  presentationId?: string | null;
   createdBy?: string | null;
   image?: { url: string; imageId: string | null } | null;
   academicResponsibles?: AcademicResponsible[] | null;
@@ -206,10 +207,12 @@ const computeDisciplineFields = async (
  * Evita duplicidade por (eventId + name).
  */
 export const createDisciplineService = async (opts: CreateOpts): Promise<Discipline> => {
-  const { name, eventId = null, createdBy = null, description = "" } = opts;
+  const { name, eventId = null, presentationId = null, createdBy = null, description = "" } = opts;
 
-  const existing = await DisciplineRepository.findByNameAndEvent(name, eventId ?? undefined);
-  if (existing) throw new ConflictError("Disciplina com esse nome já existe para este evento.");
+  const existing = await DisciplineRepository.findByNameAndEvent(name, eventId, presentationId);
+  if (existing) {
+    throw new ConflictError(`Disciplina com esse nome já existe ${presentationId ? "nesta apresentação" : "neste evento"}.`);
+  }
 
   let disciplineImage = opts.image ?? null;
   if (disciplineImage?.imageId?.startsWith(`${TEMP_FOLDER}/`)) {
@@ -264,6 +267,7 @@ export const createDisciplineService = async (opts: CreateOpts): Promise<Discipl
     name,
     description,
     eventId: eventId || null,
+    presentationId: presentationId || null,
     image: disciplineImage,
     academicResponsibles,
     createdBy: createdByOid,

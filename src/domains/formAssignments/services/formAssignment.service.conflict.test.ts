@@ -73,6 +73,7 @@ vi.mock("@domains/users/repositories/user.repository", () => ({ findUserByUid: v
 vi.mock("@domains/activities/services/eventActivity.service", () => ({ recordEventActivity: vi.fn(async () => undefined) }));
 vi.mock("@domains/events/helpers/emitResourceSocket.helper", () => ({ emitResourceSocket: vi.fn() }));
 vi.mock("@domains/events/services/eventMainTasks.service", () => ({ checkAndNotifyMainTaskProgress: vi.fn() }));
+vi.mock("@domains/evaluations/services/consolidation.service", () => ({ refreshEventResultScale: vi.fn(async () => undefined) }));
 
 import { bulkCreateFormAssignmentsService, createFormAssignmentService, updateFormAssignmentService } from "./formAssignment.service";
 

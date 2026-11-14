@@ -191,6 +191,9 @@ export const deriveLiveAlerts = (input: LiveAlertsInput): LiveAlert[] => {
         for (const project of group.projects) {
           for (const fa of project.formAssignments) {
             for (const row of fa.evaluators) {
+              // Externo (magic link) não tem presença rastreada (sem socket) — nunca vira "sem conexão". Convidado com
+              // conta avalia pelo link (também sem room do evento) e é bônus: idem.
+              if (row.evaluator.isExternal || row.evaluator.isInvited) continue;
               if (!row.evaluation || !ACTIVE_OPEN_STATUSES.includes(row.evaluation.status)) continue;
               const current = openByEvaluator.get(row.evaluator.userId);
               openByEvaluator.set(row.evaluator.userId, {
