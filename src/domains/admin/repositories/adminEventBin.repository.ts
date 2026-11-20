@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { EventMembershipModel } from "@domains/events/models/eventMembership.model";
 import { EventInvitationModel } from "@domains/event-invitations/models/eventInvitation.model";
+import { ExternalEvaluatorInviteModel } from "@domains/externalEvaluators/models/externalEvaluatorInvite.model";
 import { EventActivityModel } from "@domains/activities/models/eventActivity.model";
 import { ActivityLastSeenModel } from "@domains/activities/models/activityLastSeen.model";
 import { FormModel } from "@domains/forms/models/form.model";
@@ -104,6 +105,8 @@ async function cascadeDeleteEventData(eventId: string, event?: any): Promise<voi
     ProjectSessionAssignmentModel.deleteMany({ eventId: eventObjectId }),
     EventSessionModel.deleteMany({ eventId: eventObjectId }),
     EventInvitationModel.deleteMany({ eventId: eventObjectId }),
+    // Nome + e-mail de quem não tem conta (LGPD): sai junto com o evento.
+    ExternalEvaluatorInviteModel.deleteMany({ eventId: eventObjectId }),
     EventMembershipModel.deleteMany({ eventId: eventObjectId }),
     EventActivityModel.deleteMany({ eventId: eventObjectId }),
     ActivityLastSeenModel.deleteMany({ eventId: eventObjectId }),

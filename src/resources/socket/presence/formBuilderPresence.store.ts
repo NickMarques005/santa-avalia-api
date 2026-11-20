@@ -1,35 +1,33 @@
+import type { FormPresenceActor } from "@app-types/features/formBuilder/formBuilderPresence.types";
+
 /**
- * Presença efêmera de sessões ativas no Form Builder — em memória local do
- * processo, mesmo padrão de eventPresence.store.ts/collaborationPresence.store.ts.
- * Sem escopo de eventId: aqui a contagem é da plataforma inteira (banner do
- * Form Builder overview conta forms sendo editados AGORA, de qualquer
- * form/dono).
+ * Presença efêmera de sessões ativas no Form Builder — em memória local do processo, mesmo padrão de
+ * eventPresence.store.ts/collaborationPresence.store.ts. Alimenta:
+ * - o banner do overview (quantos forms distintos têm alguém editando agora);
+ * - os avatares de quem está editando cada form (listas, pill da sessão, toast "editados agora").
  *
- * Dedup por formId, não por usuário/socket: o número exposto é "quantos
- * forms distintos têm alguém editando agora" — múltiplos sockets no mesmo
- * form (co-edição ou várias abas do mesmo usuário) contam como 1.
- *
- * Igual eventPresence.store.ts: só funciona com Socket.IO numa única
- * instância — sem adapter compartilhado (ex: @socket.io/redis-adapter)
- * configurado hoje, então escalar horizontalmente faria cada processo ver só
- * uma fração das sessões reais.
+ * Só funciona com Socket.IO numa única instância — sem adapter compartilhado (ex: @socket.io/redis-adapter),
+ * escalar horizontalmente faria cada processo ver só uma fração das sessões reais.
  */
 
-// formId -> Set<socketId>
-const socketsByForm = new Map<string, Set<string>>();
-// socketId -> Set<formId> — índice reverso pra limpar tudo no disconnect,
-// que não sabe de quais forms aquele socket tinha aberto.
+interface PresenceEntry {
+  actor: FormPresenceActor;
+  /** `false`: presença desligada no evento — conta no banner, não aparece como avatar. */
+  visible: boolean;
+}
+
+// formId -> socketId -> entrada
+const entriesByForm = new Map<string, Map<string, PresenceEntry>>();
+// socketId -> Set<formId> — índice reverso pra limpar tudo no disconnect.
 const formsBySocket = new Map<string, Set<string>>();
 
-/** Retorna `true` quando este é o primeiro socket a abrir este form (mudou a contagem). */
-export const join = (formId: string, socketId: string): boolean => {
-  let sockets = socketsByForm.get(formId);
-  const isNewForm = !sockets;
-  if (!sockets) {
-    sockets = new Set();
-    socketsByForm.set(formId, sockets);
+export const join = (formId: string, socketId: string, entry: PresenceEntry): void => {
+  let entries = entriesByForm.get(formId);
+  if (!entries) {
+    entries = new Map();
+    entriesByForm.set(formId, entries);
   }
-  sockets.add(socketId);
+  entries.set(socketId, entry);
 
   let forms = formsBySocket.get(socketId);
   if (!forms) {
@@ -37,36 +35,36 @@ export const join = (formId: string, socketId: string): boolean => {
     formsBySocket.set(socketId, forms);
   }
   forms.add(formId);
-
-  return isNewForm;
 };
 
-/** Retorna `true` quando essa era a última sessão ativa deste form (mudou a contagem). */
+/** Retorna `true` se o socket estava neste form. */
 export const leave = (formId: string, socketId: string): boolean => {
-  const sockets = socketsByForm.get(formId);
-  if (!sockets?.has(socketId)) return false;
-
-  sockets.delete(socketId);
-  const removed = sockets.size === 0;
-  if (removed) socketsByForm.delete(formId);
+  const entries = entriesByForm.get(formId);
+  if (!entries?.delete(socketId)) return false;
+  if (entries.size === 0) entriesByForm.delete(formId);
 
   const forms = formsBySocket.get(socketId);
   forms?.delete(formId);
   if (forms?.size === 0) formsBySocket.delete(socketId);
-
-  return removed;
+  return true;
 };
 
-/** Cobre fechar aba/perda de rede/crash. Retorna `true` se a contagem de forms ativos mudou. */
-export const removeSocket = (socketId: string): boolean => {
-  const forms = formsBySocket.get(socketId);
-  if (!forms) return false;
-
-  let changed = false;
-  for (const formId of Array.from(forms)) {
-    if (leave(formId, socketId)) changed = true;
-  }
-  return changed;
+/** Cobre fechar aba/perda de rede/crash. Retorna os forms que o socket tinha abertos. */
+export const removeSocket = (socketId: string): string[] => {
+  const forms = Array.from(formsBySocket.get(socketId) ?? []);
+  forms.forEach((formId) => leave(formId, socketId));
+  return forms;
 };
 
-export const getActiveFormsCount = (): number => socketsByForm.size;
+export const getActiveFormsCount = (): number => entriesByForm.size;
+
+export const getActiveFormIds = (): string[] => Array.from(entriesByForm.keys());
+
+/** Editores visíveis do form, sem repetir a mesma pessoa (várias abas). */
+export const getActors = (formId: string): FormPresenceActor[] => {
+  const byId = new Map<string, FormPresenceActor>();
+  entriesByForm.get(formId)?.forEach(({ actor, visible }) => {
+    if (visible) byId.set(actor.id, actor);
+  });
+  return Array.from(byId.values());
+};

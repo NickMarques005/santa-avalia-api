@@ -3,15 +3,14 @@
  * leitura das avaliações válidas por projeto. Tudo PURO — o que vem do Mongo chega por parâmetro.
  */
 import { ReportBlockDefinition } from "@app-types/features/report/report.types";
-import { ReportType } from "@app-types/models/report.model.types";
-import { REPORT_BLOCK_CATALOG } from "../constants/reportBlockCatalog.constants";
-import { ReportColumn, ReportKeyValueEntry, ReportRow, ReportSection } from "../documents/reportDocument.types";
+import { ReportContext } from "@app-types/models/report.model.types";
+import { ReportColumn, ReportKeyValueEntry, ReportRow, ReportSection } from "../../documents/reportDocument.types";
 import {
     ConsolidationMethod,
     isValidEvaluation,
     rankResults,
 } from "@domains/evaluations/utils/consolidation/consolidation.helper";
-import { mean, roundTo } from "../helpers/reportStats.helper";
+import { mean, roundTo } from "../../helpers/reportStats.helper";
 
 /** Um bloco do catálogo vira uma ou mais seções (ex.: uma por avaliação do projeto). */
 export type BlockBuilder = (definition: ReportBlockDefinition) => ReportSection | ReportSection[];
@@ -21,12 +20,11 @@ export type BlockBuilder = (definition: ReportBlockDefinition) => ReportSection 
  * filtram mais nada. `requested === undefined` = todas (relatório antigo sem `blocks` gravado); `[]` = só o resumo.
  */
 export const assembleSections = (
-    type: ReportType,
+    catalog: ReportBlockDefinition[],
     requested: string[] | undefined,
     summary: ReportSection,
     builders: Record<string, BlockBuilder>,
 ): ReportSection[] => {
-    const catalog = REPORT_BLOCK_CATALOG[type];
     const wanted = new Set(requested ?? catalog.map((block) => block.id));
     const sections: ReportSection[] = [summary];
     for (const definition of catalog) {
@@ -35,6 +33,21 @@ export const assembleSections = (
         if (build) sections.push(...[build(definition)].flat());
     }
     return sections;
+};
+
+/** Como os textos dos blocos citam a origem ("o evento não tem disciplinas", "Toda a apresentação"). */
+export interface OriginNoun {
+    /** "Evento" — rótulo no resumo. */
+    label: string;
+    /** "o evento" */
+    the: string;
+    /** "Todo o evento" */
+    whole: string;
+}
+
+export const ORIGIN_NOUN: Record<ReportContext, OriginNoun> = {
+    event: { label: "Evento", the: "o evento", whole: "Todo o evento" },
+    presentation: { label: "Apresentação", the: "a apresentação", whole: "Toda a apresentação" },
 };
 
 export const METHOD_LABEL: Record<ConsolidationMethod, string> = {

@@ -11,6 +11,8 @@ import { FormModel } from "@domains/forms/models/form.model";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { EvaluationModel } from "../models/evaluation.model";
+import { toEvaluationTimerView } from "../utils/evaluationTimer.helper";
+import type { IEvaluationTimer } from "@app-types/models/evaluation.model.types";
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import { buildEvaluationPayloadsForAssignment, fmt, notifyEvaluationChange } from "./evaluation.service";
 import { loadAvailabilityContext } from "./availabilityContext.service";
@@ -161,6 +163,7 @@ type MineRow = {
     lockReason?: OpenAssignmentFormDto["lockReason"];
     startedLate?: boolean | null;
     discarded?: boolean | null;
+    timer?: IEvaluationTimer | null;
 };
 
 const toForm = (
@@ -183,6 +186,7 @@ const toForm = (
     lockReason: evaluation?.lockedAt ? (evaluation.lockReason ?? "manual") : null,
     startedLate: evaluation?.startedLate === true,
     discarded: evaluation?.discarded === true,
+    timer: toEvaluationTimerView(evaluation?.timer),
     sessionStartsAt: window ? new Date(window.startsAt).toISOString() : null,
     sessionEndsAt: window ? new Date(window.endsAt).toISOString() : null,
 });
@@ -226,7 +230,7 @@ export const listOpenAssignmentsService = async (opts: { event: ClaimEvent; uid:
             .select("title")
             .lean(),
         EvaluationModel.find({ formAssignmentId: { $in: assignmentIds }, evaluatorId: member.id })
-            .select("formAssignmentId status lockedAt lockReason startedLate discarded")
+            .select("formAssignmentId status lockedAt lockReason startedLate discarded timer")
             .lean(),
         loadAvailabilityContext(assignmentIds),
         loadConflictedPairs(assignments.map((a) => ({ projectId: a.projectId, gradedEvaluators: [{ userId: member.id }] }))),

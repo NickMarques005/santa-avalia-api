@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ConsolidatedEntryDto, ConsolidatedResultDto, ProjectResultDto } from "@domains/evaluations/dtos/consolidation.dto";
 import type { IFormSection } from "@app-types/models/form.model.types";
-import { makeEvaluatorLabeler } from "../helpers/reportStats.helper";
+import { makeEvaluatorLabeler } from "../../helpers/reportStats.helper";
 import { buildProjectReportSections, ProjectReportInput } from "./projectReport.builder";
-import { buildEvaluationReportSections, EvaluationReportInput } from "./evaluationReport.builder";
-import { averageSectionScores } from "./sectionAverages.helper";
-import { formatAnswer, questionTypeLabel } from "./answerFormat.helper";
-import type { ReportPart, ReportSection } from "../documents/reportDocument.types";
+import { buildEvaluationReportSections, EvaluationReportInput } from "../shared/evaluationReport.builder";
+import { averageSectionScores } from "../shared/sectionAverages.helper";
+import { formatAnswer, questionTypeLabel } from "../shared/answerFormat.helper";
+import type { ReportPart, ReportSection } from "../../documents/reportDocument.types";
 
 const entry = (evaluatorId: string, grade: number, extra: Partial<ConsolidatedEntryDto> = {}): ConsolidatedEntryDto => ({
     evaluationId: `ev-${evaluatorId}`,
@@ -252,7 +252,8 @@ const sections: IFormSection[] = [
 ];
 
 const evaluationInput = (overrides: Partial<EvaluationReportInput> = {}): EvaluationReportInput => ({
-    eventName: "Feira 2026",
+    context: "event",
+    originName: "Feira 2026",
     projectName: "Alfa",
     evaluatorLabel: "Carla",
     anonymous: false,

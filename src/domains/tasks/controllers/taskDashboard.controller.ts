@@ -36,16 +36,27 @@ export const taskDashboardController = {
   listAssigned: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user!.uid;
     const { page, limit } = parsePageLimit(req);
+    // ?recentDoneDays=N (1–90): recorte da checklist do Home — abertas + concluídas nos últimos N dias.
+    const rawDays = Number(req.query.recentDoneDays);
+    const recentDoneDays = Number.isInteger(rawDays) && rawDays >= 1 && rawDays <= 90 ? rawDays : undefined;
     const result = await TaskQueriesService.listAssignedTasksService(uid, {
       page,
       limit,
       status: parseTaskStatusFilter(req),
+      recentDoneDays,
     });
     return handleSuccess({
       res,
       message: "Tarefas atribuídas listadas",
       data: result.items,
-      meta: { page: result.page, limit: result.limit, total: result.total, totalPages: result.totalPages },
+      // fallback "recentDone": recorte vazio → são as últimas concluídas (a checklist mostra "tudo em dia").
+      meta: {
+        page: result.page,
+        limit: result.limit,
+        total: result.total,
+        totalPages: result.totalPages,
+        ...(result.fallback ? { fallback: result.fallback } : {}),
+      },
       type: "task",
     });
   }),

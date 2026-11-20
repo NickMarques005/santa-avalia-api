@@ -56,7 +56,7 @@ export const deletePresentationProjectById = async (id: string) => {
 
 export const findAllProjectsByPresentation = async (presentationId: string) => {
   return PresentationProjectModel.find({ presentationId: new Types.ObjectId(presentationId) })
-    .select("name formIds")
+    .select("name formIds formEvaluators createdAt")
     .lean()
     .exec();
 };
@@ -74,7 +74,7 @@ export const addProjectFormId = async (projectId: string, formId: string | Types
 export const pullProjectFormId = async (projectId: string, formId: string) => {
   return PresentationProjectModel.findByIdAndUpdate(
     projectId,
-    { $pull: { formIds: new Types.ObjectId(formId) } },
+    { $pull: { formIds: new Types.ObjectId(formId), formEvaluators: { formId: new Types.ObjectId(formId) } } },
     { new: true },
   )
     .lean()

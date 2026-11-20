@@ -3,6 +3,7 @@ import * as FormBuilderPresenceHandler from "../handlers/formBuilderPresence.han
 import {
   FormBuilderPresenceJoinPayload,
   FormBuilderPresenceLeavePayload,
+  FormPresenceSubscribePayload,
 } from "@app-types/features/formBuilder/formBuilderPresence.types";
 
 export const registerFormBuilderPresenceEvents = (io: Server, socket: Socket) => {
@@ -11,6 +12,12 @@ export const registerFormBuilderPresenceEvents = (io: Server, socket: Socket) =>
   );
   socket.on("form:leave", (payload: FormBuilderPresenceLeavePayload) =>
     FormBuilderPresenceHandler.leaveBuilder(io, socket, payload),
+  );
+  socket.on("form:presence:subscribe", (payload: FormPresenceSubscribePayload) =>
+    FormBuilderPresenceHandler.subscribePresence(socket, payload),
+  );
+  socket.on("form:presence:unsubscribe", (payload: FormPresenceSubscribePayload) =>
+    FormBuilderPresenceHandler.unsubscribePresence(socket, payload),
   );
 };
 

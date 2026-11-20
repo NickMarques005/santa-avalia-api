@@ -84,21 +84,21 @@ export interface PublicRankingProject {
 
 /**
  * Top `limit` do evento. Mesmo critério do painel do organizador (`rankResults`: empate divide a posição, "1, 1, 3");
- * projeto sem nota fica de fora, assim como projeto que não é público (sem slug/não publicado).
+ * projeto sem nota fica de fora, assim como projeto que não é público (sem slug/não publicado). A posição é a OFICIAL:
+ * calculada sobre todos os resultados e só depois esconde quem não é público — um projeto retirado na emergência
+ * (conta no ranking, mas não aparece) não faz os de baixo "subirem" em relação ao painel e aos relatórios.
  */
 export const buildPublicRanking = (
   results: PublicRankingSource[],
   projects: Map<string, PublicRankingProject>,
   limit: number,
 ): PublicProjectRankingItem[] => {
-  const rankable = results
-    .filter((result) => projects.has(result.projectId))
-    .map((result) => ({ ...result, name: projects.get(result.projectId)!.name }));
+  const all = results.map((result) => ({ ...result, name: projects.get(result.projectId)?.name ?? "" }));
 
-  return rankResults(rankable)
+  return rankResults(all)
     .flatMap(({ item, rank }) => {
-      if (rank === null) return [];
-      const project = projects.get(item.projectId)!;
+      const project = projects.get(item.projectId);
+      if (rank === null || !project) return [];
       const entry: PublicProjectRankingItem = {
         rank,
         id: item.projectId,

@@ -1,5 +1,8 @@
 const SUFFIX = /\s\((\d+)\)$/;
 
+/** "X (2)" → "X": a raiz que a busca dos títulos existentes usa como prefixo. */
+export const reportTitleRoot = (title: string): string => title.replace(SUFFIX, "");
+
 /**
  * Garante que o título não repita um já existente: "X" → "X (2)" → "X (3)"…
  * Se o usuário já digitou "X (2)", a numeração continua a partir da raiz "X".
@@ -8,7 +11,7 @@ export const resolveUniqueReportTitle = (requested: string, existingTitles: stri
     const taken = new Set(existingTitles);
     if (!taken.has(requested)) return requested;
 
-    const root = requested.replace(SUFFIX, "");
+    const root = reportTitleRoot(requested);
     let max = 1;
     for (const title of existingTitles) {
         if (title === root) continue;

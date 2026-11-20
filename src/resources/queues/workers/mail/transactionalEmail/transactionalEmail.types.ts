@@ -55,6 +55,7 @@ export interface PrebuiltEmailPayload {
   email: string;
   subject: string;
   html: string;
+  replyTo?: string;
 }
 
 export interface EventInviteEmailPayload {

@@ -1,3 +1,4 @@
+import { toEvaluationTimerView } from "@domains/evaluations/utils/evaluationTimer.helper";
 import { Types } from "mongoose";
 import { evaluatorKeyOf, externalEvaluatorNameOf, isInvitedAccountEvaluation } from "@domains/evaluations/utils/evaluatorIdentity.helper";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
@@ -81,6 +82,7 @@ export const toEvaluationSummary = (doc: any): LiveEvaluationSummary => ({
   lockedById: doc.lockedById ? str(doc.lockedById) : null,
   lockReason: doc.lockedAt ? (doc.lockReason ?? "manual") : null,
   startedLate: doc.startedLate === true,
+  timer: toEvaluationTimerView(doc.timer),
   createdAt: iso(doc.createdAt),
   updatedAt: iso(doc.updatedAt),
 });

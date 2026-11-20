@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { EventResultItemDto } from "@domains/evaluations/dtos/consolidation.dto";
 import { buildEventReportSections, EventReportInput } from "./eventReport.builder";
 import { buildComparativeReportSections } from "./comparativeReport.builder";
-import { readBlockParam, validPercentagesByProject } from "./reportBlocks.shared";
-import type { ReportPart, ReportSection } from "../documents/reportDocument.types";
+import { readBlockParam, validPercentagesByProject } from "../shared/reportBlocks.shared";
+import type { ReportPart, ReportSection } from "../../documents/reportDocument.types";
 
 const item = (projectId: string, name: string, percent: number | null, extra: Partial<EventResultItemDto> = {}): EventResultItemDto => ({
     projectId,
@@ -76,6 +76,7 @@ describe("buildEventReportSections", () => {
             "evaluations_list",
             "score_distribution_chart",
             "evaluator_participation",
+            "evaluation_time",
             "unevaluated_projects",
             "discipline_breakdown",
             "attention_flag",

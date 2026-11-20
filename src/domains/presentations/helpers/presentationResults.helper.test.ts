@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computePresentationResults } from "./presentationResults.helper";
+import { computePresentationResults, formSharesOf } from "./presentationResults.helper";
 
 const done = (projectId: string, formId: string, finalPercentage: number | null) => ({
   projectId,
@@ -46,6 +46,18 @@ describe("computePresentationResults", () => {
     expect(results[1]).toMatchObject({ projectId: "p2", grade: null, position: null });
   });
 
+  it("sem nota no fim: os só com respostas (coleta) antes dos sem nenhum envio", () => {
+    const results = computePresentationResults(
+      [
+        { id: "p1", name: "A sem envio", formIds: ["f1"] },
+        { id: "p2", name: "B só coleta", formIds: ["f1"] },
+        { id: "p3", name: "C com nota", formIds: ["f1"] },
+      ],
+      [pending("p1", "f1"), done("p2", "f1", null), done("p3", "f1", 50)],
+    );
+    expect(results.map((r) => r.projectId)).toEqual(["p3", "p2", "p1"]);
+  });
+
   it("ranking por nota desc; empate divide a posição e a seguinte pula", () => {
     const results = computePresentationResults(
       [
@@ -79,5 +91,27 @@ it("pesos por formulário: média ponderada; form sem nota sai e os pesos se ren
       new Map([["outro", 100]]),
     );
     expect(results[0].grade).toBe(7);
+  });
+});
+
+describe("formSharesOf", () => {
+  const forms = [
+    { formId: "f1", grade: 8 },
+    { formId: "f2", grade: 6 },
+    { formId: "f3", grade: null },
+  ];
+
+  it("sem pesos: partes iguais entre os forms com nota; form sem nota fica fora", () => {
+    const { shares, weighted } = formSharesOf(forms, null);
+    expect(weighted).toBe(false);
+    expect([...shares.entries()]).toEqual([["f1", 0.5], ["f2", 0.5]]);
+  });
+
+  it("com pesos: renormaliza entre os forms com nota", () => {
+    const { shares, weighted } = formSharesOf(forms, new Map([["f1", 30], ["f2", 10], ["f3", 60]]));
+    expect(weighted).toBe(true);
+    expect(shares.get("f1")).toBeCloseTo(0.75);
+    expect(shares.get("f2")).toBeCloseTo(0.25);
+    expect(shares.has("f3")).toBe(false);
   });
 });

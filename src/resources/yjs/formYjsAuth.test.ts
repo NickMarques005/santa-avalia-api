@@ -71,4 +71,10 @@ describe("authenticateFormYjsHandshake — permissão de editar (canManageResour
     const result = await authenticateFormYjsHandshake(request("__session=fb; __sessionId=s1"));
     expect(result).toMatchObject({ ok: true, context: { canEdit: false } });
   });
+
+  it.each(["cancelled", "completed"])("evento %s: nem o organizador edita (só leitura)", async (status) => {
+    mocks.findEvent.mockResolvedValue({ ...event({ organizer: true }), status });
+    const result = await authenticateFormYjsHandshake(request("__session=fb; __sessionId=s1"));
+    expect(result).toMatchObject({ ok: true, context: { canEdit: false } });
+  });
 });

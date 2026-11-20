@@ -5,6 +5,8 @@ import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluat
 import { findUserIdsByRoles } from "@domains/users/repositories/user.repository";
 import { EVALUATION_PENDING_STATUSES } from "@app-types/models/evaluation.model.types";
 import { findProjectAuthorsByEvent } from "@domains/projects/services/projectAuthors.service";
+import { ProjectModel } from "@domains/projects/models/project.model";
+import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
 import { formatEventDateTime } from "../helpers/eventDateFormat.helper";
 import { ENDING_SOON_LEAD_MS, toDate } from "../helpers/eventLifecyclePlan.helper";
@@ -222,8 +224,15 @@ export const notifyEventCompleted = async (
   event: AcademicEvent,
   opts: { manual: boolean; actor?: LifecycleActor; excludeUserId?: string | null },
 ) => {
-  const audience = await resolveAudience(event);
+  const [audience, projectCount, evaluationCount] = await Promise.all([
+    resolveAudience(event),
+    ProjectModel.countDocuments({ eventId: event.id }),
+    EvaluationModel.countDocuments({ eventId: event.id, status: "completed" }),
+  ]);
   const dedupeKey = `event-completed:${event.id}:${ms(event.actualEndAt)}`;
+  // `popup` marca os dois avisos de encerramento para o popup "Evento encerrado" do front (o manual sai como
+  // event_schedule_changed, que também cobre prorrogação/cancelamento).
+  const metadata = { popup: "event_closed", imageUrl: event.image?.url ?? null, projectCount, evaluationCount };
 
   if (opts.manual) {
     await send(
@@ -235,6 +244,7 @@ export const notifyEventCompleted = async (
         title: "Evento encerrado antes do previsto",
         message: `O evento ${bold(event.name)} foi encerrado antes do horário previsto.`,
         dedupeKey,
+        metadata,
       },
       opts,
     );
@@ -250,6 +260,7 @@ export const notifyEventCompleted = async (
       title: "Evento encerrado",
       message: `O evento ${bold(event.name)} foi encerrado.`,
       dedupeKey,
+      metadata,
     },
     opts,
   );
@@ -305,10 +316,12 @@ export const notifyResultsPublished = async (
   event: AcademicEvent,
   opts: { actor?: LifecycleActor; excludeUserId?: string | null },
 ) => {
-  const [audience, authors, projectIdsWithFeedback] = await Promise.all([
+  const [audience, authors, projectIdsWithFeedback, projectCount, evaluationCount] = await Promise.all([
     resolveAudience(event),
     findProjectAuthorsByEvent(event.id),
     EvaluationsRepository.findProjectIdsWithFeedback(event.id),
+    ProjectModel.countDocuments({ eventId: event.id }),
+    EvaluationModel.countDocuments({ eventId: event.id, status: "completed" }),
   ]);
 
   await send(
@@ -320,6 +333,8 @@ export const notifyResultsPublished = async (
       title: "Resultados publicados",
       message: `Os resultados do evento ${bold(event.name)} já estão disponíveis.`,
       dedupeKey: `results-published:${event.id}`,
+      // Números do popup "Resultados publicados" no front.
+      metadata: { projectCount, evaluationCount, evaluatorCount: audience.evaluators.length },
     },
     opts,
   );

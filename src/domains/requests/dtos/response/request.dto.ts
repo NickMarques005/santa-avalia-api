@@ -24,10 +24,6 @@ export interface RequestResponseDto {
   title: string;
   message: string;
   requestedRole?: string;
-  projectId?: string;
-  projectTitle?: string;
-  formId?: string;
-  formTitle?: string;
   expiresAt?: Date;
   reviewedAt?: Date;
   reviewedBy?: CompactUserDto;

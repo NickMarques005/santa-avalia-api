@@ -19,10 +19,6 @@ export const updateReportSchedule = (id: string, updates: Partial<IReportSchedul
 
 export const deleteReportSchedule = (id: string) => ReportScheduleModel.findByIdAndDelete(id).exec();
 
-/** Filtro exato do job `check-report-schedules`, a cada 5 min (RDN §9). */
-export const findDueReportSchedules = (now: Date) =>
-    ReportScheduleModel.find({ nextRunAt: { $lte: now }, enabled: true }).exec();
-
 /** Todas as schedules `on_event_complete` de um evento — disparo na transição in_progress -> completed (RDN §9). */
 export const findOnEventCompleteSchedules = (eventId: string) =>
     ReportScheduleModel.find({ eventId, frequency: "on_event_complete", enabled: true }).exec();

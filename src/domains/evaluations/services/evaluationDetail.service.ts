@@ -17,6 +17,9 @@ import {
     getPresentationEvaluationBlock,
     loadPresentationEvaluationContext,
 } from "@domains/presentations/helpers/presentationEvaluationAccess.helper";
+import { loadPresentationForActor } from "@domains/presentations/helpers/presentationAccess.helper";
+import { toEvaluationTimerView } from "@domains/evaluations/utils/evaluationTimer.helper";
+import type { IEvaluationTimer } from "@app-types/models/evaluation.model.types";
 import { EvaluationModel } from "../models/evaluation.model";
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import { deriveEvaluationStatus, evaluateAvailability, type SessionWindow } from "../utils/evaluationAvailability.helper";
@@ -39,7 +42,8 @@ type FoundEvaluation = NonNullable<Awaited<ReturnType<typeof EvaluationsReposito
 /**
  * Bundle da avaliação de APRESENTAÇÃO no mesmo formato do de evento (a tela de avaliar é a mesma): sem evento,
  * sessão nem janela; o "vínculo" é o par projeto×form (o `formAssignmentId` sintético gerado ao iniciar) e os
- * avaliadores dele são os participantes. Por enquanto só o próprio avaliador abre — o resultado é a Fase P4.
+ * avaliadores dele são os participantes. Abre o próprio avaliador e quem gerencia a apresentação (que só lê).
+ * Resultado do projeto: gestão sempre; avaliador depois de encerrada e se enviou a própria (sem "não liberado").
  */
 const getPresentationEvaluationDetail = async (found: FoundEvaluation, requesterUid: string) => {
     const [selfId, presentation] = await Promise.all([
@@ -48,9 +52,21 @@ const getPresentationEvaluationDetail = async (found: FoundEvaluation, requester
     ]);
     if (!presentation || presentation.isDeleted) throw new NotFoundError("Apresentação não encontrada.");
     const viewerId = selfId ? String(selfId) : "";
-    if (viewerId === "" || String(found.evaluatorId) !== viewerId) {
-        throw new ForbiddenError("Sem permissão para ver esta avaliação.");
-    }
+    const isSelf = viewerId !== "" && !!found.evaluatorId && String(found.evaluatorId) === viewerId;
+    // O avaliador sempre abre a própria (mesmo se saiu da apresentação: só lê); outra pessoa só se gerenciar.
+    const canManage = isSelf
+        ? String(presentation.creatorId) === viewerId ||
+          !!presentation.participants?.some((p) => String(p.userId) === viewerId && p.canManage)
+        : (await loadPresentationForActor(requesterUid, String(found.presentationId), "manage").catch(() => {
+              throw new ForbiddenError("Sem permissão para ver esta avaliação.");
+          })).canManage;
+    const projectResultAccess = canManage
+        ? ("released" as const)
+        : presentation.status !== "finished"
+          ? ("after_event_end" as const)
+          : found.status === "completed"
+            ? ("released" as const)
+            : ("needs_submission" as const);
 
     const [form, project, pairEvaluations] = await Promise.all([
         FormModel.findById(found.formId).lean(),
@@ -78,7 +94,7 @@ const getPresentationEvaluationDetail = async (found: FoundEvaluation, requester
                 role: (user as { role?: string }).role,
             })),
         },
-        { viewerId, canManage: false },
+        { viewerId, canManage },
         pairEvaluations,
     );
 
@@ -94,10 +110,16 @@ const getPresentationEvaluationDetail = async (found: FoundEvaluation, requester
     );
 
     return {
-        evaluation: toEvaluatorView(fmt<Evaluation>(found)),
+        evaluation: toEvaluatorView({ ...fmt<Evaluation>(found), timer: toEvaluationTimerView((found as { timer?: IEvaluationTimer | null }).timer) }),
         form: buildEvaluationFormView(withFormSnapshotUrl(fmt<Record<string, any>>(form)) as Record<string, any>),
         event: null,
-        presentation: { id: String(presentation._id), name: presentation.name, status: presentation.status },
+        presentation: {
+            id: String(presentation._id),
+            name: presentation.name,
+            status: presentation.status,
+            // Cronômetro desta avaliação ("Tempo por projeto"), controlado no cabeçalho da tela de avaliar.
+            timer: toEvaluationTimerView((found as { timer?: IEvaluationTimer | null }).timer),
+        },
         project: {
             id: String(project._id),
             name: project.name,
@@ -113,17 +135,20 @@ const getPresentationEvaluationDetail = async (found: FoundEvaluation, requester
         teamMembers,
         assignedEvaluators,
         availability: buildAvailabilityView({ restricted: false, window: null }, new Date()),
-        edit: { allowed: block === null, code: block?.code ?? null, message: block?.message ?? null, details: block?.details ?? null },
+        // Quem gerencia olhando a avaliação de outro só lê (`null`, como no evento).
+        edit: isSelf
+            ? { allowed: block === null, code: block?.code ?? null, message: block?.message ?? null, details: block?.details ?? null }
+            : null,
         // "Revisar após enviar": a enviada aceita um novo envio (sem autosave) até a apresentação encerrar.
         revision: {
             enabled: presentation.status === "in_progress" && presentation.settings?.evaluation?.allowEditAfterSubmit !== false,
-            allowed: canRevisePresentationEvaluation(presentation, found),
+            allowed: isSelf && canRevisePresentationEvaluation(presentation, found),
         },
         viewer: {
-            isEvaluator: true,
-            canManage: false,
-            canViewProjectResult: false,
-            projectResultAccess: "not_released" as const,
+            isEvaluator: isSelf,
+            canManage,
+            canViewProjectResult: projectResultAccess === "released",
+            projectResultAccess,
             canUndoNoShow: false,
         },
     };
@@ -181,7 +206,11 @@ export const getEvaluationDetailService = async (id: string, requesterUid: strin
 
     // `status` derivado da janela (scheduled/available); quem edita é decidido pelo status PERSISTIDO — igual ao assertEditable.
     const derivedStatus = deriveEvaluationStatus(found.status, evaluateAvailability(sessionContext.restricted, sessionContext.window, now));
-    const evaluation: Evaluation = { ...fmt<Evaluation>(found), status: derivedStatus };
+    const evaluation: Evaluation = {
+        ...fmt<Evaluation>(found),
+        status: derivedStatus,
+        timer: toEvaluationTimerView((found as { timer?: IEvaluationTimer | null }).timer),
+    };
 
     // Só para o próprio avaliador: `null` = quem gerencia olhando a avaliação de outro (não edita por ela).
     const memberIds = new Set([...(event.memberIds ?? []), ...(event.organizerIds ?? [])].map(String));

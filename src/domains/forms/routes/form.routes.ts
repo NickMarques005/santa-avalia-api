@@ -1,4 +1,5 @@
 import { formController } from "@domains/forms/controllers/form.controller";
+import { formRevisionController } from "@domains/forms/controllers/formRevision.controller";
 import { Router } from "express";
 import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
 import { isAuthenticatedMiddleware } from "@middlewares/authenticateUser.middleware";
@@ -24,7 +25,7 @@ router.get("/", formController.retrieveAllForms);
 router.post("/from-template/:templateId", formController.useTemplate);
 
 // Segmentos estáticos — precisam vir antes de "/:id", senão Express casa
-// "/me", "/recent", "/overview", "/builder-stats" e "/view/:viewToken" como se
+// "/me", "/recent", "/overview", "/builder-stats", "/presence" e "/view/:viewToken" como se
 // fossem o parâmetro :id.
 router.get("/me", formController.retrieveMyForms);
 router.get("/recent", formController.retrieveRecentForms);
@@ -33,6 +34,8 @@ router.get("/importable-events", formController.retrieveImportableEventFolders);
 router.get("/import-items", formController.retrieveFormItemsForImport);
 router.get("/overview", formController.retrieveFormsOverview);
 router.get("/builder-stats", formController.retrieveBuilderStats);
+router.get("/presence", formController.retrieveFormsPresence);
+router.get("/presence/editing-now", formController.retrieveFormsEditingNow);
 router.get("/view/:viewToken", formController.retrieveFormByViewToken);
 
 router.get("/:id", formController.retrieveFormById);
@@ -42,7 +45,6 @@ router.delete("/:id", formController.deleteForm);
 router.post("/:id/duplicate", formController.duplicateForm);
 router.post("/:id/duplicate-into-mine", formController.duplicateIntoMine);
 router.post("/:id/save-as-template", formController.saveAsTemplate);
-router.post("/:id/apply-template/:templateId", formController.applyTemplate);
 router.post("/:id/attach-to-events", formController.attachToEvents);
 router.post("/:id/publish", formController.publishForm);
 router.post("/:id/unpublish", formController.unpublishForm);
@@ -52,5 +54,14 @@ router.post("/:id/view-link", formController.createOrGetViewLink);
 router.post("/:id/view-link/regenerate", formController.regenerateViewLink);
 router.delete("/:id/view-link", formController.deleteViewLink);
 router.use("/:id/versions", formVersionFormRouter);
+
+// Revisão do form publicado da biblioteca (PLANO_REVISAO_FORM_BIBLIOTECA). Permissão (`canEditForm`) no serviço;
+// sem pausa (não há avaliações), então sem `pause-preview`.
+router.get("/:id/revision", formRevisionController.get);
+router.get("/:id/revision/diff", formRevisionController.diff);
+router.post("/:id/revision", formRevisionController.open);
+router.patch("/:id/revision", formRevisionController.updateDraft);
+router.delete("/:id/revision", formRevisionController.discard);
+router.post("/:id/revision/publish", formRevisionController.publish);
 
 export default router;

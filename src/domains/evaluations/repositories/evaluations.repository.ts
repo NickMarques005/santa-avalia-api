@@ -96,9 +96,30 @@ export interface FindEvaluationsPagedOpts {
      * o service resolve quais ids casam; aqui vira "status gravado em `statuses` OU _id em `ids`". Vence `status`/`statuses`.
      */
     derivedMatch?: { statuses: EvaluationStatus[]; ids: string[] };
+    /** Busca por texto já resolvida pelo service: projeto OU avaliador (conta) com nome parecido, ou nome do externo. */
+    search?: { projectIds: Types.ObjectId[]; evaluatorIds: Types.ObjectId[]; externalName: RegExp | null };
     page: number;
     limit: number;
 }
+
+/**
+ * Para o cronômetro (soma o trecho rodando ao acumulado) de quem casar com o filtro e estiver correndo — usado pelos
+ * bloqueios (pausa) e pelo núcleo do cronômetro. Sem autor: mantém quem mexeu por último.
+ */
+export const stopRunningTimersWhere = (filter: Record<string, unknown>) =>
+    EvaluationModel.updateMany({ ...filter, "timer.runningSince": { $ne: null } }, [
+        {
+            $set: {
+                timer: {
+                    runningSince: null,
+                    accumulatedMs: { $add: [{ $ifNull: ["$timer.accumulatedMs", 0] }, { $subtract: ["$NOW", "$timer.runningSince"] }] },
+                    updatedById: "$timer.updatedById",
+                    updatedByName: "$timer.updatedByName",
+                    updatedAt: "$NOW",
+                },
+            },
+        },
+    ]).exec();
 
 /** Filtros de escopo (tudo menos status/paginação) — compartilhado pela listagem e pela resolução do filtro derivado. */
 export type EvaluationScopeFilter = Pick<
@@ -141,6 +162,18 @@ export const findEvaluationsPaged = async (opts: FindEvaluationsPagedOpts) => {
         query.$or = [{ status: { $in: opts.derivedMatch.statuses } }, { _id: { $in: opts.derivedMatch.ids } }];
     } else if (opts.statuses?.length) query.status = { $in: opts.statuses };
     else if (opts.status) query.status = opts.status;
+    if (opts.search) {
+        const { projectIds, evaluatorIds, externalName } = opts.search;
+        query.$and = [
+            {
+                $or: [
+                    { projectId: { $in: projectIds } },
+                    { evaluatorId: { $in: evaluatorIds } },
+                    ...(externalName ? [{ "external.name": externalName }] : []),
+                ],
+            },
+        ];
+    }
 
     const skip = (opts.page - 1) * opts.limit;
     const [items, total] = await Promise.all([
@@ -228,8 +261,10 @@ export const setEvaluationNoShow = (id: string, noShowById: Types.ObjectId | nul
         { new: true },
     );
 
-export const lockEvaluation = (id: string, lockedById: Types.ObjectId | null) =>
-    EvaluationModel.findByIdAndUpdate(id, { $set: { lockedAt: new Date(), lockedById, lockReason: "manual" } }, { new: true });
+export const lockEvaluation = async (id: string, lockedById: Types.ObjectId | null) => {
+    await stopRunningTimersWhere({ _id: new Types.ObjectId(id) }); // bloqueada não conta tempo
+    return EvaluationModel.findByIdAndUpdate(id, { $set: { lockedAt: new Date(), lockedById, lockReason: "manual" } }, { new: true });
+};
 
 /** Descarta da consolidação (decisão do organizador). O motivo é interno — nunca vai ao avaliador. */
 export const discardEvaluation = (id: string, discardedById: Types.ObjectId | null, reason?: string) =>
@@ -293,6 +328,7 @@ export const lockOpenEvaluationsForFormRevision = async (formId: string, lockedB
         { _id: { $in: ids }, lockedAt: null },
         { $set: { lockedAt: new Date(), lockedById, lockReason: "form_revision" } },
     );
+    await stopRunningTimersWhere({ _id: { $in: ids } }); // bloqueada não conta tempo
     return ids.map(String);
 };
 
@@ -339,6 +375,7 @@ export const lockStartedEvaluationsForProjectWithdrawal = async (projectId: stri
     const ids = (await EvaluationModel.find(query).select("_id").lean().exec()).map((doc) => doc._id);
     if (ids.length === 0) return [];
     await EvaluationModel.updateMany({ _id: { $in: ids } }, { $set: { lockedAt: new Date(), lockedById, lockReason: "project_unpublished" } });
+    await stopRunningTimersWhere({ _id: { $in: ids } }); // bloqueada não conta tempo
     return ids.map(String);
 };
 
@@ -677,7 +714,7 @@ export const findEvaluationSummariesByEvent = (eventId: string, opts: { evaluato
     if (opts.evaluatorId) query.evaluatorId = new Types.ObjectId(opts.evaluatorId);
     if (opts.statuses?.length) query.status = { $in: opts.statuses };
     return EvaluationModel.find(query)
-        .select("contextType eventId formId projectId formAssignmentId evaluatorId external invite status scheduledAt lockedAt lockedById lockReason startedLate createdAt updatedAt")
+        .select("contextType eventId formId projectId formAssignmentId evaluatorId external invite status scheduledAt lockedAt lockedById lockReason startedLate timer createdAt updatedAt")
         .lean()
         .exec();
 };

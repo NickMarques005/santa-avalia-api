@@ -1,5 +1,6 @@
 import { GeneralTemplate } from "@app-types/features/template/template.types";
 import { FormSection, FormSettings, FormTheme } from "../form/form.types";
+import { IFormHeader } from "@app-types/models/form.model.types";
 
 export type FormTemplate = GeneralTemplate & {
   templateType: "form";
@@ -8,9 +9,11 @@ export type FormTemplate = GeneralTemplate & {
   sections: FormSection[];
   theme?: FormTheme;
   settings?: FormSettings;
-  formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null } | null;
+  formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null; sourceHash?: string | null } | null;
   /** Computado na leitura a partir de `formSnapshot.url` (ver withFormSnapshotUrl em form-template.service.ts) — nunca persistido. */
   formSnapshotUrl?: string | null;
+  /** Só banner + imagem de referência. */
+  header?: IFormHeader | null;
 };
 
 export interface CompactFormTemplate {

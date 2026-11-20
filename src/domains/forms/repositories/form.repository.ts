@@ -30,6 +30,8 @@ type FormQueryOpts = {
   ids?: string[] | null;
   /** Forms onde este usuário já participou de pelo menos uma edição (RDN Fase O, §3). */
   editorId?: string | null;
+  /** Com `status: "draft"`: inclui também os publicados com revisão aberta ("Continuando de onde você parou"). */
+  withOpenRevision?: boolean | null;
   /**
    * Tudo que o usuário pode ver (`scope: "all"` de `listMyFormsService`): os próprios (`ownerId`, rascunho incluso), os
    * forms `event` dos eventos de que participa (`eventIds`) e os `visibility: "public"` + `status: "published"` de
@@ -47,6 +49,8 @@ type FormQueryOpts = {
    * — só dono ou membro do evento, nunca form público de outro dono.
    */
   ownerIdOrEventIds?: { ownerId: string | null; eventIds: string[] } | null;
+  /** Forms em que o usuário trabalhou (`scope: "worked"`): os próprios OU os `event` dos seus eventos que ele já editou. */
+  workedBy?: { ownerId: string; eventIds: string[] } | null;
   /** Exclui um form específico do resultado — ex: o form atualmente aberto no Form Builder não deve aparecer como opção pra importar em si mesmo. */
   excludeId?: string | null;
 };
@@ -62,12 +66,15 @@ const buildFormQuery = ({
   needsAttention,
   ids,
   editorId,
+  withOpenRevision,
   visibleTo,
   publicOnly,
   ownerIdOrEventIds,
+  workedBy,
   excludeId,
 }: FormQueryOpts): FilterQuery<FormDocument> => {
   const query: FilterQuery<FormDocument> = { isDeleted: false };
+  const andClauses: FilterQuery<FormDocument>[] = [];
 
   if (type) query.type = type;
   if (eventId) query.eventId = eventId;
@@ -75,7 +82,9 @@ const buildFormQuery = ({
   // sem nenhum evento) — por isso checa presença do array, não o length.
   else if (eventIds) query.eventId = { $in: eventIds };
   if (ownerId) query.ownerId = ownerId;
-  if (status) query.status = status;
+  if (status === "draft" && withOpenRevision) {
+    andClauses.push({ $or: [{ status: "draft" }, { status: "published", revisionState: { $ne: null } }] });
+  } else if (status) query.status = status;
   if (visibility) query["settings.visibility"] = visibility;
   if (ids && ids.length > 0) query._id = { $in: ids };
   if (excludeId) query._id = { ...(query._id as Record<string, unknown> | undefined), $ne: excludeId };
@@ -89,8 +98,6 @@ const buildFormQuery = ({
     query.sections = { $size: 0 };
   }
 
-  const andClauses: FilterQuery<FormDocument>[] = [];
-
   if (publicOnly) {
     andClauses.push({ "settings.visibility": "public", status: "published" });
   }
@@ -101,6 +108,15 @@ const buildFormQuery = ({
         { "settings.visibility": "public", status: "published" },
         { ownerId: visibleTo.ownerId },
         { type: "event", eventId: { $in: visibleTo.eventIds } },
+      ],
+    });
+  }
+
+  if (workedBy) {
+    andClauses.push({
+      $or: [
+        { ownerId: workedBy.ownerId },
+        { type: "event", eventId: { $in: workedBy.eventIds }, editorIds: workedBy.ownerId },
       ],
     });
   }
@@ -345,8 +361,24 @@ export const aggregateFormsOverview = async (
   );
 };
 
+/** Campos que decidem quem pode ver a presença (quem está editando) de cada form. */
+const findFormsPresenceAccess = async (ids: string[]) =>
+  FormModel.find({ _id: { $in: ids }, isDeleted: false })
+    .select("_id title type eventId ownerId createdBy editorIds")
+    .lean();
+
+/** Cópias de APRESENTAÇÃO de cada form de origem (duplicar comum também grava `originFormId`, mas é outro form). */
+const findCopiesByOriginIds = async (originIds: string[]) =>
+  originIds.length === 0
+    ? []
+    : FormModel.find({ originFormId: { $in: originIds }, type: "presentation", isDeleted: { $ne: true } })
+        .select("_id originFormId")
+        .lean();
+
 export const FormRepository = {
   findStatusesByIds: findFormStatusesByIds,
+  findCopiesByOriginIds,
+  findPresenceAccess: findFormsPresenceAccess,
   create: createForm,
   findById: findFormById,
   findByIdLean: findFormByIdLean,

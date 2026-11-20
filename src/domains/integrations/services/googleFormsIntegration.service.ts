@@ -167,7 +167,7 @@ export const GoogleFormsIntegrationService = {
       try {
         const template = await FormTemplateService.getVisibleFormTemplateService(templateId, uid, false);
 
-        const plan = mapFormToGoogleForm(template);
+        const plan = mapFormToGoogleForm({ ...template, header: template.header ?? undefined });
         const created = await createGoogleForm(plan.title, plan.documentTitle, googleAccessToken);
         await batchUpdateGoogleForm(created.formId, plan.requests, googleAccessToken);
         results.push({

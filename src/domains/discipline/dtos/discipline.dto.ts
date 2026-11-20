@@ -34,7 +34,7 @@ export const ApplyDisciplineTemplateDto = z.object({
 
 export const CreateManyDisciplinesDto = z
   .object({
-    items: z.array(CreateDisciplineDto).min(1, "Informe ao menos uma disciplina").max(30),
+    items: z.array(CreateDisciplineDto).min(1, "Informe ao menos uma disciplina").max(200),
   })
   .refine(
     (data) => {

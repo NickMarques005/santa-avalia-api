@@ -67,10 +67,31 @@ export interface PresentationProject {
   forms?: Array<{
     id: string;
     title: string;
+    /** Participantes que avaliam este formulário no projeto; vazio = vínculo aberto. */
+    evaluatorIds?: string[];
+    /** A vaga foi pega por quem avalia (pode desistir), não designada. */
+    claimed?: boolean;
+    /** Avaliações do par projeto×form (designados, quem pegou, convidados e externos). */
+    evaluations?: Array<{
+      /** Id do User ou `external:<inviteId>`. */
+      evaluatorId: string;
+      name: string;
+      avatar: string | null;
+      isExternal: boolean;
+      status: string;
+    }>;
     /** A versão da biblioteca mudou depois da cópia. */
     outdated: boolean;
     /** A origem ainda existe publicada (dá para gerar cópia nova). */
     originAvailable: boolean;
+    /** Form da biblioteca de onde a cópia saiu — o front usa para saber se um form já está no projeto. */
+    originFormId: string | null;
+    /** Quem pede pode editar a origem (`canEditForm`) — atalho para o builder e permissão de Atualizar. */
+    canEditOrigin: boolean;
+    description: string | null;
+    themeColor: string | null;
+    formSnapshotUrl: string | null;
+    questionCount: number;
   }>;
   disciplineIds?: string[];
   status?: PresentationProjectStatus;
@@ -118,6 +139,8 @@ export interface CompactPresentation {
   creatorId: string;
   participantCount: number;
   projectCount: number;
+  /** Só na lista "minhas": o usuário gerencia (pode gerar relatório, editar…). */
+  canManage?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }

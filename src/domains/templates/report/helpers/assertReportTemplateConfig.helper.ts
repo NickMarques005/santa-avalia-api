@@ -1,8 +1,10 @@
-import { GroupByType, ReportType } from "@app-types/models/report.model.types";
+import { GroupByType, ReportContext, ReportType } from "@app-types/models/report.model.types";
 import { BadRequestError } from "@utils/errors";
-import { getReportBlockCatalog } from "@domains/reports/constants/reportBlockCatalog.constants";
+import { getReportTypeDefinition } from "@domains/reports/constants/reportCatalog.constants";
 
 export interface ReportTemplateConfig {
+  /** Ausente = evento (templates anteriores à apresentação). */
+  context?: ReportContext;
   reportType: ReportType;
   blocks?: string[];
   blockParams?: Record<string, number>;
@@ -10,12 +12,14 @@ export interface ReportTemplateConfig {
 }
 
 /**
- * Mesmas regras de `POST /reports/generate` (catálogo por tipo, agrupamento só onde há ranking),
+ * Mesmas regras de `POST /reports/generate` (catálogo por contexto/tipo, agrupamento só onde há ranking),
  * checadas ao SALVAR o template — assim ele nunca nasce impossível de aplicar. Blocos de gráfico
  * ficam: em CSV o gerador os descarta sozinho na hora de gerar.
  */
-export const assertReportTemplateConfig = ({ reportType, blocks, blockParams, groupBy }: ReportTemplateConfig): void => {
-  const catalog = getReportBlockCatalog(reportType);
+export const assertReportTemplateConfig = ({ context = "event", reportType, blocks, blockParams, groupBy }: ReportTemplateConfig): void => {
+  const definition = getReportTypeDefinition(context, reportType);
+  if (!definition) throw new BadRequestError(`O tipo "${reportType}" não existe neste contexto.`);
+  const catalog = definition.blocks;
   const known = new Set(catalog.map((b) => b.id));
 
   for (const id of blocks ?? []) {
@@ -31,7 +35,7 @@ export const assertReportTemplateConfig = ({ reportType, blocks, blockParams, gr
     }
   }
 
-  if (groupBy && reportType !== "event" && reportType !== "comparative") {
+  if (groupBy && !definition.hasRanking) {
     throw new BadRequestError(`Agrupamento não se aplica ao tipo "${reportType}".`);
   }
 };

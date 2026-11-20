@@ -4,7 +4,7 @@ import { ReportModel } from "@domains/reports/models/report.model";
 import { aggregateReportData } from "@domains/reports/services/reportAggregation.service";
 import { renderReportFile } from "@domains/reports/services/reportFileRenderer.service";
 import { reportStorageService, buildReportStorageKey } from "@resources/storage/services/reportStorage.service";
-import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
+import { getReportContext, reportContextOf } from "@domains/reports/contexts";
 import { checkMainTaskProgressIfPending } from "@domains/events/services/eventMainTasks.service";
 import { emitReportUpdate } from "@domains/reports/helpers/emitReportUpdate.helper";
 import { announceReportReady } from "@domains/reports/services/reportReady.service";
@@ -37,10 +37,11 @@ export const generateReportProcessor = async (job: Job<GenerateReportJobData>) =
     try {
         const aggregation = await aggregateReportData(report);
 
-        // Resolve appearance CAMPO A CAMPO: o escolhido na geração (já congelado no doc) > default do evento > nenhum
+        // Resolve appearance CAMPO A CAMPO: o escolhido na geração (já congelado no doc) > default da origem > nenhum
         // (RDN §7). Antes, qualquer override (ex.: só a cor) descartava o default do evento inteiro, inclusive a logo.
-        const event = report.eventId ? await getEventWithMembers(String(report.eventId)) : null;
-        const eventDefault = event?.settings?.reports?.appearance;
+        const adapter = getReportContext(reportContextOf(report));
+        const originId = report[adapter.originKey];
+        const eventDefault = originId ? await adapter.defaultAppearance(String(originId)) : null;
         const chosen = report.appearance;
         const primaryColor = chosen?.primaryColor || eventDefault?.primaryColor || undefined;
         // Logo: "sem logo" (de quem gerou ou, na falta, do evento) vence; senão a própria > a do evento > a padrão.
@@ -61,6 +62,7 @@ export const generateReportProcessor = async (job: Job<GenerateReportJobData>) =
 
         const storageKey = buildReportStorageKey(String(report._id), report.type, report.format, {
             eventId: report.filters.eventId ? String(report.filters.eventId) : null,
+            presentationId: report.filters.presentationId ? String(report.filters.presentationId) : null,
             projectId: report.filters.projectId ? String(report.filters.projectId) : null,
             evaluationId: report.filters.evaluationId ? String(report.filters.evaluationId) : null,
         });

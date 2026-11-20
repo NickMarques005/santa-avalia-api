@@ -2,13 +2,19 @@ import type { IFormSection } from "@app-types/models/form.model.types";
 import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
 import { calculateFormScore } from "@domains/evaluations/utils/scoring/scoreCalculator";
 import type { GradeMode } from "@domains/evaluations/utils/scoring/gradeMode.helper";
-import { ReportSection, infoNote, noDataSection, notApplicableSection } from "../documents/reportDocument.types";
-import { roundTo } from "../helpers/reportStats.helper";
-import { BlockBuilder, assembleSections, kv } from "./reportBlocks.shared";
+import { ReportSection, infoNote, noDataSection, notApplicableSection } from "../../documents/reportDocument.types";
+import { roundTo } from "../../helpers/reportStats.helper";
+import { ReportContext } from "@app-types/models/report.model.types";
+import { getReportBlockCatalog } from "../../constants/reportCatalog.constants";
+import { BlockBuilder, ORIGIN_NOUN, assembleSections, kv } from "./reportBlocks.shared";
 import { buildEvaluationDetailParts } from "./evaluationDetail.helper";
+import { EvaluationTimeData, NO_EVALUATION_TIME, singleEvaluationTimeBlock } from "./evaluationTime.blocks";
 
+/** O mesmo relatório serve ao evento e à apresentação — só o rótulo da origem e o catálogo mudam. */
 export interface EvaluationReportInput {
-    eventName: string;
+    context: ReportContext;
+    /** Nome do evento ou da apresentação. */
+    originName: string;
     projectName: string;
     /** Já anonimizado quando o evento é anônimo (D7.5). */
     evaluatorLabel: string;
@@ -29,6 +35,8 @@ export interface EvaluationReportInput {
     answers: IEvaluationAnswer[];
     /** Avaliações válidas do mesmo vínculo (esta inclusive); `null` = só esta. */
     groupComparison: { count: number; averageGrade: number | null; averagePercentage: number | null } | null;
+    /** Cronômetro desta avaliação (`records` com no máximo uma). */
+    time?: EvaluationTimeData;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -59,7 +67,7 @@ export const buildEvaluationReportSections = (input: EvaluationReportInput, requ
                 type: "keyValue",
                 entries: [
                     kv("Projeto", input.projectName),
-                    kv("Evento", input.eventName),
+                    kv(ORIGIN_NOUN[input.context].label, input.originName),
                     kv("Avaliador", input.evaluatorLabel),
                     kv("Formulário", input.formTitle),
                     kv("Situação", input.discarded ? "Descartada (não conta na nota do projeto)" : statusLabel(input)),
@@ -137,11 +145,13 @@ export const buildEvaluationReportSections = (input: EvaluationReportInput, requ
             };
         },
 
+        evaluation_time: (definition) => singleEvaluationTimeBlock(definition, input.time ?? NO_EVALUATION_TIME),
+
         evaluator_feedback: (definition) => {
             if (!input.generalFeedback?.trim()) return noDataSection(definition.id, definition.label, "o avaliador não deixou comentário geral.");
             return { id: definition.id, title: definition.label, parts: [{ type: "paragraphs", items: [input.generalFeedback.trim()] }, ...(input.anonymous ? [infoNote("Avaliação anônima: o nome do avaliador não é divulgado.")] : [])] };
         },
     };
 
-    return assembleSections("evaluation", requested, summary, builders);
+    return assembleSections(getReportBlockCatalog(input.context, "evaluation"), requested, summary, builders);
 };

@@ -47,28 +47,33 @@ beforeEach(() => {
 });
 
 describe("materializePresentationEvaluations", () => {
-  it("cada participante avalia cada par projeto×form, com um vínculo sintético por par", async () => {
+  it("só os designados ganham avaliação; par sem designação fica aberto (nada criado)", async () => {
+    state.projects = [
+      { _id: P1, formIds: [F1, F2], formEvaluators: [{ formId: F1, evaluatorIds: [ANA, BIA] }] },
+      { _id: P2, formIds: [F1], formEvaluators: [{ formId: F1, evaluatorIds: [BIA] }] },
+    ];
     const { createdCount } = await materializePresentationEvaluations(PID);
 
-    expect(createdCount).toBe(6); // 3 pares × 2 avaliadores
+    expect(createdCount).toBe(3); // P1×F1: Ana e Bia; P2×F1: Bia; P1×F2 aberto
     expect(state.created.every((p) => p.contextType === "presentation" && p.status === "available" && p.eventId === null)).toBe(true);
+    expect(state.created.some((p) => p.projectId === P1 && p.formId === F2)).toBe(false);
     const linkOf = (projectId: Types.ObjectId, formId: Types.ObjectId) =>
       new Set(state.created.filter((p) => p.projectId === projectId && p.formId === formId).map((p) => String(p.formAssignmentId)));
     // Mesmo par ⇒ mesmo vínculo para os dois avaliadores; pares diferentes ⇒ vínculos diferentes.
     expect(linkOf(P1, F1).size).toBe(1);
-    expect(new Set([...linkOf(P1, F1), ...linkOf(P1, F2), ...linkOf(P2, F1)]).size).toBe(3);
+    expect(new Set([...linkOf(P1, F1), ...linkOf(P2, F1)]).size).toBe(2);
   });
 
-  it("participante novo reaproveita o vínculo já existente do par (detalhe acha os avaliadores do mesmo par)", async () => {
+  it("com escopo, cria só para o par e os avaliadores pedidos, reaproveitando o vínculo do par", async () => {
     const existingLink = oid();
-    state.existing = [{ projectId: P1, formId: F1, formAssignmentId: existingLink }];
+    state.existing = [{ projectId: P1, formId: F2, formAssignmentId: existingLink }];
     const newcomer = oid();
 
-    await materializePresentationEvaluations(PID, [String(newcomer)]);
+    await materializePresentationEvaluations(PID, { projectId: String(P1), formId: String(F2), evaluatorIds: [String(newcomer)] });
 
-    expect(state.created).toHaveLength(3);
-    expect(state.created.every((p) => String(p.evaluatorId) === String(newcomer))).toBe(true);
-    expect(state.created.find((p) => p.projectId === P1 && p.formId === F1)?.formAssignmentId).toBe(existingLink);
+    expect(state.created).toHaveLength(1);
+    expect(String(state.created[0].evaluatorId)).toBe(String(newcomer));
+    expect(state.created[0].formAssignmentId).toBe(existingLink);
   });
 
   it("apresentação inexistente não cria nada", async () => {

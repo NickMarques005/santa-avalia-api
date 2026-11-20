@@ -9,6 +9,7 @@ import {
 } from "../dtos/form-template.dto";
 import { TemplateVisibilityDto } from "@domains/templates/shared/templateVisibility.dto";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
+import { parseIdsFilter } from "@utils/helpers/parse/query/parseIdsFilter.helper";
 
 const isAdmin = (req: Request) => req.user?.role === "administrador";
 
@@ -71,6 +72,14 @@ export const formTemplateController = {
       },
       type: "form-template",
     });
+  }),
+
+  // GET /templates/forms/import-items?ids=a,b — só as seções dos templates, para o Importar Questões
+  retrieveTemplateItemsForImport: asyncHandler(async (req: Request, res: Response) => {
+    const ids = parseIdsFilter(req);
+    if (!ids) return handleSuccess({ res, message: "Nenhum id informado", data: [], type: "form-template" });
+    const items = await FormTemplateService.listFormTemplateItemsForImportService(ids, req.user!.uid, isAdmin(req));
+    return handleSuccess({ res, message: "Itens dos templates listados", data: items, type: "form-template" });
   }),
 
   getTemplateById: asyncHandler(async (req: Request, res: Response) => {

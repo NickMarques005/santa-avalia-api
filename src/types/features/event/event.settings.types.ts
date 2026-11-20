@@ -48,6 +48,9 @@ export interface EventEvaluationSettings {
   // automática: a escala comum dos formulários com nota do evento; escalas diferentes ⇒ 0 a 10. Só exibição — o
   // ranking é sempre pelo percentual.
   resultMaxScore?: 10 | 100 | null;
+  // "Tempo por avaliação" (minutos): liga o cronômetro do avaliador na tela de avaliar. null/ausente = desligado.
+  // Só sinaliza ao estourar (segue contando o excedente); livre para mudar a qualquer momento.
+  evaluationTimerMinutes?: number | null;
 }
 
 // Prazo de avaliação dos projetos do evento e o que acontece depois dele —

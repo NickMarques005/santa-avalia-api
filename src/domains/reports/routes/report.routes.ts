@@ -23,6 +23,7 @@ reportRouter.use("/schedules", reportScheduleRouter);
 reportRouter.post("/generate", reportController.generate);
 reportRouter.get("/", reportController.list);
 reportRouter.get("/counts", reportController.counts);
+reportRouter.get("/catalog", reportController.catalog);
 reportRouter.get("/:reportId/status", reportController.getStatus);
 reportRouter.get("/:reportId/preview", reportController.getPreview);
 reportRouter.get("/:reportId/download", reportController.download);

@@ -102,8 +102,10 @@ describe("createEntryRequest — quem pode pedir para entrar", () => {
     await expect(createEntryRequest(eventWith({ status: "closed" }), "uid-ana")).rejects.toThrow("Inscrições encerradas");
   });
 
-  it("evento já publicado: entrada só por convite", async () => {
-    await expect(createEntryRequest(eventWith({ isPublished: true }), "uid-ana")).rejects.toThrow("só acontece por convite");
+  it("evento já publicado: vira solicitação para a organização, mesmo sem aprovação configurada", async () => {
+    await createEntryRequest(eventWith({ isPublished: true }), "uid-ana");
+    expect(mocks.addMembersToEvent).not.toHaveBeenCalled();
+    expect(mocks.createInvitation).toHaveBeenCalledWith(expect.objectContaining({ type: "entry_request" }));
   });
 });
 

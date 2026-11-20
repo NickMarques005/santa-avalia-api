@@ -5,6 +5,7 @@ import { resolveLiveSession } from "@domains/sessions/internal/resolveLiveSessio
 import { FormRepository } from "@domains/forms/repositories/form.repository";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
+import { isEventClosedStatus } from "@domains/projects/helpers/projectStatus.helper";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
 
 export interface FormYjsAuthContext {
@@ -64,7 +65,7 @@ export async function authenticateFormYjsHandshake(request: IncomingMessage): Pr
 
   const eventId = String(form.eventId);
   const event = await AcademicEventModel.findById(eventId)
-    .select({ memberIds: 1, organizerIds: 1, "settings.roles": 1, isDeleted: 1 })
+    .select({ memberIds: 1, organizerIds: 1, "settings.roles": 1, isDeleted: 1, status: 1 })
     .populate({ path: "memberIds", select: "_id uid role" })
     .lean()
     .exec();
@@ -86,7 +87,9 @@ export async function authenticateFormYjsHandshake(request: IncomingMessage): Pr
     members: members.map((member) => ({ uid: member.uid ?? "", role: member.role ?? "", isOrganizer: organizerIds.has(String(member._id)) })),
     settings: raw.settings,
   } as unknown as AcademicEvent;
-  const canEdit = checkEventPermission(permissionEvent, uid, "canManageResources");
+  // Evento encerrado/cancelado: só leitura (mesma trava do `requireEventOpen` nas rotas REST).
+  const canEdit =
+    !isEventClosedStatus((event as { status?: string }).status) && checkEventPermission(permissionEvent, uid, "canManageResources");
 
   return { ok: true, context: { uid, formId, eventId, canEdit } };
 }

@@ -242,6 +242,8 @@ export const formSnapshotSchema = new Schema(
         // fora do recorte visível do thumbnail) e evitar subir/reter um asset
         // redundante. Ver `resolveFormSnapshotField` (syncSectionImages.helper.ts).
         contentHash: { type: String, default: null },
+        // Hash do que foi desenhado (título/header/seções/tema) — o front pula a captura quando bate com o form atual.
+        sourceHash: { type: String, default: null },
     },
     { _id: false },
 );

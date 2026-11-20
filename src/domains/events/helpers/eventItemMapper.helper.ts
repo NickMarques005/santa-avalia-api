@@ -9,6 +9,10 @@ import { isEventFinished } from "@app-types/features/event/event.structure.types
 export const isRegistrationOpen = (reg: { enabled?: boolean } | null | undefined, status: string | null | undefined): boolean =>
   reg?.enabled === true && !isEventFinished(status) && status !== "cancelled";
 
+/** Depois de publicado, quem entra por conta própria sempre passa pela aprovação da organização. */
+export const requiresJoinApproval = (reg: { requireApproval?: boolean } | null | undefined, isPublished: boolean | null | undefined): boolean =>
+  reg?.requireApproval === true || isPublished === true;
+
 function toStringId(id: unknown): string {
   return String(id);
 }
@@ -47,7 +51,7 @@ export function mapToFeaturedEventItem(
 ): FeaturedEventItemResponse {
   const reg = doc.settings?.registration;
   const isOpenForRegistration = isRegistrationOpen(reg, doc.status);
-  const allowsDirectJoin = isOpenForRegistration && reg?.requireApproval !== true;
+  const allowsDirectJoin = isOpenForRegistration && !requiresJoinApproval(reg, doc.isPublished);
   const maxParticipants = reg?.maxParticipants ?? null;
   const memberCount = (doc.memberIds ?? []).length;
   const availableVacancies =
@@ -139,7 +143,7 @@ export function mapToAppEventItem(
 
   const reg = doc.settings?.registration;
   const isOpenForRegistration = isRegistrationOpen(reg, doc.status);
-  const allowsDirectJoin = isOpenForRegistration && reg?.requireApproval !== true;
+  const allowsDirectJoin = isOpenForRegistration && !requiresJoinApproval(reg, doc.isPublished);
 
   const perms =
     userObjectId && userRole

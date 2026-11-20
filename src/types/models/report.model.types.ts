@@ -2,8 +2,12 @@ import type { ReportTableThemeId } from "@domains/reports/constants/reportTableT
 import { Types } from "mongoose";
 import { AuditableDocument } from "./audit.types";
 
-// RDN Relatórios §2 — evaluator_workload (v1) não existe mais.
-export const REPORT_TYPES = ["evaluation", "project", "event", "comparative"] as const;
+/** De onde o relatório sai. Ausente no documento = `event` (relatórios anteriores à apresentação). */
+export const REPORT_CONTEXTS = ["event", "presentation"] as const;
+export type ReportContext = (typeof REPORT_CONTEXTS)[number];
+
+// RDN Relatórios §2 — evaluator_workload (v1) não existe mais. Quais tipos cada contexto aceita: reportCatalog.constants.
+export const REPORT_TYPES = ["evaluation", "project", "event", "comparative", "presentation"] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
 
 export const REPORT_FORMATS = ["pdf", "csv", "xlsx", "docx"] as const;
@@ -26,6 +30,7 @@ export type GroupByType = (typeof REPORT_GROUP_BY_TYPES)[number] | null;
 
 export interface IReportFilters {
     eventId?: Types.ObjectId | null;
+    presentationId?: Types.ObjectId | null;
     projectId?: Types.ObjectId | null;
     evaluationId?: Types.ObjectId | null;
     disciplineId?: Types.ObjectId | null;
@@ -48,6 +53,8 @@ export type ReportGenerationOrigin = "adhoc" | "scheduled";
 
 export interface IReport {
     title: string;
+    /** Ausente = `event` (relatórios anteriores à apresentação). */
+    context?: ReportContext;
     type: ReportType;
     format: ReportFormatType;
     status: ReportStatus;
@@ -64,6 +71,9 @@ export interface IReport {
     fileSizeKb?: number | null;
     eventId?: Types.ObjectId | null;
     eventName?: string | null;
+    /** Relatório de apresentação: `eventId` fica null. */
+    presentationId?: Types.ObjectId | null;
+    presentationName?: string | null;
     /** Projeto (tipo project), "Formulário · Projeto" (evaluation) ou disciplina (comparative); null no tipo event. */
     subjectName?: string | null;
     scheduleId?: Types.ObjectId | null;

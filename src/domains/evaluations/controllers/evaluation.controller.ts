@@ -10,6 +10,10 @@ import {
 } from "../services/evaluationAttachment.service";
 import { getEvaluationFormVideoUrlService } from "../services/evaluationFormVideo.service";
 import { getEvaluationDetailService } from "../services/evaluationDetail.service";
+import { controlEventEvaluationTimerService } from "../services/eventEvaluationTimer.service";
+import { z } from "zod";
+
+const EvaluationTimerDto = z.object({ action: z.enum(["start", "pause", "reset"]) });
 import { getMyEvaluationsSectionService } from "../services/myEvaluationsSection.service";
 import { claimEvaluationService, listOpenAssignmentsService, releaseClaimService } from "../services/openAssignment.service";
 import { parseEvaluationStatuses } from "../utils/parseEvaluationStatuses.helper";
@@ -55,6 +59,7 @@ export const evaluationController = {
         const { page, limit } = parsePageLimit(req);
         const result = await listMyEvaluationsService({
             requesterUid: req.user!.uid,
+            search: typeof req.query.search === "string" ? req.query.search : undefined,
             eventId: typeof req.query.eventId === "string" ? req.query.eventId : undefined,
             presentationId: typeof req.query.presentationId === "string" ? req.query.presentationId : undefined,
             projectId: typeof req.query.projectId === "string" ? req.query.projectId : undefined,
@@ -181,11 +186,19 @@ export const evaluationController = {
  * /evaluations (flat, `evaluationController` acima).
  */
 export const evaluationEventController = {
+    /** PATCH /events/:eventId/evaluations/:evaluationId/timer { action } — cronômetro (avaliador; zerar: gestão). */
+    controlTimer: asyncHandler(async (req: Request, res: Response) => {
+        const { action } = EvaluationTimerDto.parse(req.body);
+        const data = await controlEventEvaluationTimerService(req.event!, req.user!.uid, req.params.evaluationId, action);
+        return handleSuccess({ res, message: "Cronômetro atualizado.", data, type: "evaluation" });
+    }),
+
     listForManagement: asyncHandler(async (req: Request, res: Response) => {
         const eventId = req.params.eventId;
         const { page, limit } = parsePageLimit(req);
         const result = await listEventEvaluationsForManagementService({
             eventId,
+            search: typeof req.query.search === "string" ? req.query.search : undefined,
             evaluatorId: typeof req.query.evaluatorId === "string" ? req.query.evaluatorId : undefined,
             projectId: typeof req.query.projectId === "string" ? req.query.projectId : undefined,
             formAssignmentId: typeof req.query.formAssignmentId === "string" ? req.query.formAssignmentId : undefined,

@@ -77,6 +77,7 @@ export const FormSnapshotDto = z
     url: z.string(),
     imageId: z.string().nullable(),
     contentHash: z.string().nullable().optional(),
+    sourceHash: z.string().nullable().optional(),
   })
   .nullable();
 

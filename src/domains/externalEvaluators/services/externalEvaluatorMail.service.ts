@@ -4,7 +4,7 @@ import { PresentationModel } from "@domains/presentations/models/presentation.mo
 import { PresentationProjectModel } from "@domains/presentations/models/presentation-project.model";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { FormModel } from "@domains/forms/models/form.model";
-import { formatAnswer } from "@domains/reports/blocks/answerFormat.helper";
+import { formatAnswer } from "@domains/reports/blocks/shared/answerFormat.helper";
 import { mailTemplates } from "@resources/mail/mailTemplates/mailTemplates";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";

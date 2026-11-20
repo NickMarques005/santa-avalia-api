@@ -80,12 +80,25 @@ const evaluationInviteSchema = new Schema(
     { _id: false },
 );
 
+const evaluationTimerSchema = new Schema(
+    {
+        runningSince: { type: Date, default: null },
+        accumulatedMs: { type: Number, default: 0 },
+        updatedById: { type: Schema.Types.ObjectId, ref: "User", default: null },
+        updatedByName: { type: String, default: null },
+        updatedAt: { type: Date, default: null },
+    },
+    { _id: false },
+);
+
 const evaluationSchema = new Schema<EvaluationDocument>(
     {
         contextType: { type: String, enum: ["event", "presentation"], required: true },
         // Obrigatório/exclusivo por contextType — validado no DTO (superRefine), não aqui.
         eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", default: null },
         presentationId: { type: Schema.Types.ObjectId, ref: "Presentation", default: null },
+        // Cronômetro do avaliador (evento e apresentação) — rodando desde `runningSince`; pausado = só `accumulatedMs`.
+        timer: { type: evaluationTimerSchema, default: null },
         formId: { type: Schema.Types.ObjectId, ref: "Form", required: true },
         projectId: { type: Schema.Types.ObjectId, required: true },
         formAssignmentId: { type: Schema.Types.ObjectId, required: true },

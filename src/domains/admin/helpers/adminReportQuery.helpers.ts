@@ -1,6 +1,6 @@
 import type { ReportListOrigin } from "@domains/reports/repositories/report.repository";
-import { NOT_TRASHED, REPORT_ORIGIN_QUERY } from "@domains/reports/repositories/report.repository";
-import type { ReportFormatType, ReportStatus, ReportType } from "@app-types/models/report.model.types";
+import { NOT_TRASHED, REPORT_CONTEXT_QUERY, REPORT_ORIGIN_QUERY } from "@domains/reports/repositories/report.repository";
+import type { ReportContext, ReportFormatType, ReportStatus, ReportType } from "@app-types/models/report.model.types";
 import type { AdminReportLifecycle } from "../dtos/request/adminReport.dto";
 import { ADMIN_REPORT_TZ_OFFSET } from "../constants/adminReport.constants";
 
@@ -31,7 +31,9 @@ export interface AdminReportQueryInput {
   format?: ReportFormatType;
   status?: ReportStatus;
   origin?: ReportListOrigin;
+  context?: ReportContext;
   eventId?: string;
+  presentationId?: string;
   createdBy?: string;
   from?: string;
   to?: string;
@@ -49,6 +51,7 @@ const searchClause = (search: string | undefined, creatorIds: string[] | undefin
     $or: [
       { title: regex },
       { eventName: regex },
+      { presentationName: regex },
       { subjectName: regex },
       ...(creatorIds?.length ? [{ createdBy: { $in: creatorIds } }] : []),
     ],
@@ -63,7 +66,9 @@ export const buildAdminReportQuery = (input: AdminReportQueryInput): Record<stri
   if (input.type) query.type = input.type;
   if (input.format) query.format = input.format;
   if (input.origin) Object.assign(query, REPORT_ORIGIN_QUERY[input.origin]);
+  if (input.context) Object.assign(query, REPORT_CONTEXT_QUERY[input.context]);
   if (input.eventId) query.eventId = input.eventId;
+  if (input.presentationId) query.presentationId = input.presentationId;
   if (input.createdBy) query.createdBy = input.createdBy;
   if (input.sharedReportIds) query._id = { $in: input.sharedReportIds };
 

@@ -1,5 +1,6 @@
 import type { Evaluation } from "@app-types/features/evaluation/evaluation.types";
 import type { EvaluationLockReason, EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import type { EvaluationTimerView } from "../utils/evaluationTimer.helper";
 
 /**
  * Vínculos abertos que o usuário pode avaliar, agrupados por projeto.
@@ -23,6 +24,8 @@ export interface OpenAssignmentFormDto {
     /** Começou depois do fim da sessão — "Concluída com atraso". */
     startedLate: boolean;
     discarded: boolean;
+    /** Cronômetro da minha avaliação ("Tempo por avaliação"); `null` sem avaliação ou nunca iniciado. */
+    timer: EvaluationTimerView | null;
     sessionStartsAt: string | null;
     sessionEndsAt: string | null;
 }

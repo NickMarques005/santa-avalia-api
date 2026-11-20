@@ -130,6 +130,17 @@ export function syncFormDocLock(formId: string, status: string): void {
   if (doc) doc.readOnly = isFormStructureLocked(status);
 }
 
+/**
+ * Evento encerrado/cancelado: quem já estava no builder perde a edição na hora (conexões novas já entram só leitura
+ * pelo handshake). Por conexão, não no doc — se o evento for reaberto, quem reconectar volta a editar.
+ */
+export function revokeEventFormDocsEditing(eventId: string): void {
+  for (const doc of docs.values()) {
+    if (doc.eventId !== eventId) continue;
+    for (const conn of doc.conns.keys()) doc.readOnlyConns.add(conn);
+  }
+}
+
 /** Revisão aberta/fechada: liga/desliga a edição do doc ativo (se houver). */
 export function setFormDocReadOnly(formId: string, readOnly: boolean): void {
   const doc = docs.get(formId);

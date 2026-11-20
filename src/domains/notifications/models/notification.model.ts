@@ -122,6 +122,16 @@ const TaskContentSchema = new Schema(
   { _id: false },
 );
 
+const PresentationContentSchema = new Schema(
+  {
+    ...BaseNotificationContentSchema,
+    presentationId: { type: String, required: true },
+    presentationName: { type: String, required: true },
+    actor: Schema.Types.Mixed,
+  },
+  { _id: false },
+);
+
 const ContentSchemaMap = {
   form: FormContentSchema,
   event: EventContentSchema,
@@ -135,6 +145,7 @@ const ContentSchemaMap = {
   // enum do schema e a notificação de designação de tarefa nunca persistia
   // (bug pré-existente, corrigido de passagem ao ligar Activity em notificações).
   task: TaskContentSchema,
+  presentation: PresentationContentSchema,
 };
 
 const NotificationSchema = new Schema<NotificationDocument>(

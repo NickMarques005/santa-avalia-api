@@ -138,34 +138,36 @@ export const countEventScopedTasks = (opts: EventScopedListOpts) =>
 type AssignedListOpts = {
   assigneeId: string;
   status?: TaskStatusFilterValue;
+  /** Recorte da checklist do Home: abertas + concluídas nos últimos N dias (updatedAt = quando virou done). */
+  recentDoneDays?: number;
+  /** Últimas concluídas primeiro (fallback da checklist) em vez da ordem por prazo. */
+  latestFirst?: boolean;
   skip?: number;
   limit?: number;
 };
 
-export const findAssignedTasksLean = ({ assigneeId, status, skip = 0, limit = 20 }: AssignedListOpts) => {
-  const query: FilterQuery<TaskDocument> = {
-    isDeleted: false,
-    scope: { $in: ["event", "project"] },
-    assignees: assigneeId,
-  };
-  if (status && status !== "all") query.status = status;
-  return TaskModel.find(query)
+// "Minhas tarefas" (pessoais + de evento/projeto atribuídas), opcionalmente no recorte da checklist.
+const buildAssignedQuery = ({ assigneeId, status, recentDoneDays }: AssignedListOpts): FilterQuery<TaskDocument> => {
+  const clauses: FilterQuery<TaskDocument>[] = [userTasksBaseFilter(assigneeId)];
+  if (status && status !== "all") clauses.push({ status });
+  if (recentDoneDays) {
+    const since = new Date(Date.now() - recentDoneDays * 24 * 60 * 60 * 1000);
+    clauses.push({ $or: [{ status: { $nin: ["done", "cancelled"] } }, { status: "done", updatedAt: { $gte: since } }] });
+  }
+  return { $and: clauses };
+};
+
+export const findAssignedTasksLean = ({ skip = 0, limit = 20, latestFirst, ...opts }: AssignedListOpts) => {
+  return TaskModel.find(buildAssignedQuery(opts))
     .select("title dueDate priority status")
-    .sort({ dueDate: 1, createdAt: -1 })
+    .sort(latestFirst ? { updatedAt: -1 } : { dueDate: 1, createdAt: -1 })
     .skip(skip)
     .limit(limit)
     .lean();
 };
 
-export const countAssignedTasks = ({ assigneeId, status }: AssignedListOpts) => {
-  const query: FilterQuery<TaskDocument> = {
-    isDeleted: false,
-    scope: { $in: ["event", "project"] },
-    assignees: assigneeId,
-  };
-  if (status && status !== "all") query.status = status;
-  return TaskModel.countDocuments(query).exec();
-};
+export const countAssignedTasks = (opts: AssignedListOpts) =>
+  TaskModel.countDocuments(buildAssignedQuery(opts)).exec();
 
 /**
  * Conjunto-base "tarefas do usuário" (RDN §0.7): pessoais criadas por ele OU

@@ -11,8 +11,6 @@ import {
 } from "../repositories/request.repository";
 import { findUserByUid, findUserById } from "@domains/users/repositories/user.repository";
 import { UserModel } from "@domains/users/models/user.model";
-import { findProjectById } from "@domains/projects/repositories/project.repository";
-import { FormModel } from "@domains/forms/models/form.model";
 import { NotFoundError, BadRequestError } from "@utils/errors";
 import { addNotificationJob } from "@resources/queues/workers/notifications/notification.job";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
@@ -51,16 +49,6 @@ const executeApprovalSideEffects = async (request: any): Promise<void> => {
     const user = await findUserById(requesterId);
     if (!user) throw new NotFoundError("Usuário solicitante não encontrado.");
     await UserModel.findByIdAndUpdate(requesterId, { $set: { role: request.requestedRole } });
-  }
-
-  if (request.type === "project_evaluation") {
-    if (!request.projectId) throw new BadRequestError("ID do projeto não informado na solicitação.");
-    if (!request.formId) throw new BadRequestError("ID do formulário não informado na solicitação.");
-    const project = await findProjectById(request.projectId);
-    if (!project) throw new NotFoundError("Projeto referenciado não encontrado.");
-    const form = await FormModel.findById(request.formId).lean();
-    if (!form) throw new NotFoundError("Formulário referenciado não encontrado.");
-    // TODO: implementar lógica de atribuição de avaliação de projeto
   }
 };
 

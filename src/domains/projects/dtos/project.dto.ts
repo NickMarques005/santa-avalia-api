@@ -50,6 +50,20 @@ export const BulkProjectIdsDto = z.object({
   ids: z.array(objectIdField).min(1, "Informe ao menos um id").max(50),
 });
 
+// Importação CSV: disciplinas por nome (resolvidas/criadas no servidor), sem imagem.
+export const ImportProjectsDto = z.object({
+  items: z
+    .array(
+      CreateProjectDto.omit({ image: true, disciplineIds: true }).extend({
+        groupMembers: z.array(ProjectGroupMemberDto).min(1, "Pelo menos um membro é obrigatório").max(100),
+        disciplineNames: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
+      }),
+    )
+    .min(1, "Informe ao menos um projeto")
+    .max(500),
+});
+
 export type CreateProjectInput = z.infer<typeof CreateProjectDto>;
+export type ImportProjectsInput = z.infer<typeof ImportProjectsDto>;
 export type UpdateProjectInput = z.infer<typeof UpdateProjectDto>;
 export type BulkProjectIdsInput = z.infer<typeof BulkProjectIdsDto>;

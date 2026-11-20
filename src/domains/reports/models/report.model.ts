@@ -1,6 +1,7 @@
 import { Model, Schema, model } from "mongoose";
 import {
     ReportDocument,
+    REPORT_CONTEXTS,
     REPORT_TYPES,
     REPORT_FORMATS,
     REPORT_STATUSES,
@@ -12,6 +13,7 @@ import { softDeletePlugin } from "@resources/database/mongo/plugins/lifycycle.pl
 const reportFiltersSchema = new Schema(
     {
         eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", default: null },
+        presentationId: { type: Schema.Types.ObjectId, ref: "Presentation", default: null },
         projectId: { type: Schema.Types.ObjectId, ref: "Project", default: null },
         evaluationId: { type: Schema.Types.ObjectId, ref: "Evaluation", default: null },
         disciplineId: { type: Schema.Types.ObjectId, ref: "Discipline", default: null },
@@ -37,6 +39,8 @@ const reportAppearanceSchema = new Schema(
 const reportSchema = new Schema<ReportDocument>(
     {
         title: { type: String, required: true },
+        // Ausente = "event" (sem migração): quem lê usa reportContextOf.
+        context: { type: String, enum: REPORT_CONTEXTS },
         type: { type: String, enum: REPORT_TYPES, required: true },
         format: { type: String, enum: REPORT_FORMATS, required: true },
         status: { type: String, enum: REPORT_STATUSES, default: "requested" },
@@ -52,6 +56,8 @@ const reportSchema = new Schema<ReportDocument>(
         // Denormalizado — evita populate em toda listagem (RDN spec técnica §1).
         eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", default: null },
         eventName: { type: String, default: null },
+        presentationId: { type: Schema.Types.ObjectId, ref: "Presentation", default: null },
+        presentationName: { type: String, default: null },
         // Denormalizado: o que o relatório cobre além do evento (projeto, avaliação ou disciplina do comparativo).
         subjectName: { type: String, default: null },
         scheduleId: { type: Schema.Types.ObjectId, ref: "ReportSchedule", default: null },
@@ -74,6 +80,7 @@ reportSchema.plugin(softDeletePlugin);
 reportSchema.index({ isDeleted: 1, status: 1, createdAt: -1 });
 reportSchema.index({ isDeleted: 1, deletedAt: -1 });
 reportSchema.index({ eventId: 1, createdAt: -1 });
+reportSchema.index({ presentationId: 1, createdAt: -1 });
 reportSchema.index({ status: 1 });
 reportSchema.index({ scheduleId: 1 });
 

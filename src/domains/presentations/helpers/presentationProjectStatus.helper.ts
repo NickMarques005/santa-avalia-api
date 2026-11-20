@@ -1,5 +1,7 @@
 import { PresentationModel } from "../models/presentation.model";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
+import { PresentationProjectModel } from "../models/presentation-project.model";
+import { countOpenFormsByProject } from "./presentationOpenForms.helper";
 import type {
   PresentationProjectStatus,
   PresentationStatus,
@@ -41,12 +43,13 @@ export const resolvePresentationProjectStatus = (
 export const loadPresentationProjectStatusResolver = async (
   presentationId: string,
 ): Promise<(projectId: string) => PresentationProjectStatus> => {
-  const [presentation, evaluations] = await Promise.all([
+  const [presentation, evaluations, projects] = await Promise.all([
     PresentationModel.findById(presentationId)
       .select("status settings.evaluation.mode currentProjectId presentedProjectIds")
       .lean()
       .exec(),
-    EvaluationModel.find({ presentationId, discarded: { $ne: true } }).select("projectId status").lean().exec(),
+    EvaluationModel.find({ presentationId, discarded: { $ne: true } }).select("projectId formId status").lean().exec(),
+    PresentationProjectModel.find({ presentationId }).select("_id formIds formEvaluators").lean().exec(),
   ]);
 
   const tallies = new Map<string, PresentationProjectTally>();
@@ -57,6 +60,13 @@ export const loadPresentationProjectStatusResolver = async (
     if (evaluation.status === "completed") tally.completed += 1;
     else if (evaluation.status === "in_progress") tally.hasOngoing = true;
     tallies.set(key, tally);
+  }
+
+  // Vínculo aberto sem avaliação ainda espera uma: conta no total (o projeto não fica "avaliado" sem ela).
+  for (const [projectId, open] of countOpenFormsByProject(projects, evaluations)) {
+    const tally = tallies.get(projectId) ?? { total: 0, completed: 0, hasOngoing: false };
+    tally.total += open;
+    tallies.set(projectId, tally);
   }
 
   const ctx: PresentationProjectStatusContext = {

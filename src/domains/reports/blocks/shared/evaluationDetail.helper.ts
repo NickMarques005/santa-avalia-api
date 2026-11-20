@@ -3,9 +3,9 @@ import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types
 import { calculateFormScore, isFormQuestion, type QuestionScoreResult } from "@domains/evaluations/utils/scoring/scoreCalculator";
 import { resolveFormFlow, toAnswersByQuestionId } from "@domains/evaluations/utils/formFlow.helper";
 import type { GradeMode } from "@domains/evaluations/utils/scoring/gradeMode.helper";
-import { ReportColumn, ReportPart, ReportRow } from "../documents/reportDocument.types";
-import { formatReportCell } from "../helpers/reportFormat.helper";
-import { roundTo } from "../helpers/reportStats.helper";
+import { ReportColumn, ReportPart, ReportRow } from "../../documents/reportDocument.types";
+import { formatReportCell } from "../../helpers/reportFormat.helper";
+import { roundTo } from "../../helpers/reportStats.helper";
 import { formatAnswer, questionTypeLabel } from "./answerFormat.helper";
 
 /**

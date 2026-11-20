@@ -1,4 +1,5 @@
 import { WithAudit } from "@app-types/audit/audit.types";
+import type { EvaluationTimerView } from "@domains/evaluations/utils/evaluationTimer.helper";
 import {
     EvaluationContextType,
     EvaluationGradeSource,
@@ -32,6 +33,8 @@ export interface EvaluationBase {
     status: EvaluationStatus;
     scheduledAt?: string | null;
     lockedAt?: string | null;
+    /** Cronômetro do avaliador, já calculado no instante da resposta (ver `toEvaluationTimerView`). */
+    timer?: EvaluationTimerView | null;
     lockedById?: string | null;
     noShowById?: string | null;
     noShowAt?: string | null;

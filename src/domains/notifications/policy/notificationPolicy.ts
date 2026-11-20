@@ -57,6 +57,10 @@ export const NOTIFICATION_POLICY = {
   event_started: { category: "event", priority: "P0", channels: IN_APP_PUSH, pushTtlSeconds: 3600 },
   /** Mesmo aviso "evento começou" para quem só acompanha (membros sem avaliação nem papel de organizador): só in-app. */
   event_started_info: { category: "event", priority: "P2", channels: IN_APP },
+  /** A apresentação começou: participantes + criador (menos quem iniciou). Front mostra o PresentationStartedPopup. */
+  presentation_started: { category: "event", priority: "P0", channels: IN_APP_PUSH, pushTtlSeconds: 3600 },
+  /** A apresentação foi encerrada (resultados prontos): mesmo público; e-mail enviado pelo próprio serviço. */
+  presentation_finished: { category: "results", priority: "P1", channels: IN_APP_PUSH_EMAIL },
   event_ending_soon: { category: "event", priority: "P0", channels: IN_APP_PUSH, pushTtlSeconds: 1800 },
   event_completed: { category: "event", priority: "P1", channels: IN_APP_PUSH },
   /** Estendido / encerrado antes / cancelado / despublicado / reagendado. */
@@ -168,6 +172,8 @@ export const resolveNotificationTrigger = (type: NotificationType, content: unkn
       return "admin_request_resolved";
     case "event":
       return "event_activity";
+    case "presentation":
+      return "presentation_started";
     default:
       return "general";
   }

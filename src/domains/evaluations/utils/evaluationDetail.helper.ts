@@ -28,6 +28,7 @@ export interface DetailEventSource {
     effectiveStartAt?: Date | string | null;
     effectiveEndAt?: Date | string | null;
     extendedEndAt?: Date | string | null;
+    settings?: { evaluation?: { evaluationTimerMinutes?: number | null } | null } | null;
 }
 
 /** `effectiveEndAt` do resumo = o fim que vale hoje (o prorrogado, quando posterior ao previsto). */
@@ -40,6 +41,8 @@ export const buildEventSummary = (event: DetailEventSource) => ({
     startsAt: toIso(event.effectiveStartAt),
     endsAt: toIso(event.effectiveEndAt),
     effectiveEndAt: latestIso(event.effectiveEndAt, event.extendedEndAt),
+    // "Tempo por avaliação" (null = cronômetro desligado).
+    evaluationTimerMinutes: event.settings?.evaluation?.evaluationTimerMinutes ?? null,
 });
 
 /** Integrante do grupo SEM e-mail/RA — a projeção do Mongo já nem os traz; aqui só normaliza. */

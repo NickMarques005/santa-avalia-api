@@ -27,13 +27,16 @@ export const buildReportStorageKey = (
     reportId: string,
     type: ReportType,
     format: ReportFormatType,
-    filters: { eventId?: string | null; projectId?: string | null; evaluationId?: string | null },
+    filters: { eventId?: string | null; presentationId?: string | null; projectId?: string | null; evaluationId?: string | null },
 ): string => {
     if (type === "evaluation" && filters.evaluationId) {
         return `${REPORTS_ROOT}/evaluations/${filters.evaluationId}/${reportId}-${type}.${format}`;
     }
     if (type === "project" && filters.projectId) {
         return `${REPORTS_ROOT}/projects/${filters.projectId}/${reportId}-${type}.${format}`;
+    }
+    if (filters.presentationId) {
+        return `${REPORTS_ROOT}/presentations/${filters.presentationId}/${reportId}-${type}.${format}`;
     }
     // event | comparative
     return `${REPORTS_ROOT}/events/${filters.eventId}/${reportId}-${type}.${format}`;

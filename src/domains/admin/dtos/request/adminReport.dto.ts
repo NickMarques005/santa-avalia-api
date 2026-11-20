@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { REPORT_FORMATS, REPORT_STATUSES, REPORT_TYPES } from "@app-types/models/report.model.types";
+import { REPORT_CONTEXTS, REPORT_FORMATS, REPORT_STATUSES, REPORT_TYPES } from "@app-types/models/report.model.types";
 import { REPORT_LIST_ORIGINS, REPORT_LIST_SORTS } from "@domains/reports/repositories/report.repository";
 import { ADMIN_REPORT_MAX_BULK_IDS } from "../../constants/adminReport.constants";
 
@@ -17,7 +17,10 @@ export const ListAdminReportsQuerySchema = z.object({
   // Status explícito vence o `lifecycle` (ex.: "Pronto" mesmo no filtro "Todos", que esconde os efêmeros).
   status: z.enum(REPORT_STATUSES).optional(),
   origin: z.enum(REPORT_LIST_ORIGINS).optional(),
+  /** Evento ou apresentação. */
+  context: z.enum(REPORT_CONTEXTS).optional(),
   eventId: z.string().min(1).optional(),
+  presentationId: z.string().min(1).optional(),
   createdBy: z.string().min(1).optional(),
   from: dateOnly.optional(),
   to: dateOnly.optional(),

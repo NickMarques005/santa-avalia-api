@@ -1,14 +1,10 @@
 import { claimReportLogo } from "../helpers/reportLogoAssets.helper";
-import { isEventFinished } from "@app-types/features/event/event.structure.types";
 import { Types } from "mongoose";
 import { GenerateReportInput } from "../dtos/generateReport.dto";
-import { resolveUniqueReportTitle } from "../helpers/uniqueReportTitle.helper";
+import { reportTitleRoot, resolveUniqueReportTitle } from "../helpers/uniqueReportTitle.helper";
 import { resolveReportBlocks } from "./reportBlockCatalog.service";
-import { createReport, findReportTitlesByEvent, updateReportStatus } from "../repositories/report.repository";
+import { createReport, findReportTitlesByOrigin, updateReportStatus } from "../repositories/report.repository";
 import { enqueueGenerateReportJob } from "@resources/queues/workers/reports/generateReport/generateReport.job";
-import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
-import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
-import { ProjectModel } from "@domains/projects/models/project.model";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { UserModel } from "@domains/users/models/user.model";
 import { DisciplineModel } from "@domains/discipline/models/discipline.model";
@@ -17,6 +13,8 @@ import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.hel
 import { BadRequestError, ForbiddenError, HttpError, NotFoundError } from "@utils/errors";
 import { ReportGenerationOrigin } from "@app-types/models/report.model.types";
 import { ReportGenerateResponse } from "@app-types/features/report/report.types";
+import { getReportTypeDefinition } from "../constants/reportCatalog.constants";
+import { ReportContextAdapter, getReportContext } from "../contexts";
 
 export interface GenerateReportParams {
     input: GenerateReportInput;
@@ -26,51 +24,48 @@ export interface GenerateReportParams {
 }
 
 /**
- * Resolve o evento efetivo pro filtro pedido — nem todo tipo carrega `filters.eventId` direto (RDN §2).
- *
- * A autorização (RDN §5.1) e o gate de status (§5.2) são checados contra o evento
- * devolvido aqui, então o recurso pedido (projeto/avaliação) TEM que pertencer a ele:
- * sem essa checagem, quem tem `canGenerateReports` no evento A leria dados do evento B
- * mandando `filters.eventId = A` junto com o `projectId`/`evaluationId` de B.
+ * Resolve a origem efetiva (evento ou apresentação) do filtro pedido — nem todo tipo carrega o id da origem direto
+ * (RDN §2). A autorização e o gate são checados contra a origem devolvida aqui, então o recurso pedido (projeto/
+ * avaliação) TEM que pertencer a ela: sem essa checagem, quem gerencia a origem A leria dados da origem B mandando o id
+ * de A junto com o `projectId`/`evaluationId` de B.
  */
-const resolveEventId = async (input: GenerateReportInput): Promise<string> => {
-    let resourceEventId: string | null = null;
+const resolveOriginId = async (adapter: ReportContextAdapter, input: GenerateReportInput): Promise<string> => {
+    let resourceOriginId: string | null = null;
 
     if (input.type === "project" && input.filters.projectId) {
-        const project = await ProjectModel.findById(input.filters.projectId).select("eventId").lean().exec();
+        const project = await adapter.findProject(input.filters.projectId);
         if (!project) throw new NotFoundError("Projeto não encontrado.");
-        resourceEventId = String(project.eventId);
+        resourceOriginId = project.originId;
     }
 
     if (input.type === "evaluation" && input.filters.evaluationId) {
-        const evaluation = await EvaluationModel.findById(input.filters.evaluationId).select("eventId").lean().exec();
+        const evaluation = await EvaluationModel.findById(input.filters.evaluationId).select(adapter.evaluationOriginKey).lean().exec();
         if (!evaluation) throw new NotFoundError("Avaliação não encontrada.");
-        if (!evaluation.eventId) {
-            throw new BadRequestError("Relatório de avaliação só é suportado para avaliações de evento.");
-        }
-        resourceEventId = String(evaluation.eventId);
+        const originId = evaluation[adapter.evaluationOriginKey];
+        if (!originId) throw new BadRequestError("A avaliação não pertence a este tipo de origem.");
+        resourceOriginId = String(originId);
     }
 
-    if (input.filters.eventId) {
-        const requestedEventId = String(new Types.ObjectId(input.filters.eventId));
-        if (resourceEventId && requestedEventId !== resourceEventId) {
-            throw new BadRequestError("O recurso informado não pertence ao evento do filtro.");
+    const requested = input.filters[adapter.originKey];
+    if (requested) {
+        const requestedOriginId = String(new Types.ObjectId(requested));
+        if (resourceOriginId && requestedOriginId !== resourceOriginId) {
+            throw new BadRequestError("O recurso informado não pertence à origem do filtro.");
         }
-        return requestedEventId;
+        return requestedOriginId;
     }
 
-    if (resourceEventId) return resourceEventId;
+    if (resourceOriginId) return resourceOriginId;
 
-    throw new BadRequestError("Não foi possível determinar o evento do relatório a partir dos filtros informados.");
+    throw new BadRequestError("Não foi possível determinar a origem do relatório a partir dos filtros informados.");
 };
 
 /** Nome do recurso que o relatório cobre, gravado no documento pra listagem não precisar de populate. */
-const resolveSubjectName = async (input: GenerateReportInput): Promise<string | null> => {
+const resolveSubjectName = async (adapter: ReportContextAdapter, input: GenerateReportInput, hasRanking: boolean): Promise<string | null> => {
     const { type, filters } = input;
 
     if (type === "project" && filters.projectId) {
-        const project = await ProjectModel.findById(filters.projectId).select("name").lean().exec();
-        return project?.name ?? null;
+        return (await adapter.findProject(filters.projectId))?.name ?? null;
     }
 
     if (type === "evaluation" && filters.evaluationId) {
@@ -78,12 +73,12 @@ const resolveSubjectName = async (input: GenerateReportInput): Promise<string | 
         if (!evaluation) return null;
         const [form, project] = await Promise.all([
             FormModel.findById(evaluation.formId).select("title").lean().exec(),
-            ProjectModel.findById(evaluation.projectId).select("name").lean().exec(),
+            adapter.findProject(String(evaluation.projectId)),
         ]);
         return [form?.title, project?.name].filter(Boolean).join(" · ") || null;
     }
 
-    if (type === "comparative" && filters.disciplineId) {
+    if (hasRanking && filters.disciplineId) {
         const discipline = await DisciplineModel.findById(filters.disciplineId).select("name").lean().exec();
         return discipline?.name ?? null;
     }
@@ -91,80 +86,44 @@ const resolveSubjectName = async (input: GenerateReportInput): Promise<string | 
     return null;
 };
 
-/** Rótulo em PT do tipo, pro título padrão ("Relatório de avaliação — Feira X"). */
-const REPORT_TYPE_TITLE_LABEL: Record<GenerateReportInput["type"], string> = {
-    evaluation: "avaliação",
-    project: "projeto",
-    event: "evento",
-    comparative: "comparativo",
-};
-
 /**
- * Orquestra autorização (RDN §5.1) + gate de status (RDN §5.2) + validação
- * de blocks + criação do `Report` + enfileiramento do job de geração. Único
- * service pros dois caminhos (ad-hoc via controller, scheduled via worker
- * `check-report-schedules`) — só `origin` muda (spec técnica §3).
+ * Orquestra autorização + gate de status (no adaptador do contexto) + validação de blocks + criação do `Report` +
+ * enfileiramento do job de geração. Único service pros dois caminhos (ad-hoc via controller, agendado ao encerrar o
+ * evento — `triggerOnEventCompleteSchedulesService`) — só `origin` muda (spec técnica §3).
  */
 export const generateReportService = async (params: GenerateReportParams): Promise<ReportGenerateResponse> => {
-    const { input, requesterUid, origin, scheduleId } = params;
+    const { input, requesterUid, origin: trigger, scheduleId } = params;
+    const adapter = getReportContext(input.context);
+    const definition = getReportTypeDefinition(adapter.context, input.type);
+    if (!definition) throw new BadRequestError(`O tipo "${input.type}" não existe neste contexto.`);
 
     const requester = await UserModel.findOne({ uid: requesterUid }).select("role").lean().exec();
     if (!requester) throw new ForbiddenError("Usuário não encontrado.");
 
-    const eventId = await resolveEventId(input);
-    const event = await getEventWithMembers(eventId);
-    if (!event) throw new NotFoundError("Evento não encontrado.");
+    const origin = await adapter.loadOrigin(await resolveOriginId(adapter, input));
+    const { persist, restrictedSelfService } = await adapter.authorize({
+        origin,
+        input,
+        requesterUid,
+        isAdmin: (requester as { role?: string }).role === "administrador",
+        trigger,
+    });
 
-    let persist = input.persist;
-    let restrictedSelfService = false;
-
-    const isAdmin = (requester as any).role === "administrador";
-    const hasReportPermission = checkEventPermission(event, requesterUid, "canGenerateReports");
-
-    if (!isAdmin && !hasReportPermission) {
-        const allowSelfService = event.settings?.reports?.allowEvaluatorSelfReports === true;
-        if (allowSelfService && input.type === "evaluation" && input.filters.evaluationId) {
-            const evaluation = await EvaluationModel.findById(input.filters.evaluationId).select("evaluatorId").lean().exec();
-            const evaluatorObjectId = await resolveUserObjectId(requesterUid);
-            const isOwnEvaluation =
-                !!evaluation && !!evaluatorObjectId && String(evaluation.evaluatorId) === String(evaluatorObjectId);
-
-            if (!isOwnEvaluation) {
-                throw new ForbiddenError("Sem permissão para gerar este relatório.", "INSUFFICIENT_EVENT_PERMISSION");
-            }
-            restrictedSelfService = true;
-            persist = false;
-        } else {
-            throw new ForbiddenError("Sem permissão para gerar relatórios neste evento.", "INSUFFICIENT_EVENT_PERMISSION");
-        }
+    // A disciplina do filtro tem que ser DESTA origem — senão o relatório sairia vazio sem explicação (D7.6).
+    if (input.filters.disciplineId && !(await adapter.disciplineBelongs(origin.id, input.filters.disciplineId))) {
+        throw new BadRequestError("A disciplina informada não pertence a esta origem.", "DISCIPLINE_NOT_IN_EVENT");
     }
 
-    // Gate de status (RDN §5.2) — só geração ad-hoc; scheduled é isenta (roda internamente via job).
-    if (origin === "adhoc" && !isEventFinished(event.status)) {
-        throw new HttpError(
-            "Relatórios só podem ser gerados manualmente quando o evento estiver encerrado.",
-            409,
-            "event_not_completed",
-        );
-    }
-
-    // A disciplina do filtro tem que ser DESTE evento — senão o relatório sairia vazio sem explicação (D7.6).
-    if (input.filters.disciplineId) {
-        const belongs = await DisciplineModel.exists({ _id: input.filters.disciplineId, eventId, isDeleted: false });
-        if (!belongs) throw new BadRequestError("A disciplina informada não pertence a este evento.", "DISCIPLINE_NOT_IN_EVENT");
-    }
-
-    const { blocks, blockParams } = resolveReportBlocks(input.type, input.format, input.blocks, input.blockParams);
+    const { blocks, blockParams } = resolveReportBlocks(adapter.context, input.type, input.format, input.blocks, input.blockParams);
     const createdBy = await resolveUserObjectId(requesterUid);
 
-    const requestedTitle = input.title ?? `Relatório de ${REPORT_TYPE_TITLE_LABEL[input.type]} — ${event.name}`;
-    const title = resolveUniqueReportTitle(
-        requestedTitle,
-        await findReportTitlesByEvent(eventId, requestedTitle.replace(/s(d+)$/, "")),
-    );
+    const requestedTitle = input.title ?? `Relatório de ${definition.titleLabel} — ${origin.name}`;
+    const title = resolveUniqueReportTitle(requestedTitle, await findReportTitlesByOrigin(adapter.originKey, origin.id, reportTitleRoot(requestedTitle)));
+    const oidOrNull = (id: string | undefined) => (id ? new Types.ObjectId(id) : null);
 
     const report = await createReport({
         title,
+        context: adapter.context,
         type: input.type,
         format: input.format,
         status: "requested",
@@ -173,21 +132,18 @@ export const generateReportService = async (params: GenerateReportParams): Promi
         blockParams,
         groupBy: input.groupBy ?? null,
         filters: {
-            eventId: new Types.ObjectId(eventId),
-            projectId: input.filters.projectId ? new Types.ObjectId(input.filters.projectId) : null,
-            evaluationId: input.filters.evaluationId ? new Types.ObjectId(input.filters.evaluationId) : null,
-            disciplineId: input.filters.disciplineId ? new Types.ObjectId(input.filters.disciplineId) : null,
-            dateRange: input.filters.dateRange
-                ? { start: new Date(input.filters.dateRange.start), end: new Date(input.filters.dateRange.end) }
-                : null,
+            [adapter.originKey]: new Types.ObjectId(origin.id),
+            projectId: oidOrNull(input.filters.projectId),
+            evaluationId: oidOrNull(input.filters.evaluationId),
+            disciplineId: oidOrNull(input.filters.disciplineId),
+            dateRange: null,
         },
-        // Override do request — o default do evento é resolvido pelo worker no momento da geração (spec técnica §5).
+        // Override do request — o default da origem é resolvido pelo worker no momento da geração (spec técnica §5).
         appearance: (await claimReportLogo(input.appearance)) ?? null,
-        eventId: new Types.ObjectId(eventId),
-        eventName: event.name,
-        subjectName: await resolveSubjectName(input),
-        scheduleId: scheduleId ? new Types.ObjectId(scheduleId) : null,
-        autoGenerated: origin === "scheduled",
+        ...adapter.originFields(origin),
+        subjectName: await resolveSubjectName(adapter, input, definition.hasRanking),
+        scheduleId: oidOrNull(scheduleId),
+        autoGenerated: trigger === "scheduled",
         restrictedSelfService,
         persistRequested: persist,
         createdBy,
@@ -196,7 +152,7 @@ export const generateReportService = async (params: GenerateReportParams): Promi
     try {
         await enqueueGenerateReportJob(String(report._id), persist);
     } catch (err) {
-        if (origin === "adhoc") {
+        if (trigger === "adhoc") {
             // Quem pediu recebe o erro na hora: marca o relatório como falho para não sobrar um registro órfão que
             // a recuperação automática geraria depois, sem o usuário saber.
             await updateReportStatus(String(report._id), {

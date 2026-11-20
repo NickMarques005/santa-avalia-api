@@ -37,18 +37,40 @@ describe("escopo do relatório (D7.6) — recusa o que não sabe honrar", () => 
     });
 });
 
+describe("catálogo por contexto (evento × apresentação)", () => {
+    const PRESENTATION = "64b000000000000000000004";
+
+    it("cada contexto só aceita os próprios tipos", () => {
+        expect(generate({ type: "presentation", filters: { eventId: EVENT } }).success).toBe(false);
+        expect(generate({ context: "presentation", type: "comparative", filters: { eventId: EVENT } }).success).toBe(false);
+        expect(generate({ context: "presentation", type: "presentation", filters: { presentationId: PRESENTATION } }).success).toBe(true);
+    });
+
+    it("o geral da apresentação exige presentationId e aceita disciplina/agrupamento", () => {
+        const missing = generate({ context: "presentation", type: "presentation", filters: {} });
+        expect(messages(missing).join(" | ")).toMatch(/filters.presentationId/);
+        expect(generate({ context: "presentation", type: "presentation", filters: { presentationId: PRESENTATION, disciplineId: DISCIPLINE }, groupBy: "discipline" }).success).toBe(true);
+    });
+
+    it("blocos validados pelo catálogo do contexto", () => {
+        expect(resolveReportBlocks("presentation", "presentation", "pdf", ["form_grades"], undefined).blocks).toEqual(["form_grades"]);
+        expect(() => resolveReportBlocks("event", "project", "pdf", ["form_grades"], undefined)).toThrow();
+        expect(() => resolveReportBlocks("presentation", "project", "pdf", ["outliers"], undefined)).toThrow();
+    });
+});
+
 describe("resolveReportBlocks — `blocks` ausente × vazio (D7.3)", () => {
     it("ausente = todas as peças do tipo", () => {
-        expect(resolveReportBlocks("event", "pdf", undefined, undefined).blocks).toHaveLength(7);
+        expect(resolveReportBlocks("event", "event", "pdf", undefined, undefined).blocks).toHaveLength(8);
     });
 
     it("[] = só o conteúdo mandatório (antes virava 'todas')", () => {
-        expect(resolveReportBlocks("event", "pdf", [], undefined).blocks).toEqual([]);
+        expect(resolveReportBlocks("event", "event", "pdf", [], undefined).blocks).toEqual([]);
     });
 
     it("duplicados somem; bloco fora do catálogo continua 400; gráfico some em CSV", () => {
-        expect(resolveReportBlocks("event", "pdf", ["project_ranking", "project_ranking"], undefined).blocks).toEqual(["project_ranking"]);
-        expect(() => resolveReportBlocks("event", "pdf", ["inexistente"], undefined)).toThrow();
-        expect(resolveReportBlocks("event", "csv", ["project_ranking", "score_distribution_chart"], undefined).blocks).toEqual(["project_ranking"]);
+        expect(resolveReportBlocks("event", "event", "pdf", ["project_ranking", "project_ranking"], undefined).blocks).toEqual(["project_ranking"]);
+        expect(() => resolveReportBlocks("event", "event", "pdf", ["inexistente"], undefined)).toThrow();
+        expect(resolveReportBlocks("event", "event", "csv", ["project_ranking", "score_distribution_chart"], undefined).blocks).toEqual(["project_ranking"]);
     });
 });

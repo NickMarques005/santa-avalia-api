@@ -44,7 +44,8 @@ eventRouter.use(requireActiveAccountMiddleware);
 eventRouter.use(apiRateLimitMiddleware);
 
 // Criar evento
-eventRouter.post("/", eventCoreController.createEvent);
+// Criar (e duplicar) evento é só de gerente/admin — mesmo CREATE_EVENT do front.
+eventRouter.post("/", checkRoleMiddleware(["gerente", "administrador"]), eventCoreController.createEvent);
 
 // Listar todos os eventos (com scopes e filtros)
 eventRouter.get("/", eventListingController.retrieveAllEvents);
@@ -152,7 +153,7 @@ eventRouter.get("/:id/post-event", loadEvent, requireEventMember, eventLiveContr
 eventRouter.get("/:id/post-event/projects", loadEvent, requireEventMember, eventLiveController.retrievePostEventProjects);
 
 // Duplicar evento — clona info básica + settings + disciplinas, sem dados de execução
-eventRouter.post("/:id/duplicate", loadEvent, requireEventPermission("canEditEvent"), eventLifecycleController.duplicateEvent);
+eventRouter.post("/:id/duplicate", checkRoleMiddleware(["gerente", "administrador"]), loadEvent, requireEventPermission("canEditEvent"), eventLifecycleController.duplicateEvent);
 
 // Soft delete do evento (apenas organizer)
 eventRouter.delete("/:id", loadEvent, requireOrganizer, eventLifecycleController.deleteEvent);

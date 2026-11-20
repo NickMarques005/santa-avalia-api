@@ -29,6 +29,9 @@ const foldTerm = (term: string): string =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 
+/** Chave de comparação de nomes ("  Matemática " ≡ "matematica"): sem acento, sem caixa, espaços colapsados. */
+export const nameKey = (name: string): string => foldTerm(name.trim()).replace(/\s+/g, " ");
+
 /**
  * Converte o termo no padrão de regex (string, sem delimitadores).
  * Espaços consecutivos viram `\s+`. Termo vazio devolve string vazia.

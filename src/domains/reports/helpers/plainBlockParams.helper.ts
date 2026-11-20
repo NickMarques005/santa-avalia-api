@@ -1,5 +1,5 @@
 /**
- * `blockParams` do agendamento HIDRATADO (`findDueReportSchedules().exec()`, sem `.lean()`) é um `Map` — o resolvedor de
+ * `blockParams` do agendamento HIDRATADO (`findOnEventCompleteSchedules().exec()`, sem `.lean()`) é um `Map` — o resolvedor de
  * blocos lê `params[chave]`, que num `Map` é sempre `undefined` (o "Top N" agendado voltava ao padrão 5). Vira objeto puro.
  */
 export const plainBlockParams = (raw: unknown): Record<string, number> | undefined => {

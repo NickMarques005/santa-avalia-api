@@ -166,7 +166,8 @@ export type EventResourceSubType =
   | "evaluation_claimed"
   | "evaluation_released"
   // Nota recalculada por uma revisão do formulário.
-  | "evaluation_rescored";
+  | "evaluation_rescored"
+  | "evaluation_timer_updated";
 
 /**
  * `resourceId` é o id da entidade afetada (disciplina/form/projeto/etc);

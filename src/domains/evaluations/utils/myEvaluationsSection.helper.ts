@@ -8,6 +8,8 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export interface MyEvaluationsSectionRow extends Omit<MyEvaluationsSectionItem, "submittedAt"> {
   projectId: string;
   eventStatus: string | null;
+  // Evento arquivado bloqueia responder (getEvaluationEventBlock) mesmo em andamento — não é pendente.
+  eventArchived: boolean;
   locked: boolean;
   updatedAt: string;
 }
@@ -19,7 +21,7 @@ const LIVE_RANK: Record<string, number> = { in_progress: 0, overdue: 1, availabl
 const byIsoAsc = (a: string | null, b: string | null) => (a ?? "￿").localeCompare(b ?? "￿");
 
 const toItem = (row: MyEvaluationsSectionRow): MyEvaluationsSectionItem => {
-  const { projectId: _projectId, eventStatus: _eventStatus, locked: _locked, updatedAt, ...item } = row;
+  const { projectId: _projectId, eventStatus: _eventStatus, eventArchived: _eventArchived, locked: _locked, updatedAt, ...item } = row;
   return { ...item, submittedAt: row.status === "completed" ? updatedAt : null };
 };
 
@@ -27,20 +29,27 @@ const distinct = (values: string[]) => new Set(values).size;
 
 /**
  * Decide o estado da seção e monta o conteúdo. Pendente = ainda não concluída, não bloqueada pelo organizador, em evento
- * que ainda vai acontecer/acontece (`upcoming`/`in_progress`):
+ * não arquivado que ainda vai acontecer/acontece (`upcoming`/`in_progress`):
  * - live: em andamento, disponível (janela aberta) ou ATRASADA (`overdue`: sessão já terminou, ainda respondível) em
  *   evento em andamento;
- * - upcoming: agendada cuja janela ainda não abriu.
+ * - upcoming: agendada cuja janela ainda não abriu, ou qualquer não iniciada em evento que ainda não começou (sem
+ *   restrição de sessão ela já sai "disponível", mas só abre quando o evento começar);
+ * - done: nada aberto nem por vir — é "tudo em dia", não "tudo concluído" (perdidas/bloqueadas também caem aqui);
+ * - empty: nenhuma avaliação de evento.
  */
 export const buildMyEvaluationsSection = (rows: MyEvaluationsSectionRow[], now: Date = new Date()): MyEvaluationsSection => {
   const nowIso = now.toISOString();
-  const pending = rows.filter((r) => !r.locked && (r.eventStatus === "upcoming" || r.eventStatus === "in_progress"));
+  const pending = rows.filter((r) => !r.locked && !r.eventArchived && (r.eventStatus === "upcoming" || r.eventStatus === "in_progress"));
 
   const live = pending
     .filter((r) => r.eventStatus === "in_progress" && r.status in LIVE_RANK)
     .sort((a, b) => LIVE_RANK[a.status] - LIVE_RANK[b.status] || byIsoAsc(a.deadlineAt, b.deadlineAt));
   const upcoming = pending
-    .filter((r) => r.status === "scheduled" && !(r.endsAt && r.endsAt < nowIso))
+    .filter(
+      (r) =>
+        (r.status === "scheduled" && !(r.endsAt && r.endsAt < nowIso)) ||
+        (r.eventStatus === "upcoming" && (r.status === "available" || r.status === "in_progress")),
+    )
     .sort((a, b) => byIsoAsc(a.startsAt, b.startsAt));
   const completed = rows.filter((r) => r.status === "completed").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
@@ -56,6 +65,12 @@ export const buildMyEvaluationsSection = (rows: MyEvaluationsSectionRow[], now: 
   const inMainEvent = mainRow ? rows.filter((r) => r.eventId === mainRow.eventId) : [];
   const weekLimit = new Date(now.getTime() + WEEK_MS).toISOString();
   const last = completed[0];
+  const lastEventRow = [...rows].sort(
+    // Fim vigente mais recente primeiro (sem data vai pro fim); empate → atividade mais recente.
+    (a, b) => (b.deadlineAt ?? "").localeCompare(a.deadlineAt ?? "") || b.updatedAt.localeCompare(a.updatedAt),
+  )[0];
+  const inLastEvent = lastEventRow ? rows.filter((r) => r.eventId === lastEventRow.eventId) : [];
+  const lastEventCompleted = inLastEvent.filter((r) => r.status === "completed").length;
 
   return {
     state,
@@ -71,6 +86,15 @@ export const buildMyEvaluationsSection = (rows: MyEvaluationsSectionRow[], now: 
       completedProjectsCount: distinct(completed.map((r) => r.projectId)),
       completedEventsCount: distinct(completed.map((r) => r.eventId)),
       lastSubmitted: last ? { at: last.updatedAt, projectName: last.projectName, eventName: last.eventName } : null,
+      lastEvent: lastEventRow
+        ? {
+            eventId: lastEventRow.eventId,
+            eventName: lastEventRow.eventName,
+            completed: lastEventCompleted,
+            total: inLastEvent.length,
+            missed: inLastEvent.length - lastEventCompleted,
+          }
+        : null,
     },
   };
 };

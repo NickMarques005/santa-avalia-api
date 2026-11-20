@@ -8,7 +8,6 @@ export const ListRequestsQuerySchema = z.object({
       "account_validation",
       "account_reactivation",
       "role_change",
-      "project_evaluation",
     ])
     .optional(),
   statusFilter: z.enum(["pending", "answered", "expired"]).optional(),
@@ -35,12 +34,6 @@ export const RequestAccountValidationSchema = z.object({
     .optional(),
 });
 
-export const CreateProjectEvaluationRequestSchema = z.object({
-  projectId: z.string().min(1, "ID do projeto é obrigatório"),
-  formId: z.string().min(1, "ID do formulário é obrigatório"),
-  message: z.string().min(10, "Mensagem deve ter no mínimo 10 caracteres"),
-});
-
 export const BatchIdsSchema = z.object({
   ids: z
     .array(z.string().min(1))
@@ -55,7 +48,4 @@ export type CreateRoleChangeRequestDto = z.infer<
 >;
 export type RequestAccountValidationDto = z.infer<
   typeof RequestAccountValidationSchema
->;
-export type CreateProjectEvaluationRequestDto = z.infer<
-  typeof CreateProjectEvaluationRequestSchema
 >;

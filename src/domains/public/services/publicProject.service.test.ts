@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   findPublicProjectsByIds: vi.fn(),
   isEventEvaluationsManager: vi.fn(),
   findEventManageActions: vi.fn(),
+  findRankableProjects: vi.fn(),
 }));
 
 vi.mock("../repositories/publicEvent.repository", () => ({
@@ -47,6 +48,9 @@ vi.mock("../repositories/publicResults.repository", () => ({
   findPublicProjectsByIds: mocks.findPublicProjectsByIds,
   isEventEvaluationsManager: mocks.isEventEvaluationsManager,
   findEventManageActions: mocks.findEventManageActions,
+}));
+vi.mock("@domains/evaluations/repositories/projectResult.repository", () => ({
+  ProjectResultRepository: { findRankableProjects: mocks.findRankableProjects },
 }));
 vi.mock("@domains/discipline/repositories/discipline.repository", () => ({
   countDisciplines: mocks.countDisciplines,
@@ -93,6 +97,14 @@ const visibilitiesOf = (filter: Record<string, unknown>) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Padrão: todo resultado do evento está no universo oficial do ranking.
+  mocks.findRankableProjects.mockImplementation(async (eventId: string) =>
+    ((await mocks.findPublicResultsByEvent(new Types.ObjectId(eventId))) ?? []).map((row: { projectId: string }) => ({
+      id: row.projectId,
+      name: "",
+      image: null,
+    })),
+  );
   mocks.findPublicProjectsPage.mockResolvedValue([]);
   mocks.countPublicProjects.mockResolvedValue(0);
   mocks.findPublicEventRefs.mockResolvedValue([]);
@@ -612,6 +624,18 @@ describe("resultados publicados — ranking da landing", () => {
 
     const [ranking] = await getPublicProjectRankingService({ limit: 10 }, ANON);
     expect(ranking.items.map((i) => i.id)).toEqual([String(OID(50))]);
+    // O 99 (retirado na emergência, conta no ranking oficial) não aparece, mas a posição do 50 segue a oficial.
+    expect(ranking.items[0].rank).toBe(2);
+  });
+
+  it("resultado fora do universo oficial (ex.: projeto arquivado) não ocupa posição", async () => {
+    mocks.findPublicEventRefs.mockResolvedValue([published(1)]);
+    mocks.findPublicResultsByEvent.mockResolvedValue([resultRow(50, 1), resultRow(99, 1, { finalPercentage: 99, displayScore: 9.9 })]);
+    mocks.findRankableProjects.mockResolvedValue([{ id: String(OID(50)), name: "Projeto 50", image: null }]);
+    mocks.findPublicProjectsByIds.mockResolvedValue([{ _id: OID(50), slug: "p50-aaaa1111", name: "Projeto 50", image: null }]);
+
+    const [ranking] = await getPublicProjectRankingService({ limit: 10 }, ANON);
+    expect(ranking.items.map((i) => [i.id, i.rank])).toEqual([[String(OID(50)), 1]]);
   });
 
   it("evento sem nenhum projeto público fica fora da lista", async () => {

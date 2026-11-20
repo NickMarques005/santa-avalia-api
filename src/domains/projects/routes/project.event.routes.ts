@@ -36,6 +36,16 @@ projectEventRouter.post(
   projectController.createProject,
 );
 
+// Importação CSV — mesmas guardas do create unitário ("/batch" nunca colide com "/:projectId/…")
+projectEventRouter.post(
+  "/batch",
+  loadEvent,
+  requireEventOpen,
+  requireEventPermission("canManageResources"),
+  requireProjectEditsOpen("importar projetos"),
+  projectController.importProjects,
+);
+
 // Bulk-archive: literal "/archive" precisa ser registrada ANTES de
 // "/:projectId" abaixo — senão o Express casa "archive" como :projectId e
 // nunca chega no handler de bulk (mesmo cuidado não se aplica ao bulk-delete,

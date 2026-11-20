@@ -66,6 +66,12 @@ vi.mock("@domains/presentations/helpers/presentationEvaluationAccess.helper", as
   ...(await importOriginal<object>()),
   loadPresentationEvaluationContext: vi.fn(async () => state.presentation),
 }));
+vi.mock("@domains/presentations/helpers/presentationAccess.helper", () => ({
+  loadPresentationForActor: vi.fn(async () => {
+    if (!state.canManage) throw new Error("forbidden");
+    return { userId: state.requesterOid, canManage: true };
+  }),
+}));
 vi.mock("@domains/presentations/models/presentation-project.model", () => ({
   PresentationProjectModel: { findById: vi.fn(() => ({ select: () => ({ lean: async () => state.presentationProject }) })) },
 }));
@@ -370,6 +376,38 @@ describe("avaliação de apresentação", () => {
     state.presentation.participants = [{ userId: ORGANIZER }];
     const bundle = await getEvaluationDetailService(OID(100), "uid-ana");
     expect(bundle.edit).toMatchObject({ allowed: false, code: "EVALUATOR_NOT_PRESENTATION_MEMBER" });
+  });
+
+  it("avaliador: resultado só depois de encerrada e com a própria enviada", async () => {
+    usePresentation("in_progress");
+    expect((await getEvaluationDetailService(OID(100), "uid-ana")).viewer).toMatchObject({
+      canManage: false,
+      projectResultAccess: "after_event_end",
+    });
+    usePresentation("finished");
+    expect((await getEvaluationDetailService(OID(100), "uid-ana")).viewer.projectResultAccess).toBe("needs_submission");
+    usePresentation("finished");
+    state.evaluation.status = "completed";
+    expect((await getEvaluationDetailService(OID(100), "uid-ana")).viewer).toMatchObject({
+      canViewProjectResult: true,
+      projectResultAccess: "released",
+    });
+  });
+
+  it("gestão abre a avaliação de outro só para ler", async () => {
+    usePresentation("in_progress");
+    state.requesterOid = ORGANIZER;
+    state.canManage = true;
+    const bundle = await getEvaluationDetailService(OID(100), "uid-org");
+    expect(bundle.viewer).toMatchObject({ isEvaluator: false, canManage: true, projectResultAccess: "released" });
+    expect(bundle.edit).toBeNull();
+  });
+
+  it("participante comum não abre a avaliação de outro", async () => {
+    usePresentation("in_progress");
+    state.requesterOid = OTHER_EVALUATOR;
+    state.canManage = false;
+    await expect(getEvaluationDetailService(OID(100), "uid-other")).rejects.toThrow("Sem permissão");
   });
 });
 

@@ -177,6 +177,12 @@ const createUser = async (
 };
 
 //  Atualização parcial
+const ROLE_LABELS: Record<string, string> = {
+  administrador: "Administrador",
+  gerente: "Gerente",
+  avaliador: "Avaliador",
+};
+
 const updateUser = async (
   id: string,
   payload: UpdateUserPayload,
@@ -184,6 +190,9 @@ const updateUser = async (
   if (Object.keys(payload).length === 0) {
     throw new BadRequestError("Nenhum campo para atualizar foi enviado.");
   }
+
+  // Cargo anterior: o aviso "seu cargo mudou" só sai quando muda de fato, e o popup mostra o que foi liberado.
+  const previousRole = payload.role ? (await findAdminUserById(id))?.role : undefined;
 
   const updated = await updateAdminUserById(id, payload);
   if (!updated) throw new NotFoundError("Usuário não encontrado.");
@@ -199,13 +208,14 @@ const updateUser = async (
     }).catch(() => {});
   }
 
-  if (payload.role) {
+  if (payload.role && payload.role !== previousRole) {
     addNotificationJob({
       userId: updated._id.toString(),
       title: "Cargo atualizado",
-      message: `Seu cargo foi alterado para ${payload.role}.`,
+      message: `Seu cargo foi alterado para ${ROLE_LABELS[payload.role] ?? payload.role}.`,
       type: "account",
-      content: { action: "role_changed", newRole: payload.role },
+      trigger: "account_role_changed",
+      content: { action: "role_changed", previousRole: previousRole ?? undefined, newRole: payload.role },
     }).catch(() => {});
   }
 

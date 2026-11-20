@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyFormRevision, collectAnswerUsage, stableStringify, type RevisionFormSide } from "./formRevisionClassifier.helper";
+import { classifyFormRevision, collectAnswerUsage, rematchRevisionIds, stableStringify, type RevisionFormSide } from "./formRevisionClassifier.helper";
 
 const q = (id: string, extra: Record<string, unknown> = {}) => ({
     id,
@@ -129,5 +129,74 @@ describe("classifyFormRevision", () => {
         );
         expect(result.changes.map((c) => c.kind)).toEqual(["logic_changed"]);
         expect(result.affectsGrades).toBe(true);
+    });
+
+    const w = (percentage: number, maxPoints = percentage / 10) => ({ weight: { enabled: true, percentage, maxPoints, scoringType: "auto" } });
+    const twoSections = (s1: Record<string, unknown>[], s2: Record<string, unknown>[] | null) =>
+        ({
+            sections: [
+                { id: "s1", title: "Conteúdo", order: 0, content: s1, weight: { enabled: true, percentage: s2 ? 50 : 100, maxPoints: s2 ? 5 : 10 } },
+                ...(s2 ? [{ id: "s2", title: "Apresentação", order: 1, content: s2, weight: { enabled: true, percentage: 50, maxPoints: 5 } }] : []),
+            ],
+            settings: { evaluation: { scoringMode: "enabled", maxScore: 10 } },
+        }) as unknown as RevisionFormSide;
+
+    it("mover para outra seção é 'movida' (não nova/removida) e o rebalanceamento vira um agregado", () => {
+        const result = classifyFormRevision(
+            twoSections([q("q1", w(34)), q("q2", w(33)), q("q3", w(33))], null),
+            twoSections([q("q1", w(100))], [q("q2", w(50)), q("q3", w(50))]),
+            new Map(),
+        );
+        const kinds = result.changes.map((c) => c.kind);
+        expect(kinds.filter((k) => k === "question_moved")).toHaveLength(2);
+        expect(kinds).not.toContain("question_added");
+        expect(kinds).not.toContain("question_removed");
+        expect(kinds).not.toContain("question_scoring_changed");
+        expect(result.addedQuestionIds).toEqual([]);
+        const rebalanced = result.changes.find((c) => c.kind === "scoring_rebalanced");
+        expect(rebalanced?.title).toContain("**3 perguntas**");
+        expect(rebalanced?.title).toContain("**1 seção**");
+        expect(result.changes.find((c) => c.kind === "question_moved")?.title).toBe("**Pergunta q2**: **Conteúdo** → **Apresentação**");
+    });
+
+    it("percentual mexido à mão sem mudança de estrutura segue explícito (agrupado por seção)", () => {
+        const result = classifyFormRevision(form([q("q1", w(50)), q("q2", w(50))]), form([q("q1", w(70)), q("q2", w(30))]), new Map());
+        expect(result.changes.map((c) => c.kind)).toEqual(["question_scoring_changed"]);
+        expect(result.changes[0].title).toBe("Distribuição dos pesos em **S1** (2 perguntas)");
+    });
+
+    it("seção sem descrição × descrição vazia não é 'seção editada'", () => {
+        const before = form([q("q1")]);
+        const after = form([q("q1")]);
+        (after.sections[0] as unknown as Record<string, unknown>).description = "";
+        (after.sections[0] as unknown as Record<string, unknown>).settings = {};
+        expect(classifyFormRevision(before, after, new Map()).hasChanges).toBe(false);
+    });
+});
+
+describe("rematchRevisionIds", () => {
+    it("pergunta recortada/colada com id novo volta ao id publicado (movida, não removida + nova) e as referências acompanham", () => {
+        const published = [
+            { id: "s1", title: "S1", order: 0, content: [q("q1"), q("q2")] },
+            { id: "s2", title: "S2", order: 1, content: [] },
+        ] as any;
+        const draft = [
+            { id: "s1", title: "S1", order: 0, content: [q("q1", { conditional: { visibleIf: { questionId: "novo", optionId: "a" } } })] },
+            { id: "s2", title: "S2", order: 1, content: [q("novo", { question: "Pergunta q2" })] },
+        ] as any;
+        const sections = rematchRevisionIds(published, draft);
+        expect(sections[1].content[0].id).toBe("q2");
+        expect((sections[0].content[0] as any).conditional.visibleIf.questionId).toBe("q2");
+
+        const result = classifyFormRevision({ sections: published }, { sections }, usageOf([{ questionId: "q2", answer: "a" }]));
+        expect(result.changes.map((c) => c.kind)).toContain("question_moved");
+        expect(result.changes.map((c) => c.kind)).not.toContain("question_removed");
+        expect(result.addedQuestionIds).toEqual([]);
+    });
+
+    it("cópia com o original ainda presente continua sendo pergunta nova", () => {
+        const published = [{ id: "s1", title: "S1", order: 0, content: [q("q1")] }] as any;
+        const draft = [{ id: "s1", title: "S1", order: 0, content: [q("q1"), q("copia", { question: "Pergunta q1" })] }] as any;
+        expect(rematchRevisionIds(published, draft)).toBe(draft);
     });
 });

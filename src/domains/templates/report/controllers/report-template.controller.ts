@@ -23,7 +23,8 @@ export const reportTemplateController = {
 
   listTemplates: asyncHandler(async (req: Request, res: Response) => {
     const { page, limit } = parsePageLimit(req);
-    const { reportType, format, sort } = ListReportTemplatesQueryDto.parse({
+    const { context, reportType, format, sort } = ListReportTemplatesQueryDto.parse({
+      context: req.query.context || undefined,
       reportType: req.query.reportType || undefined,
       format: req.query.format || undefined,
       sort: req.query.sort || undefined,
@@ -37,6 +38,7 @@ export const reportTemplateController = {
     const result = await ReportTemplateService.listReportTemplatesService({
       search: (req.query.search as string) || "",
       tags,
+      context,
       reportType,
       format,
       requesterId: req.user!.uid,

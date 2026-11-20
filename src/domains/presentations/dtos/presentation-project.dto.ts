@@ -46,5 +46,25 @@ export const LinkPresentationProjectFormDto = z.object({
   formId: z.string().min(1, "formId obrigatório"),
 });
 
+/** Vínculo em lote: `projectIds` ausente = todos os projetos da apresentação. */
+export const LinkPresentationFormsDto = z.object({
+  formId: z.string().min(1, "formId obrigatório"),
+  projectIds: z.array(z.string().min(1)).min(1).max(2000).optional(),
+});
+
+// Importação CSV: mesmo formato do evento (disciplinas por nome), membros opcionais como no create.
+export const ImportPresentationProjectsDto = z.object({
+  items: z
+    .array(
+      CreatePresentationProjectDto.omit({ image: true, disciplineIds: true }).extend({
+        groupMembers: z.array(PresentationProjectMemberDto).max(100).optional(),
+        disciplineNames: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
+      }),
+    )
+    .min(1, "Informe ao menos um projeto")
+    .max(500),
+});
+
 export type CreatePresentationProjectInput = z.infer<typeof CreatePresentationProjectDto>;
+export type ImportPresentationProjectsInput = z.infer<typeof ImportPresentationProjectsDto>;
 export type UpdatePresentationProjectInput = z.infer<typeof UpdatePresentationProjectDto>;

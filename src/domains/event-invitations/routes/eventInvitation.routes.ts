@@ -15,7 +15,7 @@ import { eventInvitationController } from "../controllers/eventInvitation.contro
 export const eventInvitationSubRouter = Router({ mergeParams: true });
 
 // Qualquer autenticado — checagens (membro já, registration.enabled,
-// !isPublished, etc.) são internas ao service.
+// prazo, vagas, etc.) são internas ao service.
 eventInvitationSubRouter.post(
   "/entry-request",
   loadEvent,

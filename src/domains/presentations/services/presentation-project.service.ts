@@ -6,8 +6,10 @@ import { PresentationProjectRepository } from "../repositories/presentation-proj
 import { PresentationRepository } from "../repositories/presentation.repository";
 import {
   CreatePresentationProjectInput,
+  ImportPresentationProjectsInput,
   UpdatePresentationProjectInput,
 } from "../dtos/presentation-project.dto";
+import { ImportProjectsResult, runProjectImport } from "@domains/projects/helpers/importProjects.helper";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import { FormRepository } from "@domains/forms/repositories/form.repository";
 import { FormModel } from "@domains/forms/models/form.model";
@@ -21,16 +23,26 @@ import { PresentationModel } from "../models/presentation.model";
 import { PresentationProjectModel } from "../models/presentation-project.model";
 import { applyGeneralCommentToCopies } from "../helpers/presentationSettings.helper";
 import { applyPresentationGradesToCopies, gradeScaleOf } from "../helpers/presentationFormGrades.helper";
-import { toPresentationTimerView } from "../helpers/presentationTimer.helper";
 import { loadPresentationProjectStatusResolver } from "../helpers/presentationProjectStatus.helper";
+import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
+import { UserModel } from "@domains/users/models/user.model";
+import {
+  EVALUATOR_IDENTITY_FIELDS,
+  evaluatorKeyOf,
+  externalEvaluatorNameOf,
+  isExternalEvaluation,
+  memberEvaluatorIdOf,
+} from "@domains/evaluations/utils/evaluatorIdentity.helper";
 import {
   computeFormContentHash,
   isOriginAvailable,
   isPresentationCopyOutdated,
   type FormOriginState,
 } from "../helpers/presentationFormSync.helper";
-import type { IPresentation } from "@app-types/models/presentation.model.types";
-import type { IPresentationProjectTimer } from "@app-types/models/presentation.model.types";
+import type { IPresentation, IPresentationFormEvaluators } from "@app-types/models/presentation.model.types";
+import { withFormSnapshotUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
+import { countFormFields } from "@domains/forms/helpers/mapFormSortToDatabase";
+import { canEditForm } from "@domains/forms/helpers/canEditForm.helper";
 
 const fmt = <T = PresentationProject>(doc: unknown): T =>
   formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as T;
@@ -46,19 +58,23 @@ async function assertDraftManager(uid: string, presentationId: string) {
 
 const ORIGIN_CONTENT_FIELDS = "title description header sections scoring settings.evaluation status isDeleted updatedAt";
 
-/** Cópias da apresentação com a origem de cada uma e se ficaram para trás da biblioteca. */
-async function loadCopiesState(copyIds: string[]) {
+type Viewer = { uid: string; userId: string };
+
+/** Cópias da apresentação com a origem de cada uma, se ficaram para trás da biblioteca e se o `viewer` edita a origem. */
+async function loadCopiesState(copyIds: string[], viewer: Viewer) {
   const copies = copyIds.length
     ? await FormModel.find({ _id: { $in: copyIds }, isDeleted: false })
-        .select("title originFormId originContentHash createdAt")
+        .select("title description theme formSnapshot sections originFormId originContentHash createdAt")
         .lean()
         .exec()
     : [];
   const originIds = [...new Set(copies.map((c) => c.originFormId).filter(Boolean).map(String))];
   const origins = originIds.length
-    ? await FormModel.find({ _id: { $in: originIds } }).select(`${ORIGIN_CONTENT_FIELDS} ownerId`).lean().exec()
+    ? await FormModel.find({ _id: { $in: originIds } }).select(`${ORIGIN_CONTENT_FIELDS} ownerId type eventId`).lean().exec()
     : [];
   const originById = new Map(origins.map((o) => [String(o._id), o]));
+  const editable = await Promise.all(origins.map((o) => (o.isDeleted ? false : canEditForm(o, viewer))));
+  const canEditById = new Map(origins.map((o, i) => [String(o._id), editable[i]]));
   return new Map(
     copies.map((copy) => {
       const origin = copy.originFormId ? originById.get(String(copy.originFormId)) : undefined;
@@ -67,7 +83,13 @@ async function loadCopiesState(copyIds: string[]) {
         String(copy._id),
         {
           title: copy.title,
+          description: (copy as { description?: string | null }).description || null,
+          themeColor: (copy as { theme?: { color?: string } }).theme?.color ?? null,
+          formSnapshotUrl: withFormSnapshotUrl(copy as Parameters<typeof withFormSnapshotUrl>[0]).formSnapshotUrl,
+          questionCount: countFormFields(copy as never),
+          originFormId: copy.originFormId ? String(copy.originFormId) : null,
           origin,
+          canEditOrigin: copy.originFormId ? canEditById.get(String(copy.originFormId)) ?? false : false,
           originAvailable: isOriginAvailable(originState),
           outdated: isPresentationCopyOutdated(copy, originState),
         },
@@ -76,13 +98,50 @@ async function loadCopiesState(copyIds: string[]) {
   );
 }
 
-/** Anexa `forms: [{ id, title, outdated, originAvailable }]` e o `status` derivado — o front não busca nada por item. */
-async function withForms(presentationId: string, projects: Array<{ formIds?: unknown[] }>): Promise<PresentationProject[]> {
+/** Quem tem avaliação em cada par projeto×form (membro, convidado ou externo) — inclui quem não foi designado. */
+async function loadFormEvaluationsByPair(presentationId: string) {
+  const rows = await EvaluationModel.find({ presentationId, discarded: { $ne: true } })
+    .select(`projectId formId status ${EVALUATOR_IDENTITY_FIELDS}`)
+    .lean()
+    .exec();
+  const memberIds = [...new Set(rows.map(memberEvaluatorIdOf).filter((id): id is string => id !== null))];
+  const users = memberIds.length ? await UserModel.find({ _id: { $in: memberIds } }).select("name avatar").lean().exec() : [];
+  const userById = new Map(users.map((u) => [String(u._id), u as { name?: string; avatar?: string | null }]));
+  const byPair = new Map<string, NonNullable<NonNullable<PresentationProject["forms"]>[number]["evaluations"]>>();
+  for (const row of rows) {
+    const key = `${String(row.projectId)}:${String(row.formId)}`;
+    const user = row.evaluatorId ? userById.get(String(row.evaluatorId)) : undefined;
+    const list = byPair.get(key) ?? [];
+    list.push({
+      evaluatorId: evaluatorKeyOf(row),
+      name: externalEvaluatorNameOf(row) ?? user?.name ?? "Avaliador",
+      avatar: user?.avatar ?? null,
+      isExternal: isExternalEvaluation(row),
+      status: row.status,
+    });
+    byPair.set(key, list);
+  }
+  return byPair;
+}
+
+/** Anexa `forms` (título, estado da cópia e o que o card de hover mostra) e o `status` derivado — o front não busca nada por item. */
+async function withForms(
+  presentationId: string,
+  projects: Array<{ formIds?: unknown[] }>,
+  viewer: Viewer,
+): Promise<PresentationProject[]> {
   const ids = [...new Set(projects.flatMap((p) => (p.formIds ?? []).map(String)))];
-  const [copies, statusOf] = await Promise.all([loadCopiesState(ids), loadPresentationProjectStatusResolver(presentationId)]);
+  const [copies, statusOf, evaluationsOf] = await Promise.all([
+    loadCopiesState(ids, viewer),
+    loadPresentationProjectStatusResolver(presentationId),
+    loadFormEvaluationsByPair(presentationId),
+  ]);
   return projects.map((p) => {
     const project = fmt(p);
     const formIds = (p.formIds ?? []).map(String);
+    const evaluatorsOf = new Map(
+      ((p as { formEvaluators?: IPresentationFormEvaluators[] }).formEvaluators ?? []).map((entry) => [String(entry.formId), entry]),
+    );
     return {
       ...project,
       formIds,
@@ -94,10 +153,19 @@ async function withForms(presentationId: string, projects: Array<{ formIds?: unk
           title: copy?.title ?? "Formulário removido",
           outdated: copy?.outdated ?? false,
           originAvailable: copy?.originAvailable ?? false,
+          originFormId: copy?.originFormId ?? null,
+          canEditOrigin: copy?.canEditOrigin ?? false,
+          description: copy?.description ?? null,
+          themeColor: copy?.themeColor ?? null,
+          formSnapshotUrl: copy?.formSnapshotUrl ?? null,
+          questionCount: copy?.questionCount ?? 0,
+          // Sem entrada = vínculo aberto (qualquer participante pode pegar).
+          evaluatorIds: (evaluatorsOf.get(id)?.evaluatorIds ?? []).map(String),
+          claimed: !!evaluatorsOf.get(id)?.claimed,
+          evaluations: evaluationsOf.get(`${project.id}:${id}`) ?? [],
         };
       }),
       status: statusOf(project.id),
-      timer: toPresentationTimerView((p as { timer?: IPresentationProjectTimer | null }).timer),
     };
   });
 }
@@ -144,7 +212,7 @@ export const createPresentationProjectService = async (
 ): Promise<PresentationProject> => {
   if (!Types.ObjectId.isValid(presentationId)) throw new BadRequestError("presentationId inválido.");
 
-  await assertDraftManager(uid, presentationId);
+  const { userId } = await assertDraftManager(uid, presentationId);
 
   const created = await PresentationProjectRepository.create({
     presentationId: new Types.ObjectId(presentationId),
@@ -159,7 +227,39 @@ export const createPresentationProjectService = async (
 
   await PresentationRepository.addProject(presentationId, created._id as Types.ObjectId);
 
-  return (await withForms(presentationId, [created.toObject()]))[0];
+  return (await withForms(presentationId, [created.toObject()], { uid, userId }))[0];
+};
+
+/** Importação CSV — mesma regra do create (só gestão, só rascunho); ver runProjectImport. */
+export const importPresentationProjectsService = async (
+  uid: string,
+  presentationId: string,
+  items: ImportPresentationProjectsInput["items"],
+): Promise<ImportProjectsResult> => {
+  if (!Types.ObjectId.isValid(presentationId)) throw new BadRequestError("presentationId inválido.");
+  await assertDraftManager(uid, presentationId);
+
+  const existing = await PresentationProjectModel.find({ presentationId }).select("name").lean();
+  return runProjectImport({
+    items,
+    existingNames: existing.map((p) => p.name),
+    owner: { presentationId },
+    createdBy: uid,
+    create: async (item, disciplineIds) => {
+      const created = await PresentationProjectRepository.create({
+        presentationId: new Types.ObjectId(presentationId),
+        name: item.name,
+        description: item.description ?? null,
+        image: null,
+        groupMembers: (item.groupMembers ?? []) as any,
+        formIds: [],
+        disciplineIds: disciplineIds.map((id) => new Types.ObjectId(id)),
+        totalGrade: null,
+      } as any);
+      await PresentationRepository.addProject(presentationId, created._id as Types.ObjectId);
+      return { id: String(created._id), name: created.name };
+    },
+  });
 };
 
 export const getPresentationProjectByIdService = async (
@@ -169,13 +269,13 @@ export const getPresentationProjectByIdService = async (
 ): Promise<PresentationProject> => {
   if (!Types.ObjectId.isValid(projectId)) throw new BadRequestError("ID inválido.");
 
-  await loadPresentationForActor(uid, presentationId, "view");
+  const { userId } = await loadPresentationForActor(uid, presentationId, "view");
 
   const project = await PresentationProjectRepository.findById(projectId);
   if (!project || project.presentationId?.toString() !== presentationId) {
     throw new NotFoundError("Projeto não encontrado.");
   }
-  return (await withForms(presentationId, [project]))[0];
+  return (await withForms(presentationId, [project], { uid, userId }))[0];
 };
 
 export const listPresentationProjectsService = async (
@@ -191,12 +291,12 @@ export const listPresentationProjectsService = async (
 }> => {
   if (!Types.ObjectId.isValid(presentationId)) throw new BadRequestError("presentationId inválido.");
 
-  await loadPresentationForActor(uid, presentationId, "view");
+  const { userId } = await loadPresentationForActor(uid, presentationId, "view");
 
   const page = Math.max(1, opts.page ?? 1);
   const limit = Math.min(100, opts.limit ?? 20);
   const result = await PresentationProjectRepository.findPaged({ presentationId, page, limit });
-  return { ...result, items: await withForms(presentationId, result.items) };
+  return { ...result, items: await withForms(presentationId, result.items, { uid, userId }) };
 };
 
 export const updatePresentationProjectService = async (
@@ -207,7 +307,7 @@ export const updatePresentationProjectService = async (
 ): Promise<PresentationProject> => {
   if (!Types.ObjectId.isValid(projectId)) throw new BadRequestError("ID inválido.");
 
-  const { doc: presentation } = await loadPresentationForActor(uid, presentationId, "manage");
+  const { doc: presentation, userId } = await loadPresentationForActor(uid, presentationId, "manage");
   if (presentation.status === "finished") throw new ConflictError("Apresentação encerrada não pode ser editada.");
 
   const existing = await PresentationProjectRepository.findById(projectId);
@@ -221,7 +321,7 @@ export const updatePresentationProjectService = async (
     : rest;
   const updated = await PresentationProjectRepository.updateById(projectId, update as any);
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
-  return (await withForms(presentationId, [updated]))[0];
+  return (await withForms(presentationId, [updated], { uid, userId }))[0];
 };
 
 export const deletePresentationProjectService = async (
@@ -263,11 +363,58 @@ async function createPresentationCopy(
   return copy.id;
 }
 
+/** Origem de uma cópia NOVA: form da biblioteca (type "single") que o usuário edita, publicado. */
+async function loadLinkableSource(viewer: Viewer, sourceFormId: string) {
+  const source = await FormRepository.findByIdLean(sourceFormId);
+  if (!source || source.isDeleted) throw new NotFoundError("Formulário não encontrado.");
+  if (source.type !== "single" || !(await canEditForm(source, viewer))) {
+    throw new ForbiddenError("Só é possível vincular formulários da sua biblioteca.");
+  }
+  if (source.status !== "published") {
+    throw new BadRequestError("Publique o formulário na biblioteca antes de vinculá-lo.");
+  }
+  return source;
+}
+
+const assertSourceFormId = (sourceFormId: string) => {
+  if (!Types.ObjectId.isValid(sourceFormId)) throw new BadRequestError("formId inválido.");
+  return new Types.ObjectId(sourceFormId);
+};
+
+const hasForm = (project: { formIds?: unknown[] }, formId: string) =>
+  (project.formIds ?? []).some((id) => String(id) === formId);
+
+/** A cópia desse form que a apresentação já usa (uma por apresentação, compartilhada entre os projetos). */
+async function findExistingCopyId(projects: Array<{ formIds?: unknown[] }>, sourceId: unknown): Promise<string | null> {
+  const ids = projects.flatMap((p) => p.formIds ?? []);
+  if (!ids.length) return null;
+  const copy = await FormModel.findOne({ _id: { $in: ids }, originFormId: sourceId, isDeleted: false })
+    .select("_id")
+    .lean()
+    .exec();
+  return copy ? String(copy._id) : null;
+}
+
+async function createLinkedCopy(
+  uid: string,
+  presentationId: string,
+  presentation: Pick<IPresentation, "settings">,
+  source: { _id: unknown; title: string },
+): Promise<string> {
+  const copyId = await createPresentationCopy(uid, presentation, source);
+  // Form novo: os pesos (que não o conhecem) voltam à média simples.
+  if (presentation.settings?.grading?.formWeights) {
+    await PresentationModel.updateOne({ _id: presentationId }, { $set: { "settings.grading.formWeights": null } }).exec();
+  }
+  return copyId;
+}
+
 /**
  * Vincula um form da biblioteca do autor (type "single", publicado) ao projeto.
  * O projeto recebe uma CÓPIA (type "presentation", publicada) — editar o original
  * depois não muda as avaliações. Se outro projeto da apresentação já usa a cópia
- * desse mesmo form, ela é reaproveitada (resultados comparáveis entre projetos).
+ * desse mesmo form, ela é reaproveitada (resultados comparáveis entre projetos) — sem
+ * olhar a origem: cópia e origem são independentes (origem despublicada não trava).
  */
 export const linkFormToPresentationProjectService = async (
   uid: string,
@@ -275,44 +422,59 @@ export const linkFormToPresentationProjectService = async (
   projectId: string,
   sourceFormId: string,
 ): Promise<PresentationProject> => {
+  const sourceId = assertSourceFormId(sourceFormId);
   const { userId, doc: presentation } = await assertDraftManager(uid, presentationId);
+  const viewer = { uid, userId };
   const project = await findProjectInPresentation(presentationId, projectId);
-
-  if (!Types.ObjectId.isValid(sourceFormId)) throw new BadRequestError("formId inválido.");
-  const source = await FormRepository.findByIdLean(sourceFormId);
-  if (!source || source.isDeleted) throw new NotFoundError("Formulário não encontrado.");
-  if (source.type !== "single" || String(source.ownerId) !== userId) {
-    throw new ForbiddenError("Só é possível vincular formulários da sua biblioteca.");
-  }
-  if (source.status !== "published") {
-    throw new BadRequestError("Publique o formulário na biblioteca antes de vinculá-lo.");
-  }
-
   const projects = await PresentationProjectRepository.findAllByPresentation(presentationId);
-  const presentationFormIds = projects.flatMap((p) => p.formIds ?? []);
-  const existingCopy = presentationFormIds.length
-    ? await FormModel.findOne({ _id: { $in: presentationFormIds }, originFormId: source._id, isDeleted: false })
-        .select("_id")
-        .lean()
-        .exec()
-    : null;
+  const existingCopyId = await findExistingCopyId(projects, sourceId);
 
-  if (existingCopy && (project.formIds ?? []).some((id) => String(id) === String(existingCopy._id))) {
+  if (existingCopyId && hasForm(project, existingCopyId)) {
     throw new ConflictError("Este formulário já está vinculado ao projeto.");
   }
 
-  let copyId = existingCopy ? String(existingCopy._id) : null;
-  if (!copyId) {
-    copyId = await createPresentationCopy(uid, presentation, source);
-    // Form novo: os pesos (que não o conhecem) voltam à média simples.
-    if (presentation.settings?.grading?.formWeights) {
-      await PresentationModel.updateOne({ _id: presentationId }, { $set: { "settings.grading.formWeights": null } }).exec();
-    }
-  }
-
+  const copyId =
+    existingCopyId ??
+    (await createLinkedCopy(uid, presentationId, presentation, await loadLinkableSource(viewer, sourceFormId)));
   const updated = await PresentationProjectRepository.addFormId(projectId, copyId);
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
-  return (await withForms(presentationId, [updated]))[0];
+  return (await withForms(presentationId, [updated], viewer))[0];
+};
+
+/**
+ * Vincula um form da biblioteca a vários projetos de uma vez (`projectIds` ausente = todos). Uma cópia só e um
+ * `updateMany` — escala com o número de projetos. Quem já tinha o form entra em `alreadyLinked`, sem erro.
+ */
+export const linkFormToPresentationProjectsService = async (
+  uid: string,
+  presentationId: string,
+  sourceFormId: string,
+  projectIds?: string[],
+): Promise<{ linked: number; alreadyLinked: number }> => {
+  const sourceId = assertSourceFormId(sourceFormId);
+  const { userId, doc: presentation } = await assertDraftManager(uid, presentationId);
+  const projects = await PresentationProjectRepository.findAllByPresentation(presentationId);
+
+  const requested = projectIds?.length ? new Set(projectIds) : null;
+  const targets = requested ? projects.filter((p) => requested.has(String(p._id))) : projects;
+  if (requested && targets.length !== requested.size) {
+    throw new BadRequestError("Algum projeto não pertence a esta apresentação.");
+  }
+  if (!targets.length) throw new BadRequestError("Nenhum projeto para vincular.");
+
+  // Cópia já existente é reaproveitada sem olhar a origem; só a cópia nova exige origem publicada e editável.
+  const existingCopyId = await findExistingCopyId(projects, sourceId);
+  const pending = existingCopyId ? targets.filter((p) => !hasForm(p, existingCopyId)) : targets;
+  if (!pending.length) return { linked: 0, alreadyLinked: targets.length };
+
+  const copyId =
+    existingCopyId ??
+    (await createLinkedCopy(uid, presentationId, presentation, await loadLinkableSource({ uid, userId }, sourceFormId)));
+  await PresentationProjectModel.updateMany(
+    { _id: { $in: pending.map((p) => p._id) } },
+    { $addToSet: { formIds: new Types.ObjectId(copyId) } },
+  ).exec();
+  return { linked: pending.length, alreadyLinked: targets.length - pending.length };
 };
 
 export const unlinkFormFromPresentationProjectService = async (
@@ -321,7 +483,7 @@ export const unlinkFormFromPresentationProjectService = async (
   projectId: string,
   formId: string,
 ): Promise<PresentationProject> => {
-  await assertDraftManager(uid, presentationId);
+  const { userId } = await assertDraftManager(uid, presentationId);
   const project = await findProjectInPresentation(presentationId, projectId);
   if (!(project.formIds ?? []).some((id) => String(id) === formId)) {
     throw new NotFoundError("Formulário não vinculado a este projeto.");
@@ -330,14 +492,14 @@ export const unlinkFormFromPresentationProjectService = async (
   const updated = await PresentationProjectRepository.pullFormId(projectId, formId);
   if (!updated) throw new NotFoundError("Projeto não encontrado.");
   await releaseUnusedFormCopies(uid, presentationId, [formId]);
-  return (await withForms(presentationId, [updated]))[0];
+  return (await withForms(presentationId, [updated], { uid, userId }))[0];
 };
 
 // ============================================================
 // ATUALIZAR FORMS (cópia atrás da biblioteca)
 // ============================================================
 
-export type PresentationFormSyncSkipReason = "not_linked" | "up_to_date" | "origin_unavailable" | "not_owner";
+export type PresentationFormSyncSkipReason = "not_linked" | "up_to_date" | "origin_unavailable" | "no_edit_permission";
 
 export interface PresentationFormSyncResult {
   updated: Array<{ from: string; to: string }>;
@@ -357,7 +519,7 @@ export const syncPresentationFormsService = async (
   const { userId, doc: presentation } = await assertDraftManager(uid, presentationId);
   const projects = await PresentationProjectRepository.findAllByPresentation(presentationId);
   const linked = [...new Set(projects.flatMap((p) => (p.formIds ?? []).map(String)))];
-  const states = await loadCopiesState(linked);
+  const states = await loadCopiesState(linked, { uid, userId });
   const requested = copyIds?.length ? [...new Set(copyIds)] : linked;
 
   const result: PresentationFormSyncResult = { updated: [], skipped: [] };
@@ -369,7 +531,7 @@ export const syncPresentationFormsService = async (
     if (!state) { skip("not_linked"); continue; }
     if (!state.originAvailable || !state.origin) { skip("origin_unavailable"); continue; }
     if (!state.outdated) { skip("up_to_date"); continue; }
-    if (String(state.origin.ownerId) !== userId) { skip("not_owner"); continue; }
+    if (!state.canEditOrigin) { skip("no_edit_permission"); continue; }
 
     const newId = await createPresentationCopy(uid, presentation, state.origin);
     const fromOid = new Types.ObjectId(formId);
@@ -377,6 +539,11 @@ export const syncPresentationFormsService = async (
     await PresentationProjectModel.updateMany(
       { presentationId: presentationOid, formIds: fromOid },
       { $set: { "formIds.$": toOid } },
+    ).exec();
+    await PresentationProjectModel.updateMany(
+      { presentationId: presentationOid, "formEvaluators.formId": fromOid },
+      { $set: { "formEvaluators.$[e].formId": toOid } },
+      { arrayFilters: [{ "e.formId": fromOid }] },
     ).exec();
     await PresentationModel.updateOne(
       { _id: presentationOid, "settings.grading.formWeights.formId": fromOid },
@@ -396,6 +563,7 @@ export const PresentationProjectService = {
   updatePresentationProjectService,
   deletePresentationProjectService,
   linkFormToPresentationProjectService,
+  linkFormToPresentationProjectsService,
   unlinkFormFromPresentationProjectService,
   syncPresentationFormsService,
 };

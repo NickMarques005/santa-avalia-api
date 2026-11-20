@@ -2,6 +2,9 @@ import { Types } from "mongoose";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
 import { EvaluationsRepository, type EvaluationScopeFilter, type FindEvaluationsPagedOpts } from "../repositories/evaluations.repository";
 import { EvaluationModel } from "../models/evaluation.model";
+import { escapeRegex } from "@domains/users/helpers/format.helpers";
+import { toEvaluationTimerView } from "../utils/evaluationTimer.helper";
+import { stopEventEvaluationTimers } from "./eventEvaluationTimer.service";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
 import { ProjectSessionAssignmentRepository } from "@domains/eventSessions/repositories/projectSessionAssignment.repository";
@@ -20,6 +23,7 @@ import { scheduleEventProgress } from "@domains/events/services/eventProgress.se
 import { checkMainTaskProgressIfPending } from "@domains/events/services/eventMainTasks.service";
 import { emitToRoom } from "@resources/socket/utils/emit";
 import { emitPresentationChanged } from "@domains/presentations/helpers/presentationSocket.helper";
+import { pauseRunningPresentationTimers } from "@domains/presentations/services/presentationTimer.service";
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import { EventActivityKind } from "@app-types/features/activity/activity.types";
@@ -71,7 +75,12 @@ import {
     findUnreferencedAttachments,
 } from "../utils/attachments/evaluationAttachment.helper";
 
-export const fmt = (doc: unknown): Evaluation => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Evaluation;
+/** Avaliação para o cliente: o cronômetro sai já calculado (rodando? quanto passou?) — a tela não depende do próprio relógio. */
+export const fmt = (doc: unknown): Evaluation => {
+    const out = formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as Evaluation;
+    if (out.timer !== undefined) out.timer = toEvaluationTimerView(out.timer as never);
+    return out;
+};
 
 import { loadAvailabilityContext, type AvailabilityContext } from "./availabilityContext.service";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
@@ -456,6 +465,8 @@ export const bulkCreateEvaluationsForEvent = async (eventId: string): Promise<{ 
  * um no-op.
  */
 export const finalizeEventEvaluations = async (eventId: string): Promise<{ finalizedCount: number }> => {
+    // Encerramento/cancelamento: os cronômetros que estavam correndo ENCERRAM com o tempo usado.
+    await stopEventEvaluationTimers(eventId);
     const result = await EvaluationModel.updateMany(
         { eventId, status: { $nin: EVALUATION_TERMINAL_STATUSES } },
         { $set: { status: "not_evaluated" } },
@@ -607,8 +618,40 @@ const resolveStatusFilter = async (
     return { derivedMatch: { statuses: requested.filter((status) => !DERIVED_FILTER_STATUSES.includes(status)), ids } };
 };
 
+const SEARCH_ID_CAP = 500;
+
+/**
+ * `?search=` das listagens (ex.: dropdown de origem dos relatórios): a avaliação não guarda nomes, então o termo vira
+ * ids de projetos (do evento, quando houver) e, na visão de gestão, de avaliadores com nome parecido + nome do externo.
+ */
+const resolveEvaluationSearch = async (
+    term: string | undefined,
+    opts: { eventId?: string; byEvaluator: boolean },
+): Promise<Pick<FindEvaluationsPagedOpts, "search">> => {
+    const trimmed = term?.trim().slice(0, 100);
+    if (!trimmed) return {};
+    const regex = new RegExp(escapeRegex(trimmed), "i");
+    const [projects, users] = await Promise.all([
+        ProjectModel.find({ name: regex, ...(opts.eventId && { eventId: new Types.ObjectId(opts.eventId) }) })
+            .select("_id")
+            .limit(SEARCH_ID_CAP)
+            .lean()
+            .exec(),
+        opts.byEvaluator ? UserModel.find({ name: regex }).select("_id").limit(SEARCH_ID_CAP).lean().exec() : Promise.resolve([]),
+    ]);
+    return {
+        search: {
+            projectIds: projects.map((project) => project._id as Types.ObjectId),
+            evaluatorIds: users.map((user) => user._id as Types.ObjectId),
+            externalName: opts.byEvaluator ? regex : null,
+        },
+    };
+};
+
 export interface ListMyEvaluationsOpts {
     requesterUid: string;
+    /** Nome do projeto. */
+    search?: string;
     eventId?: string;
     presentationId?: string;
     projectId?: string;
@@ -638,6 +681,7 @@ export const listMyEvaluationsService = async (opts: ListMyEvaluationsOpts) => {
     const result = await EvaluationsRepository.findEvaluationsPaged({
         ...scope,
         ...statusFilter,
+        ...(await resolveEvaluationSearch(opts.search, { eventId: opts.eventId, byEvaluator: false })),
         page: opts.page,
         limit: opts.limit,
     });
@@ -650,6 +694,8 @@ export interface ListEventEvaluationsForManagementOpts {
     projectId?: string;
     formAssignmentId?: string;
     status?: EvaluationStatus;
+    /** Nome do projeto ou do avaliador. */
+    search?: string;
     page: number;
     limit: number;
 }
@@ -670,6 +716,7 @@ export const listEventEvaluationsForManagementService = async (opts: ListEventEv
     const result = await EvaluationsRepository.findEvaluationsPaged({
         ...scope,
         ...statusFilter,
+        ...(await resolveEvaluationSearch(opts.search, { eventId: opts.eventId, byEvaluator: true })),
         page: opts.page,
         limit: opts.limit,
     });
@@ -971,10 +1018,24 @@ export const submitEvaluationAnswers = async (
         subType: "evaluation_submitted",
         data: out,
     });
-    if (found.presentationId) emitPresentationChanged(String(found.presentationId), "evaluation");
+    let result: Evaluation = out;
+    if (found.presentationId) {
+        // Enviou: o cronômetro da avaliação para (melhor esforço — o envio já está gravado). O estado pausado volta
+        // na resposta para a tela de quem enviou parar na hora, mesmo sem o socket.
+        const paused = await pauseRunningPresentationTimers(String(found.presentationId), { evaluationIds: [id] }).catch((err) => {
+            console.error("(presentation timer) Falha ao pausar no envio:", err);
+            return [];
+        });
+        emitPresentationChanged(String(found.presentationId), "evaluation");
+        if (paused[0]) result = { ...out, timer: paused[0].timer } as Evaluation;
+    } else if (found.eventId) {
+        // Enviou: o cronômetro ENCERRA com o tempo usado (avaliação enviada não retoma). Volta na resposta também.
+        const [stopped] = await stopEventEvaluationTimers(String(found.eventId), [id]);
+        if (stopped) result = { ...out, timer: stopped.timer } as Evaluation;
+    }
     // 1º envio do evento ⇒ conquista "responses" (barato nos envios seguintes: a conquista já está registrada).
     if (requesterUid) void checkMainTaskProgressIfPending(found.eventId ? String(found.eventId) : null, "responses", requesterUid);
-    return out;
+    return result;
 };
 
 /**

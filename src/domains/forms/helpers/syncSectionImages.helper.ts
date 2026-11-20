@@ -1,7 +1,7 @@
 import { objectStorageService, isStorageNotFoundError } from "@resources/storage/services/objectStorage.service";
 import { videoStorageService } from "@resources/storage/services/videoStorage.service";
 import { TEMP_FOLDER, UploadContext, VIDEO_FOLDER_MAP, VIDEO_TEMP_FOLDER } from "@app-types/storage/storagePaths.types";
-import { IChoiceOptionItem, IFormContent, IFormSection, IInlineImageData, IVideoData } from "@app-types/models/form.model.types";
+import { IChoiceOptionItem, IFormContent, IFormHeader, IFormSection, IInlineImageData, IVideoData } from "@app-types/models/form.model.types";
 import { incrementAssetReference, decrementAssetReference } from "@domains/assets/services/asset.service";
 
 /**
@@ -65,7 +65,7 @@ export const resolveImageField = async (
   return { url, imageId };
 };
 
-type FormSnapshotField = { url: string; imageId: string | null; contentHash?: string | null } | null;
+type FormSnapshotField = { url: string; imageId: string | null; contentHash?: string | null; sourceHash?: string | null } | null;
 
 /**
  * Variante de `resolveImageField` específica pro `formSnapshot` (thumbnail
@@ -109,14 +109,15 @@ export const resolveFormSnapshotField = async (
         console.warn(`(syncSectionImages) formSnapshot: falha ao descartar upload redundante ${incoming.imageId}:`, err);
       });
     }
-    return current;
+    // Mesma imagem, mas o front confirmou que ela também vale pro conteúdo atual: guarda o sourceHash novo.
+    return { ...current, sourceHash: incoming.sourceHash ?? current.sourceHash ?? null };
   }
 
   if (mode === "additive") {
     if (!incoming) return null;
     if (incoming.imageId?.startsWith(`${TEMP_FOLDER}/`)) {
       const moved = await objectStorageService.moveImageFromTemp(incoming.imageId, "form-screenshot");
-      return { url: moved.newUrl, imageId: moved.newPublicId, contentHash: incoming.contentHash ?? null };
+      return { url: moved.newUrl, imageId: moved.newPublicId, contentHash: incoming.contentHash ?? null, sourceHash: incoming.sourceHash ?? null };
     }
     return incoming;
   }
@@ -131,7 +132,12 @@ export const resolveFormSnapshotField = async (
   );
 
   if (!resolved.imageId) return null;
-  return { url: resolved.url as string, imageId: resolved.imageId, contentHash: incoming?.contentHash ?? null };
+  return {
+    url: resolved.url as string,
+    imageId: resolved.imageId,
+    contentHash: incoming?.contentHash ?? null,
+    sourceHash: incoming?.sourceHash ?? null,
+  };
 };
 
 /**
@@ -325,6 +331,21 @@ export const referenceSingleImage = async (
   if (!ref?.url || !ref.imageId) return null;
   await incrementAssetReference(ref.imageId, context);
   return { url: ref.url, imageId: ref.imageId };
+};
+
+/** Referencia o banner e a imagem de referência de um header; o resto do header passa intacto. */
+export const referenceHeaderImages = async <T extends IFormHeader>(header: T): Promise<T> => {
+  const [banner, reference] = await Promise.all([
+    referenceSingleImage({ url: header.bannerUrl, imageId: header.bannerImageId }, "form-banner"),
+    referenceSingleImage({ url: header.imageReferenceUrl, imageId: header.imageReferenceImageId }, "form-reference"),
+  ]);
+  return {
+    ...header,
+    bannerUrl: banner?.url,
+    bannerImageId: banner?.imageId ?? null,
+    imageReferenceUrl: reference?.url,
+    imageReferenceImageId: reference?.imageId ?? null,
+  };
 };
 
 /**

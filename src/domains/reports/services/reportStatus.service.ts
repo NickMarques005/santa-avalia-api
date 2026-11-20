@@ -1,13 +1,12 @@
 import * as reportRepo from "../repositories/report.repository";
 import { reportStorageService } from "@resources/storage/services/reportStorage.service";
 import { UserModel } from "@domains/users/models/user.model";
-import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
-import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
+import { getReportContext, reportContextOf } from "../contexts";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { ForbiddenError, NotFoundError, BadRequestError } from "@utils/errors";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import { ReportDownloadResponse, ReportItem } from "@app-types/features/report/report.types";
-import { ReportFormatType, ReportType } from "@app-types/models/report.model.types";
+import { ReportContext, ReportDocument, ReportFormatType, ReportType } from "@app-types/models/report.model.types";
 import { buildReportDownloadName } from "../helpers/reportFormat.helper";
 import { REPORT_TRASHABLE_STATUSES } from "../constants/reportTrash.constants";
 import type { ReportContent } from "../documents/reportDocument.types";
@@ -21,18 +20,17 @@ export const fmt = (doc: unknown): ReportItem => {
     return safe as ReportItem;
 };
 
-/** Dono do relatório, admin, ou quem tem canGenerateReports no evento — mesma régua de quem pode gerar. */
-export const assertCanAccessReport = async (report: { createdBy?: unknown; eventId?: unknown }, requesterUid: string) => {
+/** Dono do relatório, admin, ou a gestão da origem (evento: canGenerateReports; apresentação: canManage) — mesma régua de quem pode gerar. */
+export const assertCanAccessReport = async (report: Pick<ReportDocument, "createdBy" | "context" | "eventId" | "presentationId">, requesterUid: string) => {
     const requester = await UserModel.findOne({ uid: requesterUid }).select("role").lean().exec();
     if ((requester as any)?.role === "administrador") return;
 
     const requesterObjectId = await resolveUserObjectId(requesterUid);
     if (report.createdBy && requesterObjectId && String(report.createdBy) === String(requesterObjectId)) return;
 
-    if (report.eventId) {
-        const event = await getEventWithMembers(String(report.eventId));
-        if (event && checkEventPermission(event, requesterUid, "canGenerateReports")) return;
-    }
+    const adapter = getReportContext(reportContextOf(report));
+    const originId = report[adapter.originKey];
+    if (originId && (await adapter.canManageReports(String(originId), requesterUid))) return;
 
     throw new ForbiddenError("Sem permissão para acessar este relatório.", "INSUFFICIENT_EVENT_PERMISSION");
 };
@@ -74,9 +72,14 @@ export const getReportDownloadService = async (reportId: string, requesterUid: s
     return { downloadUrl, expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString() };
 };
 
-export interface ListReportsParams {
-    requesterUid: string;
+/** Escopo por origem: um evento OU uma apresentação. */
+export interface ReportOriginScope {
     eventId?: string;
+    presentationId?: string;
+}
+
+export interface ListReportsParams extends ReportOriginScope {
+    requesterUid: string;
     type?: ReportType;
     format?: ReportFormatType;
     origin?: ReportListOrigin;
@@ -86,34 +89,38 @@ export interface ListReportsParams {
     limit: number;
 }
 
-/** Escopo de leitura da biblioteca: 1 evento (com permissão) ou, sem evento, os relatórios do próprio dono (admin vê todos). */
-const resolveReportListScope = async (requesterUid: string, eventId?: string) => {
+/** Escopo de leitura da biblioteca: 1 origem (com permissão) ou, sem origem, os relatórios do próprio dono (admin vê todos). */
+const resolveReportListScope = async (requesterUid: string, { eventId, presentationId }: ReportOriginScope) => {
+    if (eventId && presentationId) throw new BadRequestError("Filtre por evento OU por apresentação.");
     const requester = await UserModel.findOne({ uid: requesterUid }).select("role").lean().exec();
     const isAdmin = (requester as any)?.role === "administrador";
+    const scoped: { context: ReportContext; originId: string } | null = eventId
+        ? { context: "event", originId: eventId }
+        : presentationId
+          ? { context: "presentation", originId: presentationId }
+          : null;
 
-    if (eventId && !isAdmin) {
-        const event = await getEventWithMembers(eventId);
-        if (!event || !checkEventPermission(event, requesterUid, "canGenerateReports")) {
-            throw new ForbiddenError("Sem permissão para listar relatórios deste evento.", "INSUFFICIENT_EVENT_PERMISSION");
-        }
+    if (scoped && !isAdmin && !(await getReportContext(scoped.context).canManageReports(scoped.originId, requesterUid))) {
+        throw new ForbiddenError("Sem permissão para listar os relatórios desta origem.", "INSUFFICIENT_EVENT_PERMISSION");
     }
 
     const requesterObjectId = await resolveUserObjectId(requesterUid);
     return {
         eventId,
-        createdBy: isAdmin || eventId ? undefined : requesterObjectId ? String(requesterObjectId) : undefined,
+        presentationId,
+        createdBy: isAdmin || scoped ? undefined : requesterObjectId ? String(requesterObjectId) : undefined,
     };
 };
 
 /** `GET /reports/counts` — totais por tipo/formato/origem do mesmo escopo da listagem (barra de números da tela de relatórios). */
-export const getReportCountsService = async (params: { requesterUid: string; eventId?: string }) => {
-    const scope = await resolveReportListScope(params.requesterUid, params.eventId);
+export const getReportCountsService = async (params: ReportOriginScope & { requesterUid: string }) => {
+    const scope = await resolveReportListScope(params.requesterUid, params);
     return reportRepo.countReportsByFacets(scope);
 };
 
 /** Biblioteca de relatórios persistidos — cross-evento pro dono, ou escopado a 1 evento com permissão (RDN §12). */
 export const listReportsService = async (params: ListReportsParams) => {
-    const scope = await resolveReportListScope(params.requesterUid, params.eventId);
+    const scope = await resolveReportListScope(params.requesterUid, params);
     const result = await reportRepo.findReportsPaged({
         ...scope,
         type: params.type,

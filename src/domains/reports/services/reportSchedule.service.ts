@@ -5,8 +5,10 @@ import { UserModel } from "@domains/users/models/user.model";
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
-import { ForbiddenError, NotFoundError } from "@utils/errors";
-import { IReportSchedule, IReportScheduleConfig, ScheduleFrequency } from "@app-types/models/reportSchedule.model.types";
+import { ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
+import { IReportSchedule, IReportScheduleConfig } from "@app-types/models/reportSchedule.model.types";
+import { AcademicEventModel } from "@domains/events/models/event.model";
+import { isEventClosedStatus } from "@domains/projects/helpers/projectStatus.helper";
 import { generateReportService } from "./generateReport.service";
 import { GenerateReportInput } from "../dtos/generateReport.dto";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
@@ -47,34 +49,6 @@ export const buildGenerateReportInputFromConfig = (reportConfig: IReportSchedule
     persist: true,
 });
 
-/** RDN §9 — `on_event_complete` não usa nextRunAt/cron, é disparado pela transição do evento. */
-export const computeNextRunAt = (
-    schedule: { frequency: ScheduleFrequency; scheduledAt?: Date | null; weekday?: number | null; hour?: number | null },
-    from: Date = new Date(),
-): Date | null => {
-    switch (schedule.frequency) {
-        case "once":
-            return schedule.scheduledAt ?? null;
-        case "daily": {
-            const next = new Date(from);
-            next.setUTCHours(schedule.hour ?? 0, 0, 0, 0);
-            if (next <= from) next.setUTCDate(next.getUTCDate() + 1);
-            return next;
-        }
-        case "weekly": {
-            const next = new Date(from);
-            next.setUTCHours(schedule.hour ?? 0, 0, 0, 0);
-            const targetDay = schedule.weekday ?? 0;
-            let diff = (targetDay - next.getUTCDay() + 7) % 7;
-            if (diff === 0 && next <= from) diff = 7;
-            next.setUTCDate(next.getUTCDate() + diff);
-            return next;
-        }
-        case "on_event_complete":
-            return null;
-    }
-};
-
 const assertCanManageReports = async (eventId: string, requesterUid: string) => {
     const requester = await UserModel.findOne({ uid: requesterUid }).select("role").lean().exec();
     if ((requester as any)?.role === "administrador") return;
@@ -87,13 +61,16 @@ const assertCanManageReports = async (eventId: string, requesterUid: string) => 
 };
 
 export const createReportScheduleService = async (input: CreateReportScheduleInput, requesterUid: string) => {
-    const eventId = input.eventId ?? input.reportConfig.filters.eventId;
-    if (!eventId) throw new ForbiddenError("Não foi possível determinar o evento do agendamento.");
+    const eventId = input.eventId;
     await assertCanManageReports(eventId, requesterUid);
+    // Evento já terminado nunca mais "encerra": o agendamento nunca dispararia (e o relatório se gera na hora).
+    const event = await AcademicEventModel.findById(eventId).select("status").lean().exec();
+    if (!event) throw new NotFoundError("Evento não encontrado.");
+    if (isEventClosedStatus((event as { status?: string }).status)) {
+        throw new ConflictError("O evento já terminou — gere o relatório agora em vez de agendar.", "EVENT_CLOSED");
+    }
 
     const createdBy = await resolveUserObjectId(requesterUid);
-    const scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
-    const nextRunAt = computeNextRunAt({ frequency: input.frequency, scheduledAt, weekday: input.weekday, hour: input.hour });
 
     // O agendamento é dono da logo enquanto existir — cada relatório que ele gerar conta a sua própria referência.
     const appearance = await claimReportLogo(input.reportConfig.appearance);
@@ -119,12 +96,8 @@ export const createReportScheduleService = async (input: CreateReportScheduleInp
             appearance: appearance ?? undefined,
         },
         frequency: input.frequency,
-        scheduledAt,
-        weekday: input.weekday ?? null,
-        hour: input.hour ?? null,
         eventId: new Types.ObjectId(eventId),
         enabled: input.enabled,
-        nextRunAt,
         createdBy,
     };
 
@@ -150,18 +123,6 @@ export const updateReportScheduleService = async (
 
     const updates: Partial<IReportSchedule> = {};
     if (input.enabled !== undefined) updates.enabled = input.enabled;
-    if (input.scheduledAt !== undefined) updates.scheduledAt = new Date(input.scheduledAt);
-    if (input.weekday !== undefined) updates.weekday = input.weekday;
-    if (input.hour !== undefined) updates.hour = input.hour;
-
-    if (updates.scheduledAt || updates.weekday !== undefined || updates.hour !== undefined) {
-        updates.nextRunAt = computeNextRunAt({
-            frequency: schedule.frequency,
-            scheduledAt: updates.scheduledAt ?? schedule.scheduledAt,
-            weekday: updates.weekday ?? schedule.weekday,
-            hour: updates.hour ?? schedule.hour,
-        });
-    }
 
     const updated = await reportScheduleRepo.updateReportSchedule(id, updates);
     return updated ? fmt(updated) : null;

@@ -8,7 +8,8 @@ export type RateLimitCategory =
   | "system"
   | "public"
   | "formScreenshotUpload"
-  | "externalInviteTokenFailure";
+  | "externalInviteTokenFailure"
+  | "supportContact";
 
 /**
  * Limites por categoria (RDN Rate Limiting, seção 4).
@@ -30,6 +31,8 @@ const CATEGORY_CONFIG: Record<
   formScreenshotUpload: { points: 1, duration: 45, keyPrefix: "ratelimit:form-screenshot" },
   // Magic link do avaliador externo: só as tentativas com token INVÁLIDO consomem (RDN-4 §8: 10/IP/hora).
   externalInviteTokenFailure: { points: 10, duration: 60 * 60, keyPrefix: "ratelimit:external-invite-fail" },
+  // Ajuda → Contato (público, cada envio vira um e-mail para o suporte): 5/IP/hora contra spam.
+  supportContact: { points: 5, duration: 60 * 60, keyPrefix: "ratelimit:support-contact" },
 };
 
 // Instanciação preguiçosa: as rotas (e, portanto, os middlewares) são

@@ -372,7 +372,7 @@ export interface IForm {
     publishedBy?: Types.ObjectId | null;
     status: FormStatus;
     /** Snapshot renderizado do form — mesmo padrão de `image` (url + imageId). Geração/upload é tarefa futura. */
-    formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null } | null;
+    formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null; sourceHash?: string | null } | null;
     /** Link de visualização — só `type:"single"`. Índice esparso único no schema. */
     viewToken?: string | null;
     /**

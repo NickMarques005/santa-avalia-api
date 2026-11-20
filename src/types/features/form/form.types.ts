@@ -282,7 +282,7 @@ export interface FormBase {
    * `image` em Project/Discipline (url + imageId), ainda sem lógica de
    * geração/upload (tarefa futura) — só o campo já preparado.
    */
-  formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null } | null;
+  formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null; sourceHash?: string | null } | null;
   /** Computado na leitura a partir de `formSnapshot.url` (ver withFormSnapshotUrl) — nunca persistido. */
   formSnapshotUrl?: string | null;
   /** Link de visualização — só `type:"single"`. */
@@ -299,9 +299,9 @@ export interface FormBase {
    */
   projects?: FormLinkedProjectSummary[];
   /**
-   * Avaliações concluídas (não descartadas) deste form — via `enrichWithResponsesCount`
-   * em form.services.ts, nunca persistido. Só nas leituras de gestão (listagem/detalhe)
-   * e só pra forms type "event"; ausente em "single" e na leitura do Form Builder.
+   * Avaliações concluídas (não descartadas, internas ou externas) deste form, somando as cópias de apresentação
+   * — via `enrichWithResponsesCount` em form.services.ts, nunca persistido. Só nas leituras de gestão
+   * (listagem/detalhe); ausente na leitura do Form Builder.
    */
   responsesCount?: number;
 }

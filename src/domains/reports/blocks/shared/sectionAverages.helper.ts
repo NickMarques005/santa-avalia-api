@@ -1,8 +1,16 @@
 import type { IFormSection } from "@app-types/models/form.model.types";
 import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
 import { calculateFormScore } from "@domains/evaluations/utils/scoring/scoreCalculator";
-import { roundTo } from "../helpers/reportStats.helper";
-import type { SectionAverage } from "./projectReport.builder";
+import { roundTo } from "../../helpers/reportStats.helper";
+
+/** Aproveitamento médio de UMA seção/critério do formulário entre as avaliações válidas do projeto. */
+export interface SectionAverage {
+    sectionId: string;
+    title: string;
+    earnedAverage: number;
+    maxPoints: number;
+    percentAverage: number;
+}
 
 /**
  * Aproveitamento médio por seção/critério entre as avaliações VÁLIDAS do projeto: roda o MESMO cálculo do envio

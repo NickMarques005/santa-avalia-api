@@ -65,6 +65,14 @@ export interface MailEventInviteParams {
     respondUrl: string;
 }
 
+export interface MailPresentationFinishedParams {
+    name: string;
+    presentationName: string;
+    projectCount: number;
+    evaluationCount: number;
+    resultsUrl: string;
+}
+
 export interface MailEventJoinRequestParams {
     organizerName: string;
     organizerEmail: string;

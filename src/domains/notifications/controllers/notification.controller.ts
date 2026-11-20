@@ -17,6 +17,7 @@ import {
   listUnseenEventProgress,
   markEventProgressSeen,
 } from "@domains/events/services/eventProgressNotifications.service";
+import { listUnseenPopups } from "../services/popupNotifications.service";
 
 const resolveMongoUserId = async (
   uid: string,
@@ -168,6 +169,19 @@ export const notificationController = {
     const body = EventProgressSeenDTO.parse(req.body);
     await markEventProgressSeen(userId, body.eventId, body.progressKeys);
     return handleSuccess({ res, message: "Avisos de progresso marcados como vistos." });
+  }),
+
+  listUnseenPopups: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user?.uid;
+    if (!uid)
+      return handleError({ res, status: 401, error: "Não autenticado." });
+
+    const userId = await resolveMongoUserId(uid);
+    if (!userId)
+      return handleError({ res, status: 404, error: "Usuário não encontrado." });
+
+    const data = await listUnseenPopups(userId);
+    return handleSuccess({ res, message: "Avisos em popup não vistos.", data });
   }),
 
   deleteNotification: asyncHandler(async (req: Request, res: Response) => {

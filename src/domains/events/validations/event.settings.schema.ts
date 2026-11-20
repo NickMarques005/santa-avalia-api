@@ -78,6 +78,8 @@ export const EventEvaluationSettingsSchema = z
     resultsVisibleToEvaluators: z.boolean().optional(),
     // null = automática (ver EventEvaluationSettings.resultMaxScore).
     resultMaxScore: z.union([z.literal(10), z.literal(100)]).nullable().optional(),
+    // null = desligado (mesma faixa do "Tempo por projeto" da apresentação).
+    evaluationTimerMinutes: z.number().int().min(1).max(180).nullable().optional(),
   })
   .optional();
 

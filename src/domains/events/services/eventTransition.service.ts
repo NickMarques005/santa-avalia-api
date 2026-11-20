@@ -39,6 +39,7 @@ import {
   PendingEvaluationsSummary,
 } from "./eventLifecycleNotifications.service";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
+import { revokeEventFormDocsEditing } from "@resources/yjs/formYjsDoc";
 
 /**
  * Serviço ÚNICO de transições do ciclo de vida do evento (Fase 2). O job do BullMQ, o reconciliador e os
@@ -265,6 +266,7 @@ const runEndEffects = async (eventId: string, opts: TransitionOptions) => {
       actor,
     ),
   );
+  revokeEventFormDocsEditing(eventId);
   await safely("socket de encerramento", () => emitSocket(event, "closed", actor));
   await safely("avisos de encerramento", () =>
     EventLifecycleNotifications.notifyEventCompleted(event, { manual, actor: notifyActor, excludeUserId }),
@@ -385,6 +387,7 @@ export const cancelEvent = async (
   // Best-effort: o status `cancelled` já vale e todo processador confere o status antes de agir — job velho é no-op.
   await safely("cancelar jobs", () => cancelEventLifecycleJobs(eventId));
   await safely("anular avaliações abertas", () => finalizeEventEvaluations(eventId));
+  revokeEventFormDocsEditing(eventId);
 
   const event = mapEvent(cancelled);
   const { actor, notifyActor, excludeUserId } = await resolveActor(opts.actorUid);

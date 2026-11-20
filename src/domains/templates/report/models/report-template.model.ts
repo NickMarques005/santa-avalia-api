@@ -1,6 +1,6 @@
 import { Model, Schema, model } from "mongoose";
 import { ReportTemplateDocument } from "@app-types/models/reportTemplate.model.types";
-import { REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES } from "@app-types/models/report.model.types";
+import { REPORT_CONTEXTS, REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES } from "@app-types/models/report.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
 import { generalTemplatePlugin } from "@domains/templates/shared/generalTemplate.plugin";
@@ -21,6 +21,8 @@ const reportTemplateSchema = new Schema<ReportTemplateDocument>(
     title: { type: String, required: true },
     description: { type: String, default: "" },
     templateType: { type: String, enum: ["discipline", "form", "report"], required: true, default: "report" },
+    // Ausente = "event" (sem migração).
+    context: { type: String, enum: REPORT_CONTEXTS },
     reportType: { type: String, enum: REPORT_TYPES, required: true },
     format: { type: String, enum: REPORT_FORMATS, required: true },
     // default undefined: ausente = "todas as peças" (≠ `[]` = só o mandatório).

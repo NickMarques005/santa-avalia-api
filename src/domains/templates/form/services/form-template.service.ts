@@ -10,11 +10,11 @@ import { normalizeFormSettings } from "@domains/forms/helpers/normalizeFormSetti
 import { DEFAULT_FORM_SETTINGS } from "@domains/forms/helpers/defaultFormSettings";
 import { createEntityFormatter } from "@utils/helpers/format/entityFormatter.helper";
 import { fmt as fmtForm } from "@domains/forms/services/form.services";
-import { referenceSectionImages, referenceSingleImage } from "@domains/forms/helpers/syncSectionImages.helper";
+import { referenceSectionImages, referenceSingleImage, referenceHeaderImages } from "@domains/forms/helpers/syncSectionImages.helper";
 import { withFormSnapshotUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
 import { extractImageIdsFromDocument } from "@domains/assets/helpers/extractImageIdsFromDocument.helper";
 import { decrementAssetReference } from "@domains/assets/services/asset.service";
-import { IFormSection } from "@app-types/models/form.model.types";
+import { IFormHeader, IFormSection } from "@app-types/models/form.model.types";
 import { Types } from "mongoose";
 
 // FormTemplate.formSnapshot segue o mesmo padrão de Form.formSnapshot (url +
@@ -23,6 +23,17 @@ import { Types } from "mongoose";
 // (duplicateFormTemplateService), com reference_count incrementado (ver
 // referenceSingleImage). `formSnapshotUrl` é derivado na leitura, igual Form.
 const fmt = createEntityFormatter<FormTemplate>(withFormSnapshotUrl);
+
+/** Template guarda do header só as imagens; cada uma ganha uma referência própria. */
+const referenceTemplateHeader = async (header?: IFormHeader | null): Promise<IFormHeader | null> => {
+  if (!header?.bannerImageId && !header?.imageReferenceImageId) return null;
+  return referenceHeaderImages({
+    bannerUrl: header.bannerUrl,
+    bannerImageId: header.bannerImageId,
+    imageReferenceUrl: header.imageReferenceUrl,
+    imageReferenceImageId: header.imageReferenceImageId,
+  });
+};
 
 /** `ownerId` do template já é o _id do Mongo (string) — resolve o ator (Firebase UID) pra comparar de igual pra igual. */
 const resolveActorId = async (uid?: string | null): Promise<string | null> => {
@@ -86,6 +97,7 @@ export const promoteFormToTemplateService = async (
   // Mesma lógica pro formSnapshot (thumbnail do form): template não gera
   // captura própria, herda a referência do form de origem (se existir).
   const referencedSnapshot = await referenceSingleImage(form.formSnapshot, "form-screenshot");
+  const header = await referenceTemplateHeader(form.header);
   const created = await FormTemplateRepository.create({
     title: form.title,
     description: form.description ?? "",
@@ -98,6 +110,7 @@ export const promoteFormToTemplateService = async (
     usageCount: 0,
     createdBy: ownerOid,
     formSnapshot: referencedSnapshot,
+    header,
   });
   return fmt(created);
 };
@@ -295,10 +308,11 @@ export const deleteFormTemplateService = async (
     if (!deleted) throw new NotFoundError("Template não encontrado.");
 
     // Hard-delete não passa por updateFormTemplateService — sem isso, os
-    // assets referenciados (imagens de `sections` + `formSnapshot`) ficariam
+    // assets referenciados (imagens de `sections`, header + `formSnapshot`) ficariam
     // com reference_count preso pra sempre (mesmo tratamento de deleteFormService).
     const imageRefs = extractImageIdsFromDocument({
       sections: deleted.sections as IFormSection[] | undefined,
+      header: deleted.header,
       formSnapshot: deleted.formSnapshot,
     });
     await Promise.all(imageRefs.map((ref) => decrementAssetReference(ref.imageId)));
@@ -327,6 +341,7 @@ export const duplicateFormTemplateService = async (
   const actorOid = await resolveUserObjectId(actorUid);
   const duplicatedSections = await referenceSectionImages(original.sections as IFormSection[] | undefined);
   const referencedSnapshot = await referenceSingleImage(original.formSnapshot, "form-screenshot");
+  const header = await referenceTemplateHeader(original.header);
 
   const created = await FormTemplateRepository.create({
     title: `${original.title} (cópia)`,
@@ -341,6 +356,7 @@ export const duplicateFormTemplateService = async (
     usageCount: 0,
     createdBy: actorOid,
     formSnapshot: referencedSnapshot,
+    header,
   });
   return fmt(created);
 };
@@ -427,6 +443,7 @@ export const useFormTemplateService = async (
   // incrementado; excluir de um lado só decrementa a contagem, nunca apaga
   // o Cloudinary enquanto outro form/template ainda referenciar.
   const duplicatedSections = await referenceSectionImages(template.sections as IFormSection[] | undefined);
+  const templateHeader = await referenceTemplateHeader(template.header);
 
   const created = await FormRepository.create({
     title: template.title,
@@ -434,6 +451,9 @@ export const useFormTemplateService = async (
     sections: duplicatedSections,
     theme: template.theme,
     settings: template.settings,
+    header: templateHeader
+      ? { ...templateHeader, title: template.title, description: template.description ?? "" }
+      : undefined,
     type: target.type,
     eventId: target.type === "event" && target.eventId ? new Types.ObjectId(target.eventId) : null,
     ownerId: ownerOid,
@@ -448,59 +468,21 @@ export const useFormTemplateService = async (
   return fmtForm<Form>(created);
 };
 
-/**
- * Aplica um template dentro de um form `single` JÁ EXISTENTE — sobrescreve
- * title/description/sections/theme/settings a partir do template (usado
- * pelo seletor de templates de dentro do Form Builder, BuildFormTemplatesPage).
- *
- * Só `single`: forms `event` sincronizam `sections` via Yjs (realtime,
- * WebSocket + IndexedDB — ver form-sync.helpers.ts no frontend), nunca por
- * PATCH REST; sobrescrever `sections` aqui não propagaria pro documento Yjs
- * em sessão e seria desfeito/gerar conflito no próximo sync. Sem esse
- * caminho realtime no backend, aplicar template em form `event` existente
- * fica fora de escopo por ora — o frontend só habilita esta ação pra `single`.
- *
- * Só permitido em `draft` — evita sobrescrever estrutura de um form já
- * publicado (com respostas/avaliadores em andamento).
- */
-export const applyFormTemplateToExistingFormService = async (
-  formId: string,
-  templateId: string,
-  actorUid: string,
-  isAdmin: boolean,
-): Promise<Form> => {
-  const form = await FormRepository.findByIdLean(formId);
-  if (!form) throw new NotFoundError("Formulário não encontrado.");
-  if (form.type !== "single") {
-    throw new BadRequestError("Só é possível aplicar um template a um formulário individual.");
-  }
-  if (form.status !== "draft") {
-    throw new BadRequestError("Só é possível aplicar um template a um formulário em rascunho.");
-  }
-
-  const template = await getVisibleFormTemplateService(templateId, actorUid, isAdmin);
-  const templateDoc = await FormTemplateRepository.findByIdLean(templateId);
-  if (!templateDoc) throw new NotFoundError("Template não encontrado.");
-
-  const duplicatedSections = await referenceSectionImages(templateDoc.sections as IFormSection[] | undefined);
-
-  const updatedByOid = await resolveUserObjectId(actorUid);
-  const updated = await FormRepository.updateById(formId, {
-    title: template.title,
-    description: template.description ?? "",
-    sections: duplicatedSections,
-    theme: template.theme,
-    settings: template.settings,
-    updatedBy: updatedByOid,
-  });
-  if (!updated) throw new NotFoundError("Formulário não encontrado.");
-
-  await FormTemplateRepository.incrementUsage(templateId).catch(() => null);
-
-  return fmtForm<Form>(updated);
+/** Itens (seções) dos templates para a aba Templates do Importar Questões — só os que o usuário pode ver. */
+export const listFormTemplateItemsForImportService = async (ids: string[], uid: string, isAdmin: boolean) => {
+  const requesterId = await resolveActorId(uid);
+  const raw = await FormTemplateRepository.findItemsForImport(ids, { requesterId, isAdmin });
+  return raw.map((t) => ({
+    id: String(t._id),
+    title: t.title,
+    description: t.description,
+    type: "template" as const,
+    sections: t.sections ?? [],
+  }));
 };
 
 export const FormTemplateService = {
+  listFormTemplateItemsForImportService,
   createFormTemplateService,
   promoteFormToTemplateService,
   listFormTemplatesService,
@@ -517,5 +499,4 @@ export const FormTemplateService = {
   bulkArchiveFormTemplatesService,
   bulkDeleteFormTemplatesService,
   useFormTemplateService,
-  applyFormTemplateToExistingFormService,
 };

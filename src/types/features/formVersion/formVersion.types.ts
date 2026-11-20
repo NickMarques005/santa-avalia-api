@@ -18,7 +18,7 @@ export interface FormVersionBase {
   theme?: IFormTheme;
   settings?: IFormSettings;
   scoring?: IFormScoringConfig;
-  formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null } | null;
+  formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null; sourceHash?: string | null } | null;
   trigger: FormVersionTrigger;
 }
 
@@ -34,7 +34,7 @@ export interface FormVersionListItem {
   formId: string;
   title: string;
   theme?: IFormTheme;
-  formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null } | null;
+  formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null; sourceHash?: string | null } | null;
   trigger: FormVersionTrigger;
   createdAt?: string;
   createdBy?: AppUser | null;
@@ -53,6 +53,6 @@ export interface FormVersionDetail extends FormVersionListItem {
     theme?: IFormTheme;
     settings?: IFormSettings;
     scoring?: IFormScoringConfig;
-    formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null } | null;
+    formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null; sourceHash?: string | null } | null;
   };
 }

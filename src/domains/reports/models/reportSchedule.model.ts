@@ -32,21 +32,15 @@ const reportScheduleSchema = new Schema<ReportScheduleDocument>(
     {
         reportConfig: { type: reportScheduleConfigSchema, required: true },
         frequency: { type: String, enum: SCHEDULE_FREQUENCIES, required: true },
-        scheduledAt: { type: Date, default: null },
-        weekday: { type: Number, min: 0, max: 6, default: null },
-        hour: { type: Number, min: 0, max: 23, default: null },
-        eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", default: null },
+        eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", required: true },
         enabled: { type: Boolean, default: true },
         lastRunAt: { type: Date, default: null },
-        nextRunAt: { type: Date, default: null },
     },
     { timestamps: true },
 );
 
 reportScheduleSchema.plugin(auditPlugin);
 
-// Filtro exato do job `check-report-schedules` (RDN §9).
-reportScheduleSchema.index({ nextRunAt: 1, enabled: 1 });
 reportScheduleSchema.index({ eventId: 1 });
 
 export const ReportScheduleModel: Model<ReportScheduleDocument> = model<ReportScheduleDocument>(

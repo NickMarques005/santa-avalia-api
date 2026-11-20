@@ -6,7 +6,6 @@ import { userRequestService } from "../services/userRequest.service";
 import {
   CreateRoleChangeRequestSchema,
   RequestAccountValidationSchema,
-  CreateProjectEvaluationRequestSchema,
 } from "../dtos/request/request.dto";
 
 export const userRequestController = {
@@ -38,24 +37,6 @@ export const userRequestController = {
       res,
       status: 201,
       message: "Solicitação de validação enviada com sucesso.",
-      data: result,
-      type: "request",
-    });
-  }),
-
-  createProjectEvaluationRequest: asyncHandler(async (req: Request, res: Response) => {
-    const requesterUid = req.user?.uid;
-    if (!requesterUid) throw new UnauthorizedError("Sessão expirada. Faça login novamente.");
-
-    const payload = CreateProjectEvaluationRequestSchema.parse(req.body);
-    const result = await userRequestService.createProjectEvaluationRequest(
-      requesterUid,
-      payload,
-    );
-    return handleSuccess({
-      res,
-      status: 201,
-      message: "Solicitação de avaliação de projeto enviada com sucesso.",
       data: result,
       type: "request",
     });

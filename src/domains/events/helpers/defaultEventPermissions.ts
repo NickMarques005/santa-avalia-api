@@ -150,6 +150,7 @@ export const DefaultEventSettings = {
     sessionMode: "free",
     resultsVisibleToEvaluators: false,
     resultMaxScore: null,
+    evaluationTimerMinutes: null,
   },
   submissions: {
     deadline: null,

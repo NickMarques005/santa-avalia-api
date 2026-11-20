@@ -17,6 +17,7 @@ import {
   PresentationTurnInput,
 } from "../dtos/presentation.dto";
 import { PresentationModel } from "../models/presentation.model";
+import { notifyPresentationFinished, notifyPresentationStarted } from "./presentationLifecycleNotifications.service";
 import * as userRepo from "@domains/users/repositories/user.repository";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import { loadPresentationForActor } from "../helpers/presentationAccess.helper";
@@ -29,9 +30,13 @@ import { gradeScaleOf, syncPresentationGradesOnCopies } from "../helpers/present
 import { FormModel } from "@domains/forms/models/form.model";
 import { PresentationProjectModel } from "../models/presentation-project.model";
 import { isPresentationCopyOutdated, type FormOriginState } from "../helpers/presentationFormSync.helper";
-import { emitPresentationChanged } from "../helpers/presentationSocket.helper";
+import { canEditForm } from "@domains/forms/helpers/canEditForm.helper";
+import { emitPresentationCancelled, emitPresentationChanged } from "../helpers/presentationSocket.helper";
 import { deletePresentationImage, resolvePresentationImage } from "../helpers/presentationImage.helper";
 import { pauseRunningPresentationTimers } from "./presentationTimer.service";
+import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
+import { attachmentStorageService } from "@resources/storage/services/attachmentStorage.service";
+import { evaluationAttachmentsPrefix } from "@domains/evaluations/utils/attachments/evaluationAttachment.helper";
 
 const MANAGE_ROLES = ["gerente", "administrador"] as const;
 
@@ -49,9 +54,13 @@ function toPresentation(doc: unknown): Presentation {
   return { ...raw, participantIds } as Presentation;
 }
 
-/** Converte doc para CompactPresentation (sem dados pesados) */
-function toCompact(doc: any): CompactPresentation {
+/**
+ * Converte doc para CompactPresentation (sem dados pesados). Com `viewer`, diz se ele gerencia a apresentação — mesma
+ * régua de `loadPresentationForActor` (admin, criador ou participante com canManage).
+ */
+function toCompact(doc: any, viewer?: { userId?: string; isAdmin: boolean }): CompactPresentation {
   const raw = formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as any;
+  const creatorId = raw.creatorId?.toString?.() ?? raw.creatorId;
   return {
     id: raw.id,
     name: raw.name,
@@ -59,9 +68,15 @@ function toCompact(doc: any): CompactPresentation {
     image: raw.image ?? null,
     status: raw.status,
     period: raw.period ?? null,
-    creatorId: raw.creatorId?.toString?.() ?? raw.creatorId,
+    creatorId,
     participantCount: (raw.participants ?? []).length,
     projectCount: (raw.projectIds ?? []).length,
+    ...(viewer && {
+      canManage:
+        viewer.isAdmin ||
+        creatorId === viewer.userId ||
+        (raw.participants ?? []).some((p: any) => String(p.userId?.id ?? p.userId) === viewer.userId && p.canManage),
+    }),
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
   };
@@ -172,7 +187,8 @@ export const listPresentationsService = async (opts: {
     page,
     limit,
   });
-  return { ...result, items: result.items.map(toCompact) };
+  const viewer = { userId, isAdmin: user?.role === "administrador" };
+  return { ...result, items: result.items.map((doc) => toCompact(doc, viewer)) };
 };
 
 export const listAllPresentationsService = async (opts: {
@@ -183,7 +199,7 @@ export const listAllPresentationsService = async (opts: {
   const page = Math.max(1, opts.page ?? 1);
   const limit = Math.min(100, opts.limit ?? 20);
   const result = await PresentationRepository.findPaged({ status: opts.status, page, limit });
-  return { ...result, items: result.items.map(toCompact) };
+  return { ...result, items: result.items.map((doc) => toCompact(doc)) };
 };
 
 export const updatePresentationService = async (
@@ -251,8 +267,8 @@ export interface PresentationFormUsage {
 }
 
 /**
- * Apresentações que usam cópias de um formulário da biblioteca, entre as que o usuário participa. Só o dono do
- * formulário consulta; para os outros a lista vem vazia (não revela onde o form de outra pessoa é usado).
+ * Apresentações que usam cópias de um formulário da biblioteca, entre as que o usuário participa. Só quem edita o
+ * formulário (`canEditForm`) consulta; para os outros a lista vem vazia (não revela onde o form de outra pessoa é usado).
  */
 export const listPresentationFormUsageService = async (uid: string, formId: string): Promise<PresentationFormUsage[]> => {
   if (!Types.ObjectId.isValid(formId)) throw new BadRequestError("formId inválido.");
@@ -260,11 +276,11 @@ export const listPresentationFormUsageService = async (uid: string, formId: stri
   if (!user) throw new NotFoundError("Usuário não encontrado.");
   const userId = user._id as Types.ObjectId;
 
-  const source = await FormModel.findOne({ _id: formId, type: "single", ownerId: userId })
-    .select("title description header sections scoring settings.evaluation status isDeleted updatedAt")
+  const source = await FormModel.findOne({ _id: formId, type: "single" })
+    .select("title description header sections scoring settings.evaluation status isDeleted updatedAt type ownerId eventId")
     .lean()
     .exec();
-  if (!source) return [];
+  if (!source || !(await canEditForm(source, { uid, userId: String(userId) }))) return [];
 
   const copies = await FormModel.find({ originFormId: source._id, type: "presentation", isDeleted: { $ne: true } })
     .select("_id originContentHash createdAt")
@@ -317,7 +333,7 @@ export const startPresentationService = async (
   uid: string,
   presentationId: string,
 ): Promise<Presentation> => {
-  const { doc } = await loadPresentationForActor(uid, presentationId, "manage");
+  const { doc, userId } = await loadPresentationForActor(uid, presentationId, "manage");
   if (doc.status !== "draft") throw new ConflictError("Apenas apresentações em rascunho podem ser iniciadas.");
   await assertReadyToStart(presentationId);
 
@@ -335,6 +351,7 @@ export const startPresentationService = async (
     throw err;
   }
   emitPresentationChanged(presentationId, "lifecycle");
+  void notifyPresentationStarted(presentationId, userId);
   return toPresentation(updated);
 };
 
@@ -342,7 +359,7 @@ export const finishPresentationService = async (
   uid: string,
   presentationId: string,
 ): Promise<Presentation> => {
-  const { doc } = await loadPresentationForActor(uid, presentationId, "manage");
+  const { doc, userId } = await loadPresentationForActor(uid, presentationId, "manage");
   if (doc.status !== "in_progress") throw new ConflictError("Apenas apresentações em andamento podem ser encerradas.");
 
   const updated = await PresentationRepository.transitionStatus(presentationId, "in_progress", {
@@ -354,6 +371,39 @@ export const finishPresentationService = async (
   await persistPresentationGrades(presentationId, updated.settings);
   await pauseRunningPresentationTimers(presentationId);
   emitPresentationChanged(presentationId, "lifecycle");
+  void notifyPresentationFinished(presentationId, userId);
+  return toPresentation(updated);
+};
+
+/**
+ * Cancelar = reiniciar: volta para rascunho e descarta tudo o que o início criou (avaliações e respostas, anexos,
+ * cronômetros e a vez). Avaliador externo ganha a avaliação de novo ao abrir o link depois do próximo início.
+ */
+export const cancelPresentationService = async (
+  uid: string,
+  presentationId: string,
+): Promise<Presentation> => {
+  const { doc, userId } = await loadPresentationForActor(uid, presentationId, "manage");
+  if (doc.status !== "in_progress") throw new ConflictError("Apenas apresentações em andamento podem ser canceladas.");
+
+  const updated = await PresentationRepository.transitionStatus(presentationId, "in_progress", {
+    status: "draft",
+    startedAt: null,
+    currentProjectId: null,
+    presentedProjectIds: [],
+  } as any);
+  if (!updated) throw new ConflictError("A apresentação já não está em andamento.");
+
+  const withFiles = await EvaluationModel.find({ presentationId, "attachments.0": { $exists: true } }).select("_id").lean().exec();
+  await Promise.allSettled(
+    withFiles.map((row) => attachmentStorageService.deleteByPrefix(evaluationAttachmentsPrefix(String(row._id)))),
+  );
+  await Promise.all([
+    EvaluationModel.deleteMany({ presentationId }).exec(),
+    PresentationProjectModel.updateMany({ presentationId }, { $set: { timer: null } }).exec(),
+  ]);
+  const actor = await userRepo.findUserByUid(uid);
+  emitPresentationCancelled(presentationId, { presentationName: doc.name, actorId: userId, actorName: actor?.name ?? null });
   return toPresentation(updated);
 };
 
@@ -394,7 +444,7 @@ export const presentationTurnService = async (
     .exec();
   if (!updated) throw new ConflictError("A vez mudou enquanto isso — recarregue para ver o projeto atual.");
   // Só o projeto da vez corre: o que saiu da vez tem o cronômetro pausado.
-  if (current) await pauseRunningPresentationTimers(presentationId, [current]);
+  if (current) await pauseRunningPresentationTimers(presentationId, { projectIds: [current] });
   emitPresentationChanged(presentationId, "turn");
   return toPresentation(updated);
 };
@@ -444,8 +494,7 @@ export const addParticipantsService = async (
     })),
   );
   if (!updated) throw new NotFoundError("Apresentação não encontrada.");
-  // Entraram com a apresentação em andamento: já ganham as avaliações de todos os pares projeto×form.
-  if (updated.status === "in_progress") await materializePresentationEvaluations(presentationId, ids);
+  // Entrar não cria avaliações: o participante avalia o que lhe for designado ou o que pegar dos vínculos abertos.
   return toPresentation(updated);
 };
 
@@ -466,6 +515,16 @@ export const removeParticipantService = async (
 
   const updated = await PresentationRepository.removeParticipant(presentationId, targetUserId);
   if (!updated) throw new NotFoundError("Apresentação não encontrada.");
+  // Deixa de avaliar os formulários para os quais foi designado; o que ficar sem ninguém volta a ser aberto.
+  const presentationOid = new Types.ObjectId(presentationId);
+  await PresentationProjectModel.updateMany(
+    { presentationId: presentationOid },
+    { $pull: { "formEvaluators.$[].evaluatorIds": new Types.ObjectId(targetUserId) } },
+  ).exec();
+  await PresentationProjectModel.updateMany(
+    { presentationId: presentationOid },
+    { $pull: { formEvaluators: { evaluatorIds: { $size: 0 } } } },
+  ).exec();
   return toPresentation(updated);
 };
 
@@ -477,6 +536,7 @@ export const PresentationService = {
   updatePresentationService,
   startPresentationService,
   finishPresentationService,
+  cancelPresentationService,
   presentationTurnService,
   deletePresentationService,
   addParticipantsService,

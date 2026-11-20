@@ -20,12 +20,6 @@ userRequestRouter.post(
   userRequestController.requestAccountValidation,
 );
 
-// POST /requests/project-evaluation       — solicitar avaliação de projeto
-userRequestRouter.post(
-  "/project-evaluation",
-  userRequestController.createProjectEvaluationRequest,
-);
-
 // GET  /requests/my                       — listar minhas solicitações
 userRequestRouter.get("/my", userRequestController.listMyRequests);
 

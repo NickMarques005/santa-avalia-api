@@ -8,6 +8,7 @@ import { ReportTemplateService } from "@domains/templates/report/services/report
 import { getReportStatusService, getReportPreviewService, getReportDownloadService, listReportsService, getReportCountsService, deleteReportService } from "../services/reportStatus.service";
 import { createReportShareService, listReportSharesService, revokeReportShareService } from "../services/reportShare.service";
 import { REPORT_LIST_ORIGINS, REPORT_LIST_SORTS, ReportListOrigin, ReportListSort } from "../repositories/report.repository";
+import { REPORT_CATALOG } from "../constants/reportCatalog.constants";
 import { REPORT_FORMATS, REPORT_TYPES, ReportFormatType, ReportType } from "@app-types/models/report.model.types";
 
 const parsePageLimit = (req: Request) => {
@@ -60,11 +61,15 @@ export const reportController = {
         return handleSuccess({ res, data: result, type: "report" });
     }),
 
+    /** Catálogo fixo (tipos e peças por contexto) — a tela de geração lê daqui, sem cópia no front. */
+    catalog: asyncHandler(async (_req: Request, res: Response) => handleSuccess({ res, data: REPORT_CATALOG, type: "report" })),
+
     list: asyncHandler(async (req: Request, res: Response) => {
         const { page, limit } = parsePageLimit(req);
         const result = await listReportsService({
             requesterUid: req.user!.uid,
             eventId: typeof req.query.eventId === "string" ? req.query.eventId : undefined,
+            presentationId: typeof req.query.presentationId === "string" ? req.query.presentationId : undefined,
             type: isReportType(req.query.type) ? req.query.type : undefined,
             format: isReportFormat(req.query.format) ? req.query.format : undefined,
             origin: isReportListOrigin(req.query.origin) ? req.query.origin : undefined,
@@ -81,6 +86,7 @@ export const reportController = {
         const result = await getReportCountsService({
             requesterUid: req.user!.uid,
             eventId: typeof req.query.eventId === "string" ? req.query.eventId : undefined,
+            presentationId: typeof req.query.presentationId === "string" ? req.query.presentationId : undefined,
         });
         return handleSuccess({ res, data: result, type: "report" });
     }),

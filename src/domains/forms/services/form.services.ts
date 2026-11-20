@@ -13,6 +13,10 @@ import { FormAssignmentService } from "@domains/formAssignments/services/formAss
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, userSafeMessage } from "@utils/errors";
+import { AcademicEventModel } from "@domains/events/models/event.model";
+import { isEventClosedStatus } from "@domains/projects/helpers/projectStatus.helper";
+import { PresentationProjectModel } from "@domains/presentations/models/presentation-project.model";
+import { loadPresentationForActor } from "@domains/presentations/helpers/presentationAccess.helper";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { withFormSnapshotUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
 import { createEntityFormatter } from "@utils/helpers/format/entityFormatter.helper";
@@ -37,11 +41,13 @@ import { checkEventPermission } from "@domains/events/helpers/checkEventPermissi
 import { FormTemplateRepository } from "@domains/templates/form/repositories/form-template.repository";
 import { Types } from "mongoose";
 import crypto from "crypto";
-import { resolveImageField, resolveFormSnapshotField, syncSectionImages, referenceSectionImages, referenceSingleImage } from "../helpers/syncSectionImages.helper";
+import { resolveImageField, resolveFormSnapshotField, syncSectionImages, referenceSectionImages, referenceSingleImage, referenceHeaderImages } from "../helpers/syncSectionImages.helper";
 import { normalizeFormSections } from "../helpers/normalizeFormContent.helper";
+import { canEditForm } from "../helpers/canEditForm.helper";
 import { collectFormFlowIssues, FlowIssueSection } from "../helpers/formFlowIssues.helper";
 import { collectQuestionConfigIssues, ConfigIssueQuestion } from "../helpers/questionConfigIssues.helper";
-import { AutoScoringIssueSection, collectAutoScoringIssues } from "../helpers/autoScoringIssues.helper";
+import { AutoScoringIssueSection, collectAutoScoringIssues, collectWeightDistributionIssues } from "../helpers/autoScoringIssues.helper";
+import { resolveMaxScore } from "@domains/evaluations/utils/scoring/gradeMode.helper";
 import {
   assertFormNotClosed,
   assertFormStructureEditable,
@@ -52,6 +58,7 @@ import { flushActiveFormDoc, syncFormDocLock } from "@resources/yjs/formYjsDoc";
 import { decrementAssetReference } from "@domains/assets/services/asset.service";
 import { extractImageIdsFromDocument } from "@domains/assets/helpers/extractImageIdsFromDocument.helper";
 import * as formBuilderPresenceStore from "@resources/socket/presence/formBuilderPresence.store";
+import type { FormEditingNowItem } from "@app-types/features/formBuilder/formBuilderPresence.types";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { releaseFormRevision } from "./formRevisionRelease";
 import { recordFormEdit } from "@domains/admin/services/usageRecorder.service";
@@ -93,18 +100,31 @@ const enrichWithProjects = async (items: Form[]): Promise<Form[]> => {
 };
 
 /**
- * Enriquece itens `type:"event"` com `responsesCount` (avaliações concluídas
- * do form, 1 aggregate pro lote). Só nas leituras de GESTÃO (listagem e
- * detalhe) — a leitura do Form Builder (`assertFormViewAccess`) não usa e não
- * paga a query. Forms `single` não têm avaliações: ficam sem o campo.
+ * Respostas de cada form = avaliações concluídas (internas ou externas/magic link — mesmo model) feitas pelo
+ * EVENTO ou pela APRESENTAÇÃO que usa o form, somando as cópias (`originFormId`) que as apresentações fazem dele.
+ * Descartadas ficam de fora. 2 queries pro lote.
+ */
+const countResponsesByForms = async (formIds: string[]): Promise<Map<string, number>> => {
+  if (formIds.length === 0) return new Map();
+  const copies = await FormRepository.findCopiesByOriginIds(formIds);
+  const originByCopy = new Map(copies.map((c) => [String(c._id), String(c.originFormId)]));
+  const countByForm = await EvaluationsRepository.countCompletedByForms([...formIds, ...originByCopy.keys()]);
+
+  const totals = new Map(formIds.map((id) => [id, countByForm.get(id) ?? 0]));
+  originByCopy.forEach((originId, copyId) => {
+    totals.set(originId, (totals.get(originId) ?? 0) + (countByForm.get(copyId) ?? 0));
+  });
+  return totals;
+};
+
+/**
+ * Enriquece os itens com `responsesCount` (ver `countResponsesByForms`). Só nas leituras de GESTÃO (listagem e
+ * detalhe) — a leitura do Form Builder (`assertFormViewAccess`) não usa e não paga a query.
  */
 const enrichWithResponsesCount = async (items: Form[]): Promise<Form[]> => {
-  const eventFormIds = items.filter((i) => i.type === "event").map((i) => i.id);
-  if (eventFormIds.length === 0) return items;
-  const countByForm = await EvaluationsRepository.countCompletedByForms(eventFormIds);
-  return items.map((item) =>
-    item.type === "event" ? { ...item, responsesCount: countByForm.get(item.id) ?? 0 } : item,
-  );
+  if (items.length === 0) return items;
+  const countByForm = await countResponsesByForms(items.map((i) => i.id));
+  return items.map((item) => ({ ...item, responsesCount: countByForm.get(item.id) ?? 0 }));
 };
 
 /** Join de gestão: projetos vinculados + quantidade de respostas. */
@@ -179,9 +199,11 @@ type ListOpts = {
   limit?: number;
   ids?: string[] | null;
   editorId?: string | null;
+  withOpenRevision?: boolean | null;
   visibleTo?: { ownerId: string; eventIds: string[] } | null;
   publicOnly?: boolean | null;
   ownerIdOrEventIds?: { ownerId: string | null; eventIds: string[] } | null;
+  workedBy?: { ownerId: string; eventIds: string[] } | null;
   excludeId?: string | null;
 };
 
@@ -298,13 +320,30 @@ export const listFormsService = async ({
   limit = 10,
   ids = null,
   editorId = null,
+  withOpenRevision = null,
   visibleTo = null,
   publicOnly = null,
   ownerIdOrEventIds = null,
+  workedBy = null,
   excludeId = null,
 }: ListOpts): Promise<ListResult> => {
   const skip = (page - 1) * limit;
-  const baseOpts = { search, type, eventId, eventIds, ownerId, status, visibility, needsAttention, ids, editorId, visibleTo, publicOnly, ownerIdOrEventIds, excludeId };
+  const baseOpts = { search, type, eventId, eventIds, ownerId, status, visibility, needsAttention, ids, editorId, withOpenRevision, visibleTo, publicOnly, ownerIdOrEventIds, workedBy, excludeId };
+
+  // "Mais respostas": a contagem não é campo do Form — ordena em memória, como "mostFields".
+  if (sort === "most_responses") {
+    const all = await FormRepository.findAllForComputedSort(baseOpts);
+    const counts = await countResponsesByForms(all.map((f) => String(f._id)));
+    const sorted = [...all].sort((a, b) => (counts.get(String(b._id)) ?? 0) - (counts.get(String(a._id)) ?? 0));
+    const total = sorted.length;
+    return {
+      items: await enrichForManagement(sorted.slice(skip, skip + limit).map((f) => fmt<Form>(f))),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
 
   if (sort === "mostFields") {
     const all = await FormRepository.findAllForComputedSort(baseOpts);
@@ -376,7 +415,9 @@ const enrichWithCreatedBy = async <T extends { createdBy?: string | null }>(
  * `all` = públicos ou meus; `mine` = tudo que sou dono (avulso e de evento); `individual` = só os avulsos meus (usado ao
  * escolher um form para o evento); `project` = forms dos eventos de que participo; `public` = públicos publicados de qualquer dono.
  */
-type MyFormsScope = "individual" | "project" | "all" | "mine" | "public";
+// `worked` = os meus + os de evento que já editei (aba Recentes do builder); não tem contagem própria nos `counts`.
+type MyFormsScope = "individual" | "project" | "all" | "mine" | "public" | "worked";
+type MyFormsCountScope = Exclude<MyFormsScope, "worked">;
 
 type ListMyFormsOpts = {
   uid: string;
@@ -392,7 +433,16 @@ type ListMyFormsOpts = {
    * apenas estar no mesmo evento. Ignorado nos demais escopos.
    */
   editedByMe?: boolean;
+  /** Filtro "Sendo editados agora": só forms que o usuário editou com OUTRAS pessoas editando agora (toast "Ver"). */
+  editingNow?: boolean;
+  /** Com `status: "draft"`: inclui os publicados com revisão aberta. */
+  withOpenRevision?: boolean;
+  /** Tira um form do resultado (o que está aberto no builder). */
+  excludeFormId?: string | null;
 };
+
+/** Id que nunca existe: `ids: []` no repositório significa "sem filtro", e o filtro vazio precisa listar nada. */
+const NO_MATCH_ID = "000000000000000000000000";
 
 /**
  * Agrega os 3 escopos de "Meus Formulários" (RDN Fase G, 2.2):
@@ -415,7 +465,10 @@ export const listMyFormsService = async ({
   page = 1,
   limit = 10,
   editedByMe = false,
-}: ListMyFormsOpts): Promise<ListResult & { counts: Record<MyFormsScope, number>; statusCounts: Record<"draft" | "published" | "archived" | "closed", number> }> => {
+  editingNow = false,
+  withOpenRevision = false,
+  excludeFormId = null,
+}: ListMyFormsOpts): Promise<ListResult & { counts: Record<MyFormsCountScope, number>; statusCounts: Record<"draft" | "published" | "archived" | "closed", number> }> => {
   const requesterOid = await resolveUserObjectId(uid);
   const ownerId = requesterOid ? String(requesterOid) : uid;
   const eventIds = requesterOid ? await findEventIdsForMember(requesterOid) : [];
@@ -426,10 +479,16 @@ export const listMyFormsService = async ({
     all: { visibleTo: { ownerId, eventIds } },
     mine: { ownerId },
     public: { publicOnly: true },
+    worked: { workedBy: { ownerId, eventIds } },
   };
 
+  const editingNowIds = editingNow ? (await getFormsEditingNowService(uid)).map((item) => item.formId) : null;
+  const activeOpts: ListOpts = editingNowIds
+    ? { ...scopedOpts[scope], ids: editingNowIds.length ? editingNowIds : [NO_MATCH_ID] }
+    : scopedOpts[scope];
+
   const [activeResult, individualCount, projectCount, allCount, mineCount, publicCount, statusCounts] = await Promise.all([
-    listFormsService({ ...scopedOpts[scope], search, status, sort, page, limit }),
+    listFormsService({ ...activeOpts, search, status, sort, page, limit, withOpenRevision, excludeId: excludeFormId }),
     FormRepository.count({ type: "single", ownerId }),
     FormRepository.count({ type: "event", eventIds }),
     FormRepository.count({ visibleTo: { ownerId, eventIds } }),
@@ -624,23 +683,38 @@ export const getFormByIdService = async (id: string): Promise<Form> => {
 };
 
 /**
- * Forms `single` nunca aparecem em contexto de outro usuário — só o dono
- * acessa (ler/editar/publicar/arquivar/restaurar/duplicar/deletar). Forms
- * `event` não passam por aqui: a permissão já é garantida pelo middleware
- * de rota (`requireEventPermission`/`loadEvent`), igual Discipline/Project.
+ * Escrita pelas rotas `/forms/:id` (editar/publicar/arquivar/restaurar/duplicar/deletar/aplicar template). Vale para
+ * TODO tipo — o builder salva forms de evento por aqui também: `single` → dono; `event` → `canManageResources` no
+ * evento; cópia de apresentação → ninguém (só os serviços da apresentação a ajustam). Ver `canEditForm`.
  */
-export const assertSingleFormOwnership = async (
+export const assertCanEditForm = async (
   formId: string,
   requesterUid: string,
 ): Promise<Form> => {
   const form = await getFormByIdService(formId);
-  if (form.type === "single") {
-    const requesterOid = await resolveUserObjectId(requesterUid);
-    if (!requesterOid || form.ownerId !== String(requesterOid)) {
-      throw new ForbiddenError("Você não tem permissão para acessar este formulário.");
-    }
+  const requesterOid = await resolveUserObjectId(requesterUid);
+  if (!requesterOid || !(await canEditForm(form, { uid: requesterUid, userId: String(requesterOid) }))) {
+    throw new ForbiddenError(
+      form.type === "presentation"
+        ? "Este formulário é a cópia usada numa apresentação — edite o original na biblioteca."
+        : "Você não tem permissão para editar este formulário.",
+    );
   }
   return form;
+};
+
+/**
+ * Rotas genéricas `/forms/:id/*` com form de evento: mesma trava do `requireEventOpen` das rotas do evento —
+ * evento encerrado/cancelado não aceita mudança nos formulários (sem isso, a rota genérica pulava a regra).
+ */
+export const assertFormEventOpen = async (form: Pick<Form, "type" | "eventId">): Promise<void> => {
+  if (form.type !== "event" || !form.eventId) return;
+  const event = await AcademicEventModel.findById(form.eventId).select({ status: 1 }).lean().exec();
+  const status = (event as { status?: string } | null)?.status;
+  if (isEventClosedStatus(status)) {
+    const reason = status === "cancelled" ? "cancelado" : "encerrado";
+    throw new ConflictError(`O evento foi ${reason} — não é possível alterar projetos, formulários ou disciplinas.`, "EVENT_CLOSED");
+  }
 };
 
 /**
@@ -652,20 +726,37 @@ export const assertSingleFormOwnership = async (
  * pode ter setado a visibilidade antes de publicar). `private` (ou
  * visibility ausente), rascunho de outro dono, e não-dono: 404, não 403 —
  * não vazamos a existência do form, mesmo padrão de `assertTemplatePermission`
- * (view). Forms `event` não têm visibilidade — sempre retornados, a
- * permissão de leitura já é garantida pelo middleware de rota do evento.
+ * (view). Form `event`: só membro do evento (mesma regra do Yjs). Cópia de apresentação: só quem vê a
+ * apresentação (criador, participante, admin). Fora disso, 404 também.
  */
 export const assertFormViewAccess = async (
   formId: string,
   requesterUid: string,
 ): Promise<Form> => {
   const form = await getFormByIdService(formId);
-  if (form.type !== "single") {
+  const requesterOid = await resolveUserObjectId(requesterUid);
+
+  if (form.type === "event") {
+    const isMember =
+      !!requesterOid &&
+      !!form.eventId &&
+      !!(await AcademicEventModel.exists({ _id: form.eventId, memberIds: requesterOid, isDeleted: { $ne: true } }));
+    if (!isMember) throw new NotFoundError("Formulário não encontrado.");
     const [enriched] = await enrichWithProjects([form]);
     return enriched;
   }
 
-  const requesterOid = await resolveUserObjectId(requesterUid);
+  if (form.type === "presentation") {
+    const link = await PresentationProjectModel.findOne({ formIds: form.id }).select("presentationId").lean().exec();
+    if (!link) throw new NotFoundError("Formulário não encontrado.");
+    try {
+      await loadPresentationForActor(requesterUid, String(link.presentationId), "view");
+    } catch {
+      throw new NotFoundError("Formulário não encontrado.");
+    }
+    return form;
+  }
+
   const isOwner = !!requesterOid && form.ownerId === String(requesterOid);
   if (isOwner) return form;
 
@@ -738,7 +829,7 @@ export const updateFormService = async (
     // Shape solto por design (mesmo padrão de `settings`) — a validação real
     // de estrutura é feita pelo schema Mongoose (`formSectionSchema`) no updateById.
     sections?: Record<string, unknown>[];
-    formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null } | null;
+    formSnapshot?: { url: string; imageId: string | null; contentHash?: string | null; sourceHash?: string | null } | null;
   },
   updatedBy?: string,
 ): Promise<Form> => {
@@ -807,7 +898,12 @@ export const updateFormService = async (
     const current = await FormRepository.findById(id);
     payload.formSnapshot = await resolveFormSnapshotField(
       current?.formSnapshot
-        ? { url: current.formSnapshot.url, imageId: current.formSnapshot.imageId ?? null, contentHash: current.formSnapshot.contentHash ?? null }
+        ? {
+            url: current.formSnapshot.url,
+            imageId: current.formSnapshot.imageId ?? null,
+            contentHash: current.formSnapshot.contentHash ?? null,
+            sourceHash: current.formSnapshot.sourceHash ?? null,
+          }
         : null,
       rawSnapshot ?? null,
     );
@@ -998,28 +1094,11 @@ export const duplicateFormService = async (
   // incrementado (ver AssetService). Excluir a imagem (ou o form) de um
   // lado só decrementa a contagem, nunca apaga o Cloudinary enquanto o
   // outro lado (original ou cópia) ainda referenciar.
-  const [duplicatedSections, duplicatedBanner, duplicatedReference, duplicatedSnapshot] = await Promise.all([
+  const [duplicatedSections, header, duplicatedSnapshot] = await Promise.all([
     referenceSectionImages(source.sections as IFormSection[] | undefined),
-    referenceSingleImage(
-      { url: source.header?.bannerUrl, imageId: source.header?.bannerImageId },
-      "form-banner",
-    ),
-    referenceSingleImage(
-      { url: source.header?.imageReferenceUrl, imageId: source.header?.imageReferenceImageId },
-      "form-reference",
-    ),
+    source.header ? referenceHeaderImages<IFormHeader>(source.header) : undefined,
     referenceSingleImage(source.formSnapshot, "form-screenshot"),
   ]);
-
-  const header: IFormHeader | undefined = source.header
-    ? {
-        ...source.header,
-        bannerUrl: duplicatedBanner?.url,
-        bannerImageId: duplicatedBanner?.imageId ?? null,
-        imageReferenceUrl: duplicatedReference?.url,
-        imageReferenceImageId: duplicatedReference?.imageId ?? null,
-      }
-    : undefined;
 
   const created = await FormRepository.create({
     title: title ?? `${source.title} (cópia)`,
@@ -1082,6 +1161,14 @@ export const assertFormPublishable = (form: { sections?: IFormSection[] | null; 
       throw new BadRequestError(
         `Defina os pontos das opções/células antes de publicar. Perguntas com pontuação automática sem pontos: ${scoringIssues.join(", ")}.`,
       );
+    }
+    // Pesos que não fecham (ex.: pergunta movida sem redistribuir): a nota sairia distorcida entre seções/perguntas.
+    const weightIssues = collectWeightDistributionIssues(
+      form.sections as unknown as Parameters<typeof collectWeightDistributionIssues>[0],
+      resolveMaxScore(form as Parameters<typeof resolveMaxScore>[0]),
+    );
+    if (weightIssues.length > 0) {
+      throw new BadRequestError(`Ajuste a pontuação antes de publicar: ${weightIssues.join(" ")}`);
     }
   }
 };
@@ -1305,7 +1392,7 @@ const generateViewToken = () => crypto.randomBytes(32).toString("hex");
  * se já existe `viewToken`, retorna o mesmo (idempotente); senão gera e persiste.
  */
 export const getOrCreateViewLinkService = async (id: string, requesterUid: string): Promise<string> => {
-  const form = await assertSingleFormOwnership(id, requesterUid);
+  const form = await assertCanEditForm(id, requesterUid);
   if (form.type !== "single") {
     throw new BadRequestError("Link de visualização só é suportado para formulários individuais.");
   }
@@ -1319,7 +1406,7 @@ export const getOrCreateViewLinkService = async (id: string, requesterUid: strin
 
 /** Sempre gera um token novo, mesmo se já existir um (invalida o link anterior). */
 export const regenerateViewLinkService = async (id: string, requesterUid: string): Promise<string> => {
-  const form = await assertSingleFormOwnership(id, requesterUid);
+  const form = await assertCanEditForm(id, requesterUid);
   if (form.type !== "single") {
     throw new BadRequestError("Link de visualização só é suportado para formulários individuais.");
   }
@@ -1330,7 +1417,7 @@ export const regenerateViewLinkService = async (id: string, requesterUid: string
 };
 
 export const revokeViewLinkService = async (id: string, requesterUid: string): Promise<void> => {
-  await assertSingleFormOwnership(id, requesterUid);
+  await assertCanEditForm(id, requesterUid);
   const updated = await FormRepository.unsetViewToken(id);
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
 };
@@ -1361,7 +1448,7 @@ export const attachFormToEventsService = async (
   eventIds: string[],
   requesterUid: string,
 ): Promise<AttachToEventResult[]> => {
-  await assertSingleFormOwnership(formId, requesterUid);
+  await assertCanEditForm(formId, requesterUid);
 
   return Promise.all(
     eventIds.map(async (eventId): Promise<AttachToEventResult> => {
@@ -1388,6 +1475,72 @@ const countDraftForms = () => FormRepository.count({ status: "draft" });
  * `openDraftsCount` é global ("de qualquer avaliador", já era essa a
  * descrição no frontend) — não filtra por `uid`.
  */
+const PRESENCE_MAX_IDS = 100;
+
+type PresenceAccessForm = Awaited<ReturnType<typeof FormRepository.findPresenceAccess>>[number];
+
+/** Dono, criador ou já editou (editorIds). */
+const isFormRelatedToUser = (form: PresenceAccessForm, userId: string): boolean =>
+  String(form.ownerId) === userId ||
+  String(form.createdBy) === userId ||
+  (form.editorIds ?? []).some((id) => String(id) === userId);
+
+/**
+ * Quem pode ver quem está editando um form: quem tem relação com ele (dono/criador/editor) e, se for form de
+ * evento, continua membro do evento — mesma regra das listas de Meus Formulários / Recursos do evento.
+ */
+const loadPresenceAccess = async (uid: string, formIds: string[]) => {
+  const ids = [...new Set(formIds.filter((id) => Types.ObjectId.isValid(id)))].slice(0, PRESENCE_MAX_IDS);
+  const userOid = ids.length ? await resolveUserObjectId(uid) : null;
+  if (!userOid) return { userId: null, forms: [] as PresenceAccessForm[], memberEvents: new Set<string>() };
+  const [forms, memberEventIds] = await Promise.all([
+    FormRepository.findPresenceAccess(ids),
+    findEventIdsForMember(userOid),
+  ]);
+  return { userId: String(userOid), forms, memberEvents: new Set(memberEventIds) };
+};
+
+const isEventFormOfMember = (form: PresenceAccessForm, memberEvents: Set<string>): boolean =>
+  form.type === "event" && !!form.eventId && memberEvents.has(String(form.eventId));
+
+/** Ids (dentre `formIds`) cuja presença o usuário pode ver. Usado pelo REST e pela assinatura via socket. */
+export const filterPresenceVisibleFormIds = async (uid: string, formIds: string[]): Promise<string[]> => {
+  const { userId, forms, memberEvents } = await loadPresenceAccess(uid, formIds);
+  if (!userId) return [];
+  return forms
+    .filter((form) =>
+      form.type === "event" ? isEventFormOfMember(form, memberEvents) : isFormRelatedToUser(form, userId),
+    )
+    .map((form) => String(form._id));
+};
+
+/** GET /forms/presence — `{ [formId]: actors[] }` só dos forms visíveis ao usuário. */
+export const getFormsPresenceService = async (uid: string, formIds: string[]) => {
+  const visible = await filterPresenceVisibleFormIds(uid, formIds);
+  return Object.fromEntries(visible.map((id) => [id, formBuilderPresenceStore.getActors(id)]));
+};
+
+/** GET /forms/presence/editing-now — forms que o usuário editou e que têm OUTRAS pessoas editando agora. */
+export const getFormsEditingNowService = async (uid: string): Promise<FormEditingNowItem[]> => {
+  const activeIds = formBuilderPresenceStore.getActiveFormIds();
+  if (activeIds.length === 0) return [];
+  const { userId, forms, memberEvents } = await loadPresenceAccess(uid, activeIds);
+  if (!userId) return [];
+  return forms
+    .filter(
+      (form) =>
+        isFormRelatedToUser(form, userId) && (form.type !== "event" || isEventFormOfMember(form, memberEvents)),
+    )
+    .map((form) => ({
+      formId: String(form._id),
+      title: form.title,
+      type: form.type,
+      eventId: form.eventId ? String(form.eventId) : null,
+      actors: formBuilderPresenceStore.getActors(String(form._id)).filter((actor) => actor.id !== userId),
+    }))
+    .filter((item) => item.actors.length > 0);
+};
+
 export const getFormBuilderStatsService = async (_uid: string) => {
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
@@ -1490,7 +1643,8 @@ export const FormService = {
   listImportableEventFoldersService,
   listFormItemsForImportService,
   getFormByIdService,
-  assertSingleFormOwnership,
+  assertCanEditForm,
+  assertFormEventOpen,
   assertFormViewAccess,
   assertEventFormOwnership,
   getFormDetailService,
@@ -1507,6 +1661,8 @@ export const FormService = {
   restoreFormService,
   attachFormToEventsService,
   getFormBuilderStatsService,
+  getFormsPresenceService,
+  getFormsEditingNowService,
   getFormsOverviewService,
   getOrCreateViewLinkService,
   regenerateViewLinkService,

@@ -23,7 +23,9 @@ import eventPublicRoutes from "../routes/public/event.public.routes";
 import projectPublicRoutes from "../routes/public/project.public.routes";
 import searchPublicRoutes from "../routes/public/search.public.routes";
 import evaluationPublicRoutes from "../routes/public/evaluation.public.routes";
+import contactPublicRoutes from "../routes/public/contact.public.routes";
 import searchRoutes from "@domains/search/routes/search.routes";
+import homeRoutes from "@domains/home/routes/home.routes";
 
 // Integrações com serviços externos
 import googleFormsIntegrationRoutes from "@domains/integrations/routes/googleFormsIntegration.routes";
@@ -73,6 +75,7 @@ export const routesRegistry: {
   { path: "/tasks", router: taskRoutes, label: "Tarefas" },
   { path: "/activities", router: activityRoutes, label: "Atividades" },
   { path: "/search", router: searchRoutes, label: "Busca global (logado)" },
+  { path: "/home", router: homeRoutes, label: "Home do usuário" },
   // Sem auth — magic link público (RDN Relatórios §10). TEM que vir ANTES de
   // "/reports": esse router aplica `isAuthenticatedMiddleware` em tudo que
   // casa com o prefixo, então montado depois ele devolveria 401 pra qualquer
@@ -85,5 +88,6 @@ export const routesRegistry: {
   { path: "/public/projects", router: projectPublicRoutes, label: "Projetos (área pública)" },
   { path: "/public/search", router: searchPublicRoutes, label: "Busca (área pública)" },
   { path: "/public/evaluations", router: evaluationPublicRoutes, label: "Avaliação externa (magic link)" },
+  { path: "/public/contact", router: contactPublicRoutes, label: "Ajuda → Contato" },
   { path: "/reports", router: reportRoutes, label: "Relatórios" },
 ];

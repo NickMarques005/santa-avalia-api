@@ -4,7 +4,10 @@ import { IProjectGroupMember } from "@app-types/models/project.model.types";
 import { CompactDisciplineLink, Project } from "@app-types/features/project/project.types";
 import { ProjectRepository } from "../repositories/project.repository";
 import { loadProjectStatusResolver } from "./projectStatus.service";
-import { CreateProjectInput, UpdateProjectInput } from "../dtos/project.dto";
+import { CreateProjectInput, ImportProjectsInput, UpdateProjectInput } from "../dtos/project.dto";
+import { ProjectModel } from "../models/project.model";
+import { ImportProjectsResult, runProjectImport } from "../helpers/importProjects.helper";
+import { buildAccentInsensitivePattern } from "@utils/helpers/search/accentInsensitiveRegex.helper";
 import * as userRepo from "@domains/users/repositories/user.repository";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { objectStorageService } from "@resources/storage/services/objectStorage.service";
@@ -105,7 +108,11 @@ const createWithUniqueSlug = async (data: Parameters<typeof ProjectRepository.cr
   }
 };
 
-export const createProjectService = async (opts: CreateOpts): Promise<Project> => {
+export const createProjectService = async (
+  opts: CreateOpts,
+  // lote (importação): o chamador grava 1 EventActivity e checa as tarefas principais uma vez só
+  bulk = false,
+): Promise<Project> => {
   const { name, description, groupMembers, disciplineIds, eventId, createdBy } = opts;
 
   if (!Types.ObjectId.isValid(eventId)) throw new BadRequestError("eventId inválido.");
@@ -113,11 +120,12 @@ export const createProjectService = async (opts: CreateOpts): Promise<Project> =
   // Resolve createdBy: Firebase UID → MongoDB ObjectId
   const createdByOid = await resolveUserObjectId(createdBy);
 
-  // Evita duplicidade por (eventId + name) — complementa o índice único do modelo
-  const existing = await ProjectRepository.findPaged({ eventId, page: 1, limit: 1 });
-  const duplicate = existing.items.some(
-    (p) => (p as any).name?.toLowerCase() === name.toLowerCase(),
-  );
+  // Duplicidade por (eventId + name) ignorando acento/caixa — o índice único só barra o nome idêntico
+  const duplicate = await ProjectModel.exists({
+    eventId,
+    isDeleted: false,
+    name: { $regex: `^\\s*${buildAccentInsensitivePattern(name)}\\s*$`, $options: "i" },
+  });
   if (duplicate) throw new ConflictError("Já existe um projeto com esse nome neste evento.");
 
   const disciplineOids = (disciplineIds ?? []).map((id) => new Types.ObjectId(id));
@@ -156,10 +164,40 @@ export const createProjectService = async (opts: CreateOpts): Promise<Project> =
   });
 
   const projectOut = fmt<Project>(created);
-  notifyProjectChange(projectOut, createdBy, "project_created", "project-created", `Projeto ${bold(projectOut.name)} foi criado.`);
+  notifyProjectChange(projectOut, createdBy, "project_created", "project-created", `Projeto ${bold(projectOut.name)} foi criado.`, {
+    skipActivity: bulk,
+  });
   // resources (EventMainTask) pode ter virado true com essa criação.
-  checkAndNotifyMainTaskProgress(projectOut.eventId, createdBy);
+  if (!bulk) checkAndNotifyMainTaskProgress(projectOut.eventId, createdBy);
   return projectOut;
+};
+
+/** Importação CSV de projetos do evento — ver runProjectImport; projeto nasce rascunho como no create. */
+export const importProjectsService = async (
+  eventId: string,
+  items: ImportProjectsInput["items"],
+  createdBy: string,
+): Promise<ImportProjectsResult> => {
+  const existing = await ProjectModel.find({ eventId, isDeleted: false }).select("name").lean();
+  const result = await runProjectImport({
+    items,
+    existingNames: existing.map((p) => p.name),
+    owner: { eventId },
+    createdBy,
+    create: (item, disciplineIds) => createProjectService({ ...item, disciplineIds, eventId, createdBy }, true),
+  });
+
+  if (result.created.length > 0) {
+    await recordBulkActivity(
+      eventId,
+      createdBy,
+      "project-created",
+      "project",
+      buildBulkActivityMessage(result.created.length, "projeto", "projetos", "criado", "criados"),
+    );
+    checkAndNotifyMainTaskProgress(eventId, createdBy);
+  }
+  return result;
 };
 
 export const getProjectByIdService = async (id: string): Promise<Project> => {
@@ -821,6 +859,7 @@ export const linkDisciplineService = async (
 
 export const ProjectService = {
   createProjectService,
+  importProjectsService,
   getProjectByIdService,
   assertProjectBelongsToEvent,
   getProjectDetailService,

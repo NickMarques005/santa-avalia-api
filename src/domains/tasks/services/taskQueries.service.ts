@@ -134,21 +134,35 @@ export const listEventScopedTasksService = async (
 };
 
 // ---- GET /tasks/assigned ----
-export type AssignedListOpts = { page?: number; limit?: number; status?: TaskStatusFilterValue };
+export type AssignedListOpts = { page?: number; limit?: number; status?: TaskStatusFilterValue; recentDoneDays?: number };
+
+// Checklist sem nada aberto nem concluído no recorte: em vez de zerar, mostra as últimas concluídas.
+const CHECKLIST_FALLBACK_LIMIT = 5;
 
 export const listAssignedTasksService = async (
   actorUid: string,
   opts: AssignedListOpts,
-): Promise<PagedResult<AssignedTaskItemData>> => {
-  const { page = 1, limit = 20, status } = opts;
+): Promise<PagedResult<AssignedTaskItemData> & { fallback?: "recentDone" }> => {
+  const { page = 1, limit = 20, status, recentDoneDays } = opts;
   const actorObjectId = await resolveActorObjectId(actorUid);
   if (!actorObjectId) return emptyPage(page, limit);
 
   const skip = (page - 1) * limit;
-  const [rawItems, total] = await Promise.all([
-    TaskRepository.findAssignedLean({ assigneeId: actorObjectId, status, skip, limit }),
-    TaskRepository.countAssigned({ assigneeId: actorObjectId, status }),
+  let [rawItems, total] = await Promise.all([
+    TaskRepository.findAssignedLean({ assigneeId: actorObjectId, status, recentDoneDays, skip, limit }),
+    TaskRepository.countAssigned({ assigneeId: actorObjectId, status, recentDoneDays }),
   ]);
+
+  const useFallback = !!recentDoneDays && total === 0 && page === 1 && (!status || status === "all");
+  if (useFallback) {
+    rawItems = await TaskRepository.findAssignedLean({
+      assigneeId: actorObjectId,
+      status: "done",
+      latestFirst: true,
+      limit: CHECKLIST_FALLBACK_LIMIT,
+    });
+    total = rawItems.length;
+  }
 
   const items: AssignedTaskItemData[] = rawItems.map((d) => ({
     id: String(d._id),
@@ -159,7 +173,14 @@ export const listAssignedTasksService = async (
     completed: d.status === "done" || d.status === "cancelled",
   }));
 
-  return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
+  return {
+    items,
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    ...(useFallback && items.length > 0 ? { fallback: "recentDone" as const } : {}),
+  };
 };
 
 // ---- GET /tasks/urgent ----

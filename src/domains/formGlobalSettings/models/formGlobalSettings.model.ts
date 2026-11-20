@@ -8,6 +8,7 @@ const FormGlobalSettingsSchema = new Schema<FormGlobalSettingsDocument>(
     autoVersioningEnabled: { type: Boolean, required: true, default: true },
     defaultQuestionsRequired: { type: Boolean, required: true, default: false },
     confirmBeforeDeleteQuestion: { type: Boolean, required: true, default: false },
+    formSessionOnExit: { type: String, required: true, default: "ask", enum: ["ask", "keep", "close"] },
     defaultThemeColor: {
       type: String,
       default: null,

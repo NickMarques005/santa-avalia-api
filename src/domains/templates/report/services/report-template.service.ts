@@ -1,7 +1,7 @@
 import { ReportTemplateRepository } from "../repositories/report-template.repository";
 import { ReportTemplate } from "@app-types/features/reportTemplate/reportTemplate.types";
 import { TemplateVisibility } from "@app-types/features/template/template.types";
-import { ReportFormatType, ReportType } from "@app-types/models/report.model.types";
+import { ReportContext, ReportFormatType, ReportType } from "@app-types/models/report.model.types";
 import { ConflictError, NotFoundError, userSafeMessage } from "@utils/errors";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { assertTemplatePermission } from "@domains/templates/shared/templatePermission.helper";
@@ -29,6 +29,7 @@ export const createReportTemplateService = async (
     title: input.title,
     description: input.description ?? "",
     templateType: "report",
+    context: input.context ?? "event",
     reportType: input.reportType,
     format: input.format,
     blocks: input.blocks,
@@ -47,6 +48,7 @@ export const createReportTemplateService = async (
 export const listReportTemplatesService = async ({
   search = "",
   tags,
+  context,
   reportType,
   format,
   requesterId = null,
@@ -59,6 +61,7 @@ export const listReportTemplatesService = async ({
 }: {
   search?: string;
   tags?: string[] | null;
+  context?: ReportContext | null;
   reportType?: ReportType | null;
   format?: ReportFormatType | null;
   requesterId?: string | null;
@@ -74,7 +77,7 @@ export const listReportTemplatesService = async ({
   const skip = (safePage - 1) * safeLimit;
 
   const requesterOidStr = await resolveActorId(requesterId);
-  const sharedFindOpts = { search, tags, reportType, format, requesterId: requesterOidStr, isAdmin, includeArchived };
+  const sharedFindOpts = { search, tags, context, reportType, format, requesterId: requesterOidStr, isAdmin, includeArchived };
 
   const [rawItems, total, allCount, mineCount] = await Promise.all([
     ReportTemplateRepository.findPaged({ ...sharedFindOpts, ownership, sort, skip, limit: safeLimit }),
@@ -123,6 +126,7 @@ export const updateReportTemplateService = async (
   // Valida o resultado MESCLADO (trocar o tipo com peças do tipo antigo é erro, não limpeza silenciosa).
   const has = (key: keyof UpdateReportTemplateInput) => Object.prototype.hasOwnProperty.call(updates, key);
   assertReportTemplateConfig({
+    context: updates.context ?? template.context,
     reportType: updates.reportType ?? template.reportType,
     blocks: has("blocks") ? updates.blocks : template.blocks,
     blockParams: has("blockParams") ? updates.blockParams : template.blockParams,
@@ -243,6 +247,7 @@ export const duplicateReportTemplateService = async (id: string, actorUid: strin
     title: `${original.title} (cópia)`.slice(0, 120),
     description: original.description ?? "",
     templateType: "report",
+    context: original.context,
     reportType: original.reportType,
     format: original.format,
     blocks: original.blocks,

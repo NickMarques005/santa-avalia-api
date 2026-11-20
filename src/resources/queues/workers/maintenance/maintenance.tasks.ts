@@ -7,7 +7,6 @@ import { anonymizeDeletedUsersProcessor } from "../system/anonymizeDeletedUsers/
 import { cleanupDesyncedAccountsProcessor } from "../system/cleanupDesyncedAccounts/cleanupDesyncedAccounts.processor";
 import { cleanupExpiredEventInvitationsProcessor } from "../system/cleanupExpiredEventInvitations/cleanupExpiredEventInvitations.processor";
 import { sampleSystemHealthProcessor } from "../system/sampleSystemHealth/sampleSystemHealth.processor";
-import { checkReportSchedulesProcessor } from "../reports/checkReportSchedules/checkReportSchedules.processor";
 import { cleanupEphemeralReportsProcessor } from "../reports/cleanupEphemeralReports/cleanupEphemeralReports.processor";
 import { cleanupExpiredReportRecordsProcessor } from "../reports/cleanupExpiredReportRecords/cleanupExpiredReportRecords.processor";
 import { purgeTrashedReportsProcessor } from "../reports/purgeTrashedReports/purgeTrashedReports.processor";
@@ -17,9 +16,12 @@ import { cleanupExpiredShareLinksProcessor } from "../reports/cleanupExpiredShar
  * Tarefas periódicas de manutenção compartilham uma única fila: cada Worker do BullMQ prende uma conexão bloqueante
  * do Redis, e tarefas que rodam de minuto em minuto até uma vez por dia não justificam uma conexão cada.
  * Continuam no BullMQ (e não no loop em processo) porque o scheduler garante uma única execução por horário no
- * cluster — `check-report-schedules` rodando em cada instância duplicaria relatórios agendados.
+ * cluster — uma limpeza rodando em cada instância faria o mesmo trabalho N vezes.
  */
 export const MAINTENANCE_QUEUE_NAME = "maintenance";
+
+/** Tarefas que saíram: o scheduler delas ainda pode estar no Redis e é removido ao reafirmar os demais. */
+export const RETIRED_MAINTENANCE_TASKS = ["check-report-schedules"] as const;
 
 export interface MaintenanceTaskDefinition {
   /** Id do scheduler e nome do job — o worker despacha por ele. */
@@ -31,7 +33,6 @@ export interface MaintenanceTaskDefinition {
 
 export const MAINTENANCE_TASKS: readonly MaintenanceTaskDefinition[] = [
   { name: "sample-system-health", pattern: "* * * * *", processor: sampleSystemHealthProcessor },
-  { name: "check-report-schedules", pattern: "*/5 * * * *", processor: checkReportSchedulesProcessor },
   { name: "cleanup-expired-event-invitations", pattern: "0 * * * *", processor: cleanupExpiredEventInvitationsProcessor },
   // De hora em hora: vídeos têm janela de graça de 1h; imagens seguem em 7 dias (ver processor).
   { name: "cleanup-pending-deletion-assets", pattern: "0 * * * *", processor: cleanupPendingDeletionAssetsProcessor },

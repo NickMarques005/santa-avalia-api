@@ -1,3 +1,5 @@
+import type { IPresentationSettings } from "@app-types/models/presentation.model.types";
+
 /**
  * Resultado da apresentação — função PURA (sem Mongo), fácil de testar.
  *
@@ -52,13 +54,29 @@ const mean = (values: number[]) => (values.length ? values.reduce((sum, v) => su
 /** Percentual (0–100) na escala da apresentação (0–maxGrade). */
 export const percentageToScale = (percentage: number, maxGrade = 10) => round2((percentage * maxGrade) / 100);
 
-/** Média ponderada com renormalização; `null` (sem pesos) ou soma zero = média simples. */
-const projectGrade = (forms: ProjectFormResult[], weights: Map<string, number> | null) => {
-  const graded = forms.filter((f) => f.grade !== null) as (ProjectFormResult & { grade: number })[];
-  if (graded.length === 0) return null;
+/**
+ * Quanto cada formulário COM nota pesa na nota do projeto (frações que somam 1). Com pesos: peso ÷ soma dos pesos dos
+ * forms com nota (renormaliza); sem pesos (ou soma zero): partes iguais = média simples. Form sem nota fica fora do mapa.
+ * `weighted` diz se a conta usou os pesos — a planilha mostra isso por projeto.
+ */
+export const formSharesOf = (
+  forms: Pick<ProjectFormResult, "formId" | "grade">[],
+  weights: Map<string, number> | null,
+): { shares: Map<string, number>; weighted: boolean } => {
+  const graded = forms.filter((f) => f.grade !== null);
   const totalWeight = weights ? graded.reduce((sum, f) => sum + (weights.get(f.formId) ?? 0), 0) : 0;
-  if (!weights || totalWeight <= 0) return round2(mean(graded.map((f) => f.grade)) as number);
-  return round2(graded.reduce((sum, f) => sum + f.grade * (weights.get(f.formId) ?? 0), 0) / totalWeight);
+  const weighted = !!weights && totalWeight > 0;
+  return {
+    weighted,
+    shares: new Map(graded.map((f) => [f.formId, weighted ? (weights!.get(f.formId) ?? 0) / totalWeight : 1 / graded.length])),
+  };
+};
+
+/** Soma das notas dos forms pela participação de cada um; sem form com nota = null. */
+const projectGrade = (forms: ProjectFormResult[], weights: Map<string, number> | null) => {
+  const { shares } = formSharesOf(forms, weights);
+  if (shares.size === 0) return null;
+  return round2(forms.reduce((sum, f) => sum + (f.grade ?? 0) * (shares.get(f.formId) ?? 0), 0));
 };
 
 export const computePresentationResults = (
@@ -92,7 +110,8 @@ export const computePresentationResults = (
   });
 
   const ranked = [...results].sort((a, b) => {
-    if (a.grade === null && b.grade === null) return a.name.localeCompare(b.name, "pt-BR");
+    // Sem nota: quem já teve avaliação enviada (só respostas) vem antes de quem não recebeu nenhuma.
+    if (a.grade === null && b.grade === null) return b.submittedCount - a.submittedCount || a.name.localeCompare(b.name, "pt-BR");
     if (a.grade === null) return 1;
     if (b.grade === null) return -1;
     return b.grade - a.grade || a.name.localeCompare(b.name, "pt-BR");
@@ -105,4 +124,35 @@ export const computePresentationResults = (
     result.position = previous && previous.grade === result.grade ? previous.position : index + 1;
   });
   return ranked;
+};
+
+/** Pesos por formulário definidos na apresentação (`null` = sem pesos: média simples). */
+export const formWeightsOf = (settings: IPresentationSettings | null | undefined): Map<string, number> | null => {
+  const weights = settings?.grading?.formWeights;
+  return weights?.length ? new Map(weights.map((w) => [String(w.formId), w.weight])) : null;
+};
+
+/** Situação pela nota de corte (null = sem corte ou sem nota). */
+export const passedOf = (grade: number | null, passingGrade: number | null): boolean | null =>
+  passingGrade === null || grade === null ? null : grade >= passingGrade;
+
+export const situationOf = (grade: number | null, passingGrade: number | null): "Aprovado" | "Reprovado" | "Sem nota" => {
+  const passed = passedOf(grade, passingGrade);
+  return passed === null ? "Sem nota" : passed ? "Aprovado" : "Reprovado";
+};
+
+/** Por que o projeto ficou fora do ranking (null = está no ranking). */
+export const outOfRankingReason = (project: { grade: number | null; submittedCount: number }): string | null =>
+  project.grade !== null
+    ? null
+    : project.submittedCount > 0
+      ? "Fora do ranking: avaliações só de coleta (sem nota)"
+      : "Fora do ranking: nenhuma avaliação enviada";
+
+/** Observação de um formulário na conta do projeto ("" = entra normalmente). */
+export const formNoteOf = (form: { formId: string; grade: number | null; submittedCount: number }, weights: Map<string, number> | null): string => {
+  if (form.grade === null) {
+    return form.submittedCount > 0 ? "Sem nota (só coleta): fora da conta" : "Sem avaliação enviada: fora da conta";
+  }
+  return weights && !weights.get(form.formId) ? "Sem peso definido: não pesa na nota" : "";
 };

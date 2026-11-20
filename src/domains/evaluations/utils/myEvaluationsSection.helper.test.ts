@@ -15,6 +15,7 @@ const row = (over: Partial<MyEvaluationsSectionRow> = {}): MyEvaluationsSectionR
     eventId: "ev1",
     eventName: "Semana",
     eventStatus: "in_progress",
+    eventArchived: false,
     status: "available",
     answeredCount: 0,
     questionsTotal: 10,
@@ -55,6 +56,12 @@ describe("buildMyEvaluationsSection — estado", () => {
     expect(buildMyEvaluationsSection(rows, NOW).state).toBe("done");
   });
 
+  it("evento arquivado (mesmo em andamento) não é pendente ⇒ done", () => {
+    const s = buildMyEvaluationsSection([row({ eventArchived: true, status: "in_progress" })], NOW);
+    expect(s.state).toBe("done");
+    expect(s.main).toBeNull();
+  });
+
   it("atrasada (overdue) entra na fila live: depois da em andamento, antes da disponível", () => {
     const available = row({ status: "available" });
     const overdue = row({ status: "overdue" });
@@ -76,8 +83,10 @@ describe("buildMyEvaluationsSection — estado", () => {
     expect(buildMyEvaluationsSection([missed], NOW).state).toBe("done");
   });
 
-  it("disponível em evento que ainda não começou não é live", () => {
-    expect(buildMyEvaluationsSection([row({ eventStatus: "upcoming" })], NOW).state).not.toBe("live");
+  it("disponível em evento que ainda não começou ⇒ upcoming (abre com o evento), não live nem done", () => {
+    const s = buildMyEvaluationsSection([row({ eventStatus: "upcoming", startsAt: "2026-10-09T12:00:00.000Z" })], NOW);
+    expect(s.state).toBe("upcoming");
+    expect(s.main?.startsAt).toBe("2026-10-09T12:00:00.000Z");
   });
 });
 
@@ -130,5 +139,14 @@ describe("buildMyEvaluationsSection — done", () => {
     expect(s.kpis.completedProjectsCount).toBe(2);
     expect(s.kpis.completedEventsCount).toBe(2);
     expect(s.kpis.lastSubmitted?.at).toBe("2026-10-06T16:42:00.000Z");
+  });
+
+  it("lastEvent = evento de fim mais recente, com perdidas só dele (as de eventos antigos não contam)", () => {
+    const old = row({ eventId: "old", eventStatus: "completed", status: "not_evaluated", deadlineAt: "2026-09-01T18:00:00.000Z" });
+    const doneA = row({ eventId: "ev2", eventName: "Feira", eventStatus: "closed", status: "completed", deadlineAt: "2026-10-05T18:00:00.000Z" });
+    const missed = row({ eventId: "ev2", eventName: "Feira", eventStatus: "closed", status: "no_show", deadlineAt: "2026-10-05T18:00:00.000Z" });
+    const s = buildMyEvaluationsSection([old, doneA, missed], NOW);
+    expect(s.state).toBe("done");
+    expect(s.kpis.lastEvent).toEqual({ eventId: "ev2", eventName: "Feira", completed: 1, total: 2, missed: 1 });
   });
 });

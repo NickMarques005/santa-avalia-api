@@ -1,3 +1,4 @@
+import type { EvaluationTimerView } from "@domains/evaluations/utils/evaluationTimer.helper";
 import { EvaluationContextType, EvaluationStatus } from "@app-types/models/evaluation.model.types";
 import { EventLiveOccurrence } from "./eventLive.dto";
 import type { LiveProjectGroupMember } from "./eventLiveProjects.dto";
@@ -31,6 +32,8 @@ export interface LiveEvaluationSummary {
   lockReason: "manual" | "form_revision" | "project_unpublished" | null;
   /** Iniciada depois do fim da sessão do vínculo (respondida com atraso). */
   startedLate: boolean;
+  /** Cronômetro do avaliador ("Tempo por avaliação"), já calculado. */
+  timer: EvaluationTimerView | null;
   createdAt: string | null;
   updatedAt: string | null;
 }

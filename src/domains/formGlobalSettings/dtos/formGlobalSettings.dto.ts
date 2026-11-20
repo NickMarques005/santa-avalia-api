@@ -18,6 +18,7 @@ export const UpdateFormGlobalSettingsDto = z
     defaultSubmissionMode: z.enum(["single", "singleWithRevision", "multiple"]),
     defaultConfirmationMessage: z.string().max(500),
     defaultNotifyOnSubmission: z.boolean(),
+    formSessionOnExit: z.enum(["ask", "keep", "close"]),
   })
   .partial()
   .refine((data) => Object.keys(data).length > 0, {

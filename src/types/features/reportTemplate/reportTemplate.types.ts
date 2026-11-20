@@ -1,10 +1,12 @@
 import { GeneralTemplate } from "@app-types/features/template/template.types";
-import { GroupByType, IReportAppearance, ReportFormatType, ReportType } from "@app-types/models/report.model.types";
+import { GroupByType, IReportAppearance, ReportFormatType, ReportContext, ReportType } from "@app-types/models/report.model.types";
 
 export type ReportTemplate = GeneralTemplate & {
   templateType: "report";
   title: string;
   description?: string;
+  /** Ausente = evento. */
+  context?: ReportContext;
   reportType: ReportType;
   format: ReportFormatType;
   blocks?: string[];

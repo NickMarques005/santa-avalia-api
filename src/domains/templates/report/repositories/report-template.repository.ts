@@ -1,6 +1,7 @@
 import { FilterQuery, Types } from "mongoose";
 import { IReportTemplate, ReportTemplateDocument } from "@app-types/models/reportTemplate.model.types";
-import { ReportFormatType, ReportType } from "@app-types/models/report.model.types";
+import { ReportContext, ReportFormatType, ReportType } from "@app-types/models/report.model.types";
+import { REPORT_CONTEXT_QUERY } from "@domains/reports/repositories/report.repository";
 import { ReportTemplateModel } from "../models/report-template.model";
 import { mapTemplateSortToDatabase } from "@domains/templates/shared/mapTemplateSortToDatabase";
 
@@ -15,6 +16,7 @@ export const findReportTemplateByIdLean = (id: string) =>
 type FindOpts = {
   search?: string;
   tags?: string[] | null;
+  context?: ReportContext | null;
   reportType?: ReportType | null;
   format?: ReportFormatType | null;
   requesterId?: string | null;
@@ -31,6 +33,7 @@ type FindOpts = {
 const buildListQuery = ({
   search = "",
   tags,
+  context,
   reportType,
   format,
   requesterId,
@@ -42,6 +45,7 @@ const buildListQuery = ({
   if (!includeArchived) query.isArchived = false;
 
   if (tags && tags.length > 0) query.tags = { $all: tags };
+  if (context) Object.assign(query, REPORT_CONTEXT_QUERY[context]);
   if (reportType) query.reportType = reportType;
   if (format) query.format = format;
 

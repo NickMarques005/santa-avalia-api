@@ -10,6 +10,7 @@ const toResponse = (doc: IFormGlobalSettings): FormGlobalSettingsResponse => ({
   autoVersioningEnabled: doc.autoVersioningEnabled,
   defaultQuestionsRequired: doc.defaultQuestionsRequired,
   confirmBeforeDeleteQuestion: doc.confirmBeforeDeleteQuestion,
+  formSessionOnExit: doc.formSessionOnExit ?? "ask",
   defaultThemeColor: doc.defaultThemeColor,
   defaultShowQuestionNumbers: doc.defaultShowQuestionNumbers,
   defaultOneQuestionPerPage: doc.defaultOneQuestionPerPage,

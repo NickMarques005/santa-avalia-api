@@ -105,6 +105,19 @@ export const NotificationRepository = {
     );
   },
 
+  /** Avisos que viram popup e ainda não foram vistos (catch-up do popup). */
+  async findUnseenByTriggers(userId: Types.ObjectId, triggers: string[], since: Date) {
+    return NotificationModel.find({
+      userId,
+      trigger: { $in: triggers },
+      read: false,
+      createdAt: { $gte: since },
+    })
+      .sort({ createdAt: 1 })
+      .limit(50)
+      .lean();
+  },
+
   async deleteById(notificationId: string, userId: Types.ObjectId) {
     return NotificationModel.deleteOne({ _id: notificationId, userId });
   },

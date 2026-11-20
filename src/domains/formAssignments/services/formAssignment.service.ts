@@ -222,11 +222,8 @@ const assertChangedSchedulesWithinWindow = async (
 };
 
 /**
- * Bloqueia criação/remoção de FormAssignment de projeto publicado (a edição tem regra própria, acima). O RDN
- * pede exceção quando não há Evaluation "completed" vinculada a este
- * assignment específico, mas `Evaluation` ainda não tem `status`/link a
- * FormAssignment (Tarefa 4) — até lá, bloqueia sempre que publicado, exceto
- * via emergency-unpublish do projeto (não há bypass aqui de propósito).
+ * Bloqueia criação/remoção de FormAssignment de projeto publicado (a edição tem regra própria, acima;
+ * regra de 2026-10-07: criar/excluir vínculo exige despublicar o projeto antes).
  */
 const assertProjectNotPublishedForAssignmentChange = async (projectId: string): Promise<void> => {
   const project = await ProjectModel.findOne({ _id: projectId, isDeleted: false }).lean();

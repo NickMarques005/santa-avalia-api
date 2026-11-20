@@ -6,6 +6,7 @@ const DEFAULTS: Omit<IFormGlobalSettings, "userId"> = {
   autoVersioningEnabled: true,
   defaultQuestionsRequired: false,
   confirmBeforeDeleteQuestion: false,
+  formSessionOnExit: "ask",
   defaultThemeColor: null,
   defaultShowQuestionNumbers: true,
   defaultOneQuestionPerPage: false,

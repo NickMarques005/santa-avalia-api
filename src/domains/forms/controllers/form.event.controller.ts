@@ -140,7 +140,7 @@ export const formEventController = {
     const dto = FromOwnFormDto.parse(req.body);
     const eventId = req.params.eventId;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(dto.sourceFormId, uid);
+    await FormService.assertCanEditForm(dto.sourceFormId, uid);
     const created = await FormService.duplicateFormService(
       dto.sourceFormId,
       { type: "event", eventId },

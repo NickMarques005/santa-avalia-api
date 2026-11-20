@@ -219,9 +219,37 @@ export const findLiveEventsByUserId = async (userId: Types.ObjectId, limit = 20)
     isDeleted: { $ne: true },
     isArchived: { $ne: true },
   })
-    .select("name slug status description image memberIds actualStartAt effectiveEndAt extendedEndAt")
+    .select("name slug status description image memberIds actualStartAt effectiveStartAt effectiveEndAt extendedEndAt location")
     .sort({ actualStartAt: -1, _id: 1 })
     .limit(limit)
+    .lean()
+    .exec();
+
+/** Quantos eventos publicados (não arquivados/excluídos) do membro casam com `extra` — cards do Home. */
+export const countPublishedEventsForMember = (userId: Types.ObjectId, extra: Record<string, unknown>) =>
+  AcademicEventModel.countDocuments({
+    memberIds: userId,
+    isPublished: true,
+    isDeleted: { $ne: true },
+    isArchived: { $ne: true },
+    ...extra,
+  }).exec();
+
+/** Primeiro evento publicado do membro que casa com `extra`, na ordem `sort` (nome no detalhe dos cards do Home). */
+export const findFirstPublishedEventForMember = (
+  userId: Types.ObjectId,
+  extra: Record<string, unknown>,
+  sort: Record<string, 1 | -1>,
+) =>
+  AcademicEventModel.findOne({
+    memberIds: userId,
+    isPublished: true,
+    isDeleted: { $ne: true },
+    isArchived: { $ne: true },
+    ...extra,
+  })
+    .select("name")
+    .sort(sort)
     .lean()
     .exec();
 

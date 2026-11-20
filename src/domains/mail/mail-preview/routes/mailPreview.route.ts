@@ -43,6 +43,17 @@ mailPreviewRouter.get('/account-restored', (req, res) => {
     res.send(html);
 });
 
+mailPreviewRouter.get('/presentation-finished', (req, res) => {
+    const html = mailTemplates.presentationFinished({
+        name: 'Fernanda Alves',
+        presentationName: 'Banca de TCC — Engenharia 2026',
+        projectCount: 12,
+        evaluationCount: 36,
+        resultsUrl: 'https://santa-avalia.com/app/desktop/workspace/minhas-apresentacoes/123/resultados',
+    }).html;
+    res.send(html);
+});
+
 mailPreviewRouter.get('/event-invite', (req, res) => {
     const html = mailTemplates.eventInvite({
         name: 'Fernanda Alves',

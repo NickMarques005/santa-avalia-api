@@ -14,7 +14,7 @@ export const formVersionFormController = {
     const dto = CreateFormVersionDto.parse(req.body);
     const { id } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertCanEditForm(id, uid);
     const { item, created } = await FormVersionService.createFormVersionService(id, dto, uid);
     return handleSuccess({
       res,
@@ -32,7 +32,7 @@ export const formVersionFormController = {
   listVersions: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertCanEditForm(id, uid);
     const { page, limit } = parsePageLimit(req);
     const result = await FormVersionService.listFormVersionsService(id, page, limit);
     return handleSuccess({
@@ -47,7 +47,7 @@ export const formVersionFormController = {
   retrieveVersionById: asyncHandler(async (req: Request, res: Response) => {
     const { id, versionId } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertCanEditForm(id, uid);
     const version = await FormVersionService.getFormVersionByIdService(id, versionId);
     return handleSuccess({ res, message: "Versão encontrada", data: version, type: "form-version" });
   }),
@@ -55,7 +55,7 @@ export const formVersionFormController = {
   restoreVersion: asyncHandler(async (req: Request, res: Response) => {
     const { id, versionId } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertCanEditForm(id, uid);
     const restored = await FormVersionService.restoreFormVersionService(id, versionId, uid);
     return handleSuccess({ res, message: "Formulário restaurado a partir da versão", data: restored, type: "form" });
   }),
@@ -63,7 +63,7 @@ export const formVersionFormController = {
   deleteVersion: asyncHandler(async (req: Request, res: Response) => {
     const { id, versionId } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertCanEditForm(id, uid);
     await FormVersionService.deleteFormVersionService(id, versionId);
     return handleSuccess({ res, message: "Versão excluída" });
   }),
@@ -71,7 +71,7 @@ export const formVersionFormController = {
   clearVersions: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertCanEditForm(id, uid);
     await FormVersionService.clearFormVersionsService(id);
     return handleSuccess({ res, message: "Histórico de versões limpo" });
   }),

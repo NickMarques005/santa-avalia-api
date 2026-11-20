@@ -1,10 +1,26 @@
+import { getPresentationsHomeService } from "../services/presentationHome.service";
 import { Request, Response } from "express";
+import { z } from "zod";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
 import * as presentationService from "../services/presentation.service";
-import { listPresentationEvaluationsService } from "../services/presentationEvaluations.service";
-import { buildPresentationResultsXlsx, getPresentationResultsService } from "../services/presentationResults.service";
+import {
+  listMyPresentationEvaluationsService,
+  listPresentationEvaluationsService,
+  listPresentationProjectProgressService,
+  parseMyEvaluationsFilter,
+} from "../services/presentationEvaluations.service";
+import {
+  PRESENTATION_RESULTS_SCOPES,
+  buildPresentationResultsXlsx,
+  getPresentationResultsService,
+} from "../services/presentationResults.service";
+import { controlPresentationEvaluationTimerService } from "../services/presentationTimer.service";
+import {
+  listOpenPresentationFormsService,
+  releasePresentationClaimService,
+} from "../services/presentationFormEvaluators.service";
 import {
   createPresentationDisciplinesService,
   deletePresentationDisciplineService,
@@ -12,8 +28,8 @@ import {
   updatePresentationDisciplineService,
 } from "../services/presentationDisciplines.service";
 import { CreateManyDisciplinesDto, UpdateDisciplineDto } from "@domains/discipline/dtos/discipline.dto";
-import { SetPresentationDisciplineProjectsDto, SyncPresentationFormsDto } from "../dtos/presentation-project.dto";
-import { syncPresentationFormsService } from "../services/presentation-project.service";
+import { LinkPresentationFormsDto, SetPresentationDisciplineProjectsDto, SyncPresentationFormsDto } from "../dtos/presentation-project.dto";
+import { linkFormToPresentationProjectsService, syncPresentationFormsService } from "../services/presentation-project.service";
 import {
   AddParticipantDto,
   CreatePresentationDto,
@@ -21,15 +37,61 @@ import {
   PresentationTurnDto,
 } from "../dtos/presentation.dto";
 
+const PresentationTimerDto = z.object({ action: z.enum(["start", "pause", "reset"]) });
+
 export const presentationController = {
+  // `?scope=mine&page&limit&filter` → só as minhas, paginadas; sem scope → lista completa (gestão: todas).
   listEvaluations: asyncHandler(async (req: Request, res: Response) => {
+    if (req.query.scope === "mine") {
+      const { page, limit } = parsePageLimit(req);
+      const { items, meta } = await listMyPresentationEvaluationsService(req.user!.uid, req.params.id, {
+        page,
+        limit,
+        filter: parseMyEvaluationsFilter(req.query.filter),
+      });
+      return handleSuccess({ res, data: items, type: "presentationEvaluation", meta });
+    }
     const items = await listPresentationEvaluationsService(req.user!.uid, req.params.id);
     return handleSuccess({ res, data: items, type: "presentationEvaluation" });
   }),
 
+  /** PATCH /:id/evaluations/:evaluationId/timer { action } — cronômetro da avaliação (avaliador; zerar: gestão). */
+  controlEvaluationTimer: asyncHandler(async (req: Request, res: Response) => {
+    const { action } = PresentationTimerDto.parse(req.body);
+    const data = await controlPresentationEvaluationTimerService(req.user!.uid, req.params.id, req.params.evaluationId, action);
+    return handleSuccess({ res, message: "Cronômetro atualizado.", data, type: "presentationEvaluation" });
+  }),
+
+  /** GET /:id/evaluations/open?page&limit — vínculos abertos (ninguém avaliando) para pegar. */
+  listOpenForms: asyncHandler(async (req: Request, res: Response) => {
+    const { page, limit } = parsePageLimit(req);
+    const { items, meta } = await listOpenPresentationFormsService(req.user!.uid, req.params.id, { page, limit });
+    return handleSuccess({ res, data: items, type: "presentationOpenForm", meta });
+  }),
+
+  /** DELETE /:id/evaluations/:evaluationId/claim — quem pegou desiste (antes de enviar); o vínculo volta a ser aberto. */
+  releaseClaim: asyncHandler(async (req: Request, res: Response) => {
+    const data = await releasePresentationClaimService(req.user!.uid, req.params.id, req.params.evaluationId);
+    return handleSuccess({ res, message: "Você desistiu deste formulário.", data, type: "presentationEvaluation" });
+  }),
+
+  listProjectProgress: asyncHandler(async (req: Request, res: Response) => {
+    const { page, limit } = parsePageLimit(req);
+    const { items, meta } = await listPresentationProjectProgressService(req.user!.uid, req.params.id, {
+      page,
+      limit,
+      sort: req.query.sort === "least" ? "least" : "order",
+    });
+    return handleSuccess({ res, data: items, type: "presentationProjectProgress", meta });
+  }),
+
+  // `?page&limit&scope` pagina o ranking (padrão, só com nota), todos com o ranking primeiro (`all`) ou todos em ordem
+  // alfabética (`projects`); sem page → completo.
   getResults: asyncHandler(async (req: Request, res: Response) => {
-    const results = await getPresentationResultsService(req.user!.uid, req.params.id);
-    return handleSuccess({ res, data: results, type: "presentationResults" });
+    const scope = PRESENTATION_RESULTS_SCOPES.find((value) => value === req.query.scope) ?? "ranking";
+    const paging = req.query.page !== undefined ? { ...parsePageLimit(req), scope } : undefined;
+    const { results, meta } = await getPresentationResultsService(req.user!.uid, req.params.id, paging);
+    return handleSuccess({ res, data: results, type: "presentationResults", meta });
   }),
 
   exportResults: asyncHandler(async (req: Request, res: Response) => {
@@ -68,6 +130,12 @@ export const presentationController = {
     return handleSuccess({ res, data: items, meta, type: "presentation" });
   }),
 
+  // GET /presentations/me/home — seção "Apresentações" do Home (ao vivo, ações, próxima, recentes, último resultado)
+  getMyHome: asyncHandler(async (req: Request, res: Response) => {
+    const data = await getPresentationsHomeService(req.user!.uid);
+    return handleSuccess({ res, data, type: "presentation" });
+  }),
+
   listAllPresentations: asyncHandler(async (req: Request, res: Response) => {
     const { page, limit } = parsePageLimit(req);
     const status = req.query.status as string | undefined;
@@ -96,6 +164,13 @@ export const presentationController = {
     const { id } = req.params;
     const updated = await presentationService.finishPresentationService(uid, id);
     return handleSuccess({ res, message: "Apresentação encerrada.", data: updated, type: "presentation" });
+  }),
+
+  cancelPresentation: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user!.uid;
+    const { id } = req.params;
+    const updated = await presentationService.cancelPresentationService(uid, id);
+    return handleSuccess({ res, message: "Apresentação cancelada.", data: updated, type: "presentation" });
   }),
 
   presentationTurn: asyncHandler(async (req: Request, res: Response) => {
@@ -152,6 +227,13 @@ export const presentationController = {
     const { formIds } = SyncPresentationFormsDto.parse(req.body ?? {});
     const result = await syncPresentationFormsService(req.user!.uid, req.params.id, formIds);
     return handleSuccess({ res, message: "Formulários atualizados", data: result, type: "presentation" });
+  }),
+
+  /** POST /:id/forms/link { formId, projectIds? } — vincula um form a vários projetos (ausente = todos). */
+  linkForms: asyncHandler(async (req: Request, res: Response) => {
+    const { formId, projectIds } = LinkPresentationFormsDto.parse(req.body);
+    const result = await linkFormToPresentationProjectsService(req.user!.uid, req.params.id, formId, projectIds);
+    return handleSuccess({ res, status: 201, message: "Formulário vinculado", data: result, type: "presentation" });
   }),
 
   setDisciplineProjects: asyncHandler(async (req: Request, res: Response) => {

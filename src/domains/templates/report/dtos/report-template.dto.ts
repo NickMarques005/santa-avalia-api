@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES } from "@app-types/models/report.model.types";
+import { REPORT_CONTEXTS, REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES } from "@app-types/models/report.model.types";
 import { ReportAppearanceDto } from "@domains/reports/dtos/generateReport.dto";
 import { TEMPLATE_SORT_VALUES } from "@domains/templates/shared/mapTemplateSortToDatabase";
 
@@ -9,6 +9,8 @@ export type { BulkTemplateIdsInput } from "@domains/templates/shared/bulkTemplat
 // Só a FORMA aqui — que as peças pertencem ao catálogo do tipo e que o agrupamento
 // cabe nele é validado no service (precisa do `reportType` já mesclado no update).
 const reportTemplateConfigShape = {
+  /** Ausente = evento. */
+  context: z.enum(REPORT_CONTEXTS).optional(),
   reportType: z.enum(REPORT_TYPES),
   format: z.enum(REPORT_FORMATS),
   blocks: z.array(z.string().min(1).max(100)).max(50).optional(),
@@ -41,6 +43,8 @@ export const UpdateReportTemplateDto = z
 
 /** Query de GET /templates/reports (além de page/limit/search/includeArchived/tags/ownership, tratados no controller). */
 export const ListReportTemplatesQueryDto = z.object({
+  /** A tela de geração lista só os modelos do contexto da origem. */
+  context: z.enum(REPORT_CONTEXTS).optional(),
   reportType: z.enum(REPORT_TYPES).optional(),
   format: z.enum(REPORT_FORMATS).optional(),
   sort: z.enum(TEMPLATE_SORT_VALUES).optional(),

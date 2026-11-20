@@ -28,7 +28,7 @@ const MINUTE_MS = 60_000;
  *  - `evaluation-notices` 1 min: avisos ao avaliador — "a sessão abriu" (#15) e lembrete diário de pendências (#16);
  *  - `project-results`  15 s: recalcula a consolidação dos projetos cuja nota ficou defasada (envio/descarte/reabertura);
  *  - `stuck-reports`     2 min: relatórios presos em `requested`/`generating` (job perdido / worker morto);
- *  - `ensure-schedulers` 10 min: reafirma os schedulers repetíveis (limpezas, `check-report-schedules`) que vivem no Redis;
+ *  - `ensure-schedulers` 10 min: reafirma os schedulers repetíveis (limpezas) que vivem no Redis;
  *  - `queue-clean`       6 h (+boot): apaga jobs concluídos/falhos antigos de TODAS as filas (memória do Redis);
  *  - `redis-health`      5 min (+boot): política de memória, uso e persistência — avisa em vez de descobrir no OOM.
  */

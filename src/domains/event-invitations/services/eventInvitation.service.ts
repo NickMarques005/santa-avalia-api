@@ -8,7 +8,7 @@ import { resolveDeliveryChannels } from "@domains/notificationPreferences/servic
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
 import { AcademicEvent } from "@app-types/features/event/event.types";
-import { isRegistrationOpen } from "@domains/events/helpers/eventItemMapper.helper";
+import { isRegistrationOpen, requiresJoinApproval } from "@domains/events/helpers/eventItemMapper.helper";
 import { isDeadlinePassed } from "@domains/events/helpers/eventDeadline.helper";
 import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
@@ -30,9 +30,9 @@ function inviteExpiresAt(): Date {
 /**
  * Usuário solicita entrada no evento (entry_request).
  * Gates: não é membro, evento não é private, sem convite/solicitação
- * pendente, registration.enabled, !isPublished (regra nova — após publicado,
- * entrada só por convite). Sem aprovação manual (requireApproval=false),
- * entra direto sem criar registro.
+ * pendente, inscrição aberta (vale também depois de publicado). Sem aprovação
+ * (requireApproval=false e evento ainda não publicado) entra direto sem criar
+ * registro; publicado, vira sempre solicitação para a organização aprovar.
  */
 export const createEntryRequest = async (event: AcademicEvent, requesterUid: string) => {
   const requester = await userRepo.findUserByUid(requesterUid);
@@ -50,11 +50,6 @@ export const createEntryRequest = async (event: AcademicEvent, requesterUid: str
   const registration = (event as any).settings?.registration;
   if (!isRegistrationOpen(registration, event.status)) {
     throw new ForbiddenError("Inscrições encerradas para este evento.");
-  }
-  if (event.isPublished) {
-    throw new ForbiddenError(
-      "Este evento já foi publicado — a entrada agora só acontece por convite.",
-    );
   }
   // registrationDeadline/maxParticipants existem em EventRegistrationSettings
   // e são exibidos na UI de configurações, mas nunca eram checados aqui —
@@ -90,8 +85,7 @@ export const createEntryRequest = async (event: AcademicEvent, requesterUid: str
     );
   }
 
-  // requireApproval=false: entra direto, sem criar convite (é pra isso que o campo existe).
-  if (!registration.requireApproval) {
+  if (!requiresJoinApproval(registration, event.isPublished)) {
     await eventMembersRepo.addMembersToEvent(event.id, [requesterObjectId]);
     await eventMembersRepo.createEventMembership(event.id, requesterObjectId, "entry_request");
 

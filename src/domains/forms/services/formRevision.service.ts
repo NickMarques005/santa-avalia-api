@@ -10,6 +10,7 @@ import { normalizeFormSettings } from "../helpers/normalizeFormSettings";
 import { referenceSectionImages, syncSectionImages } from "../helpers/syncSectionImages.helper";
 import {
     classifyFormRevision,
+    rematchRevisionIds,
     collectAnswerUsage,
     type FormRevisionClassification,
     type RevisionFormSide,
@@ -25,27 +26,45 @@ import {
 import { markResultStale, refreshEventResultScale } from "@domains/evaluations/services/consolidation.service";
 import { rescoreSubmittedGrade } from "@domains/evaluations/utils/scoring/submissionGrade.helper";
 import { createFormVersionService } from "@domains/formVersions/services/formVersion.service";
-import { freezeAndFlushFormDoc, flushActiveFormDoc, setFormDocReadOnly } from "@resources/yjs/formYjsDoc";
+import { freezeAndFlushFormDoc, flushActiveFormDoc, rehydrateFormDoc, setFormDocReadOnly } from "@resources/yjs/formYjsDoc";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
 import { DEFAULT_FORM_SETTINGS } from "../helpers/defaultFormSettings";
+import { normalizeFormSections } from "../helpers/normalizeFormContent.helper";
+import { canEditForm } from "../helpers/canEditForm.helper";
 import type { Form } from "@app-types/features/form/form.types";
 import type { IFormScoringConfig, IFormSection, IFormSettings } from "@app-types/models/form.model.types";
 import type { EventResourceSubType } from "@app-types/features/event/event.socket.types";
 
 export type NewQuestionsPolicy = "not_applicable" | "reopen";
 
+/**
+ * Onde a revisão acontece. `event`: a permissão vem das rotas do evento; o rascunho das seções chega pelo Yjs; há
+ * avaliações (pausa, renotar, consolidação). `single` (biblioteca): permissão = `canEditForm`; seções chegam pelo PATCH
+ * do rascunho; sem avaliações — publicar só troca o conteúdo (e as cópias das apresentações ficam "desatualizadas").
+ */
+export type FormRevisionScope = { kind: "event"; eventId: string } | { kind: "single"; uid: string };
+
+const eventIdOf = (scope: FormRevisionScope) => (scope.kind === "event" ? scope.eventId : null);
+
 const REOPEN_REASON = "O formulário foi revisado pela organização — responda as novas perguntas e envie de novo.";
 
 type LoadedForm = Awaited<ReturnType<typeof loadForm>>;
 
-/** Form de evento com o rascunho (que é `select: false`). 404 se não for deste evento. */
-const loadForm = async (formId: string, eventId: string) => {
+/** Form com o rascunho (que é `select: false`). 404 se não for deste evento, ou da biblioteca de quem não o edita. */
+const loadForm = async (formId: string, scope: FormRevisionScope) => {
     if (!Types.ObjectId.isValid(formId)) throw new NotFoundError("Formulário não encontrado.");
     const form = await FormModel.findById(formId).select("+revisionDraft").lean();
-    if (!form || form.isDeleted || form.type !== "event" || String(form.eventId) !== String(eventId)) {
+    if (!form || form.isDeleted || form.type !== scope.kind) throw new NotFoundError("Formulário não encontrado.");
+    if (scope.kind === "event" && String(form.eventId) !== String(scope.eventId)) {
         throw new NotFoundError("Formulário não encontrado.");
+    }
+    if (scope.kind === "single") {
+        const userId = await resolveUserObjectId(scope.uid);
+        if (!userId || !(await canEditForm(form, { uid: scope.uid, userId: String(userId) }))) {
+            throw new NotFoundError("Formulário não encontrado.");
+        }
     }
     return form;
 };
@@ -63,8 +82,9 @@ const publishedSide = (form: LoadedForm): RevisionFormSide => ({
     scoring: (form.scoring ?? null) as IFormScoringConfig | null,
 });
 
-const draftSide = (draft: NonNullable<LoadedForm["revisionDraft"]>): RevisionFormSide => ({
-    sections: (draft.sections ?? []) as IFormSection[],
+/** Rascunho com os ids casados com o publicado (`rematchRevisionIds`) — prévia, renotar e publicação usam este. */
+const draftSide = (form: LoadedForm, draft: NonNullable<LoadedForm["revisionDraft"]>): RevisionFormSide => ({
+    sections: rematchRevisionIds((form.sections ?? []) as IFormSection[], (draft.sections ?? []) as IFormSection[]),
     settings: (draft.settings ?? null) as IFormSettings | null,
     scoring: (draft.scoring ?? null) as IFormScoringConfig | null,
 });
@@ -74,9 +94,9 @@ const formOut = (form: unknown): Form => {
     return fmt(rest as never);
 };
 
-/** Avisa os painéis/avaliadores das avaliações mexidas (best-effort: a operação já está gravada). */
-const emitEvaluations = async (eventId: string, formId: string, uid: string, subType: EventResourceSubType, ids: string[]) => {
-    if (ids.length === 0) return;
+/** Avisa os painéis/avaliadores das avaliações mexidas (best-effort: a operação já está gravada). Sem evento, nada a avisar. */
+const emitEvaluations = async (eventId: string | null, formId: string, uid: string, subType: EventResourceSubType, ids: string[]) => {
+    if (!eventId || ids.length === 0) return;
     try {
         const docs = await EvaluationsRepository.findEvaluationsByIds(ids);
         emitEvaluationUpdate(eventId, subType, formId, uid, docs.map((doc) => fmtEvaluation(doc)));
@@ -91,8 +111,8 @@ const emitForm = (form: Form, uid: string, subType: EventResourceSubType) =>
 // ─── leitura ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Estado + rascunho para o builder em modo revisão (as seções também chegam pelo Yjs; pontuação/configurações só por aqui). */
-export const getFormRevisionService = async (formId: string, eventId: string) => {
-    const form = await loadForm(formId, eventId);
+export const getFormRevisionService = async (formId: string, scope: FormRevisionScope) => {
+    const form = await loadForm(formId, scope);
     const draft = requireOpenRevision(form);
     return {
         revision: form.revision ?? 0,
@@ -105,12 +125,12 @@ export const getFormRevisionService = async (formId: string, eventId: string) =>
  * Prévia da publicação: o que muda, o que está bloqueado, quantas avaliações são afetadas e se o rascunho passaria na
  * validação de publicação. A publicação refaz tudo isto — a prévia é só informativa.
  */
-export const getFormRevisionDiffService = async (formId: string, eventId: string) => {
+export const getFormRevisionDiffService = async (formId: string, scope: FormRevisionScope) => {
     await flushActiveFormDoc(formId);
-    const form = await loadForm(formId, eventId);
+    const form = await loadForm(formId, scope);
     const draft = requireOpenRevision(form);
     const evaluations = await EvaluationsRepository.findEvaluationsForFormRevision(formId);
-    const classification = classifyFormRevision(publishedSide(form), draftSide(draft), collectAnswerUsage(evaluations));
+    const classification = classifyFormRevision(publishedSide(form), draftSide(form, draft), collectAnswerUsage(evaluations));
 
     let publishIssue: string | null = null;
     try {
@@ -133,8 +153,8 @@ export const getFormRevisionDiffService = async (formId: string, eventId: string
 };
 
 /** Antes de abrir: quantas avaliações a pausa alcançaria e quantas já estão bloqueadas (manual/retirada do projeto). */
-export const getFormRevisionPausePreviewService = async (formId: string, eventId: string) => {
-    await loadForm(formId, eventId);
+export const getFormRevisionPausePreviewService = async (formId: string, scope: FormRevisionScope) => {
+    await loadForm(formId, scope);
     return EvaluationsRepository.countPausableEvaluationsForForm(formId);
 };
 
@@ -142,11 +162,11 @@ export const getFormRevisionPausePreviewService = async (formId: string, eventId
 
 export const openFormRevisionService = async (
     formId: string,
-    eventId: string,
+    scope: FormRevisionScope,
     uid: string,
     input: { pauseResponses?: boolean } = {},
 ) => {
-    const form = await loadForm(formId, eventId);
+    const form = await loadForm(formId, scope);
     if (form.status !== "published") {
         throw new ConflictError(
             "Só um formulário publicado é revisado — em rascunho, edite direto no construtor.",
@@ -158,7 +178,8 @@ export const openFormRevisionService = async (
     // O rascunho ganha referências próprias de imagem/vídeo: editar/descartar o rascunho nunca apaga o que o publicado usa.
     const draftSections = await referenceSectionImages(form.sections as IFormSection[]);
     const startedById = await resolveUserObjectId(uid);
-    const pauseResponses = input.pauseResponses === true;
+    // Pausa só existe no evento (form da biblioteca não tem avaliações).
+    const pauseResponses = scope.kind === "event" && input.pauseResponses === true;
 
     const opened = await FormModel.findOneAndUpdate(
         { _id: formId, status: "published", revisionState: null },
@@ -180,7 +201,7 @@ export const openFormRevisionService = async (
 
     const out = formOut(opened);
     emitForm(out, uid, "form_revision_opened");
-    await emitEvaluations(eventId, formId, uid, "evaluation_locked", pausedIds);
+    await emitEvaluations(eventIdOf(scope), formId, uid, "evaluation_locked", pausedIds);
     return { form: out, pausedCount: pausedIds.length };
 };
 
@@ -197,20 +218,31 @@ const valueAt = (value: unknown, path: string[]) =>
     path.reduce<unknown>((node, key) => (isPlainObject(node) ? node[key] : undefined), value);
 
 /**
- * Pontuação/configurações do rascunho (as seções vêm do Yjs). Ambos chegam PARCIAIS — só o que o cliente mudou — e
- * cada campo vira um `$set` próprio: duas pessoas editando campos diferentes da revisão nunca desfazem uma à outra.
- * `settings` tem 2 níveis (grupo → campo), `scoring` 1. Sem objeto no rascunho ainda, grava o objeto inteiro.
+ * Pontuação/configurações do rascunho. Ambos chegam PARCIAIS — só o que o cliente mudou — e cada campo vira um `$set`
+ * próprio: duas pessoas editando campos diferentes da revisão nunca desfazem uma à outra. `settings` tem 2 níveis
+ * (grupo → campo), `scoring` 1. Sem objeto no rascunho ainda, grava o objeto inteiro.
+ * Seções: no evento vêm do Yjs (recusadas aqui); na biblioteca vêm inteiras por aqui, como no PATCH do form em rascunho,
+ * com as imagens contadas contra o próprio rascunho (referências próprias desde a abertura).
  */
 export const updateFormRevisionDraftService = async (
     formId: string,
-    eventId: string,
+    scope: FormRevisionScope,
     uid: string,
-    input: { scoring?: IFormScoringConfig; settings?: unknown },
+    input: { scoring?: IFormScoringConfig; settings?: unknown; sections?: Record<string, unknown>[] },
 ) => {
-    const form = await loadForm(formId, eventId);
+    const form = await loadForm(formId, scope);
     const draft = requireOpenRevision(form);
 
     const set: Record<string, unknown> = {};
+    if (input.sections !== undefined) {
+        if (scope.kind === "event") {
+            throw new BadRequestError("No formulário de evento as perguntas da revisão são salvas pelo editor colaborativo.");
+        }
+        set["revisionDraft.sections"] = await syncSectionImages(
+            normalizeFormSections(input.sections),
+            draft.sections as IFormSection[] | undefined,
+        );
+    }
     if (isPlainObject(input.scoring)) {
         if (!isPlainObject(draft.scoring)) set["revisionDraft.scoring"] = input.scoring;
         else for (const [key, value] of Object.entries(input.scoring)) set[`revisionDraft.scoring.${key}`] = value;
@@ -229,11 +261,16 @@ export const updateFormRevisionDraftService = async (
     if (!updated?.revisionDraft) throw new ConflictError("Não há revisão aberta deste formulário.", "FORM_REVISION_NOT_OPEN");
     // Os outros editores da revisão buscam o rascunho de novo (GET …/revision) e aplicam o que mudou.
     emitForm(formOut(updated), uid, "form_revision_draft_updated");
-    return { scoring: updated.revisionDraft.scoring ?? null, settings: updated.revisionDraft.settings ?? null };
+    return {
+        scoring: updated.revisionDraft.scoring ?? null,
+        settings: updated.revisionDraft.settings ?? null,
+        // Devolvidas só quando vieram: o front absorve os ids definitivos das imagens (temp/ → permanente).
+        ...(input.sections !== undefined ? { sections: updated.revisionDraft.sections ?? [] } : {}),
+    };
 };
 
-export const discardFormRevisionService = async (formId: string, eventId: string, uid: string) => {
-    const form = await loadForm(formId, eventId);
+export const discardFormRevisionService = async (formId: string, scope: FormRevisionScope, uid: string) => {
+    const form = await loadForm(formId, scope);
     requireOpenRevision(form);
 
     const { released, unlockedIds } = await releaseFormRevision(formId);
@@ -241,7 +278,7 @@ export const discardFormRevisionService = async (formId: string, eventId: string
 
     const out = formOut({ ...form, revisionState: null });
     emitForm(out, uid, "form_revision_discarded");
-    await emitEvaluations(eventId, formId, uid, "evaluation_unlocked", unlockedIds);
+    await emitEvaluations(eventIdOf(scope), formId, uid, "evaluation_unlocked", unlockedIds);
     return { form: out, unlockedCount: unlockedIds.length };
 };
 
@@ -254,12 +291,13 @@ export const discardFormRevisionService = async (formId: string, eventId: string
  */
 export const publishFormRevisionService = async (
     formId: string,
-    eventId: string,
+    scope: FormRevisionScope,
     uid: string,
     input: { newQuestionsPolicy?: NewQuestionsPolicy; confirmRemovals?: boolean } = {},
 ) => {
     const policy: NewQuestionsPolicy = input.newQuestionsPolicy ?? "not_applicable";
-    requireOpenRevision(await loadForm(formId, eventId));
+    const eventId = eventIdOf(scope);
+    requireOpenRevision(await loadForm(formId, scope));
 
     // Congela o builder e grava o pendente: o rascunho lido abaixo é o final (ninguém edita durante a publicação).
     await freezeAndFlushFormDoc(formId);
@@ -268,12 +306,12 @@ export const publishFormRevisionService = async (
     let classification: FormRevisionClassification;
     let plan: ReturnType<typeof planRescoring>;
     try {
-        form = await loadForm(formId, eventId);
+        form = await loadForm(formId, scope);
         const draft = requireOpenRevision(form);
         assertFormPublishable({ sections: draft.sections as IFormSection[], settings: draft.settings });
 
         const evaluations = await EvaluationsRepository.findEvaluationsForFormRevision(formId);
-        classification = classifyFormRevision(publishedSide(form), draftSide(draft), collectAnswerUsage(evaluations));
+        classification = classifyFormRevision(publishedSide(form), draftSide(form, draft), collectAnswerUsage(evaluations));
 
         if (classification.blocks.length > 0) {
             throw new ConflictError(
@@ -290,7 +328,7 @@ export const publishFormRevisionService = async (
             );
         }
 
-        plan = planRescoring(evaluations, draftSide(draft), classification.addedQuestionIds, policy);
+        plan = planRescoring(evaluations, draftSide(form, draft), classification.addedQuestionIds, policy);
         if (plan.failures.length > 0) {
             throw new ConflictError(
                 `Não foi possível recalcular a nota de ${plan.failures.length} avaliação(ões): pergunta(s) manual(is) sem pontos — ${[...new Set(plan.failures.flatMap((f) => f.questionTitles))].join(", ")}.`,
@@ -314,7 +352,7 @@ export const publishFormRevisionService = async (
         { _id: formId, revisionState: { $ne: null } },
         {
             $set: {
-                sections: draft.sections,
+                sections: draftSide(form, draft).sections,
                 scoring: draft.scoring,
                 settings: draft.settings,
                 revisionState: null,
@@ -329,6 +367,9 @@ export const publishFormRevisionService = async (
         setFormDocReadOnly(formId, false);
         throw new ConflictError("A revisão foi fechada por outra pessoa enquanto era publicada.", "FORM_REVISION_NOT_OPEN");
     }
+    // O doc ativo ainda tem o rascunho como o builder o deixou: alinha com o publicado (ids casados por
+    // `rematchRevisionIds`), senão uma próxima revisão aberta na mesma sessão voltaria com os ids trocados.
+    rehydrateFormDoc(formId, (switched.sections as IFormSection[]) ?? [], true);
     // O rascunho virou o publicado (com as referências dele); as do publicado anterior são soltas.
     await syncSectionImages([], form.sections as IFormSection[]);
 
@@ -346,8 +387,10 @@ export const publishFormRevisionService = async (
     }
 
     const unlockedIds = await EvaluationsRepository.unlockFormRevisionLocks(formId);
-    await Promise.all([...plan.affectedProjectIds].map((projectId) => markResultStale(eventId, projectId)));
-    await refreshEventResultScale(eventId); // a revisão pode ter mudado a nota máxima do formulário
+    if (eventId) {
+        await Promise.all([...plan.affectedProjectIds].map((projectId) => markResultStale(eventId, projectId)));
+        await refreshEventResultScale(eventId); // a revisão pode ter mudado a nota máxima do formulário
+    }
 
     // 4) Histórico + avisos (best-effort: a revisão já está no ar).
     try {

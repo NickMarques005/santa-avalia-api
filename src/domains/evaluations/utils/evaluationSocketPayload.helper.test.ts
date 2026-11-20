@@ -40,7 +40,7 @@ describe("toEvaluationProgressSummary", () => {
     expect(summary).not.toHaveProperty("discardReason");
     expect(summary).not.toHaveProperty("discardedById");
     expect(Object.keys(summary).sort()).toEqual(
-      ["answeredCount", "discarded", "evaluationId", "evaluatorId", "externalName", "formAssignmentId", "locked", "projectId", "startedLate", "status", "updatedAt"].sort(),
+      ["answeredCount", "discarded", "evaluationId", "evaluatorId", "externalName", "formAssignmentId", "locked", "projectId", "startedLate", "status", "timer", "updatedAt"].sort(),
     );
   });
 

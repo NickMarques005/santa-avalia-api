@@ -12,6 +12,8 @@ formTemplateRouter.use(requireActiveAccountMiddleware);
 
 formTemplateRouter.post("/", formTemplateController.createTemplate);
 formTemplateRouter.get("/", formTemplateController.listTemplates);
+// antes de /:id, senão "import-items" vira um id
+formTemplateRouter.get("/import-items", formTemplateController.retrieveTemplateItemsForImport);
 formTemplateRouter.get("/:id", formTemplateController.getTemplateById);
 formTemplateRouter.patch("/:id", formTemplateController.updateTemplate);
 

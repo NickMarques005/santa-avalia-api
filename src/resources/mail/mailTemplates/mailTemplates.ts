@@ -6,6 +6,7 @@ import {
   MailAccountRestoredParams,
   MailBaseParams,
   MailEventInviteParams,
+  MailPresentationFinishedParams,
   MailExternalEvaluatorInviteParams,
   MailExternalEvaluationCopyParams,
   MailExternalEvaluationReopenedParams,
@@ -231,7 +232,7 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Redefinição de Senha",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
         <p>Recebemos uma solicitação para redefinir sua senha de acesso à plataforma <strong>Santa Avalia</strong>.</p>
         <p>Para garantir a segurança da sua conta, clique no botão abaixo e escolha uma nova senha:</p>
         <div style="margin: 28px 0;">
@@ -247,7 +248,7 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Verifique sua Conta",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
         <p>Estamos muito felizes em ter você com a gente!</p>
         <p>Para começar a utilizar a plataforma <strong>Santa Avalia</strong>, confirme seu endereço de e-mail clicando no botão abaixo:</p>
         <div style="margin: 28px 0;">
@@ -264,7 +265,7 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Conta Verificada com Sucesso!",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
         <p>Sua conta foi verificada com sucesso e agora está pronta para uso.</p>
         <p>A plataforma <strong>Santa Avalia</strong> foi desenvolvida para tornar sua experiência com avaliações, eventos e projetos muito mais prática e integrada.</p>
         <p>Explore todas as funcionalidades disponíveis e aproveite ao máximo os recursos oferecidos.</p>
@@ -281,7 +282,7 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Senha Atualizada",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
         <p>Confirmamos que sua senha foi alterada com sucesso.</p>
         <p>Por segurança, todos os dispositivos foram desconectados. Para voltar a acessar sua conta, entre novamente utilizando a nova senha cadastrada.</p>
         <p style="color: #6B7280; font-size: 14px;">Caso você não reconheça essa alteração, entre em contato com nossa equipe imediatamente através do canal de suporte.</p>
@@ -294,7 +295,7 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Conta Desativada",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
         <p>Informamos que sua conta na plataforma <strong>Santa Avalia</strong> foi desativada por um administrador.</p>
         <p>Enquanto sua conta estiver desativada, o acesso à plataforma ficará suspenso.</p>
         <p style="color: #6B7280; font-size: 14px;">Caso acredite que isso foi um engano ou queira mais informações, entre em contato com a equipe responsável para regularizar sua situação.</p>
@@ -307,7 +308,7 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Conta Restaurada",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
         <p>Sua conta na plataforma <strong>Santa Avalia</strong> foi restaurada com sucesso por um administrador.</p>
         <p>Agora você pode acessar normalmente todos os recursos disponíveis na plataforma.</p>
         <div style="margin: 28px 0;">
@@ -328,13 +329,47 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Convite para Evento",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
-        <p><strong>${invitedByName}</strong> convidou você para participar do evento <strong>${eventName}</strong> na plataforma Santa Avalia.</p>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
+        <p><strong>${escapeHtml(invitedByName)}</strong> convidou você para participar do evento <strong>${escapeHtml(eventName)}</strong> na plataforma Santa Avalia.</p>
         <p>Clique no botão abaixo para aceitar ou recusar o convite:</p>
         <div style="margin: 28px 0;">
             ${getCTAButton(respondUrl, "Ver Convite")}
         </div>
         <p style="color: #6B7280; font-size: 14px;">Se você não conhece este evento, pode ignorar este e-mail com segurança.</p>
+        `,
+    }),
+  }),
+
+  presentationFinished: ({
+    name,
+    presentationName,
+    projectCount,
+    evaluationCount,
+    resultsUrl,
+  }: MailPresentationFinishedParams) => ({
+    subject: `A apresentação "${presentationName}" foi encerrada - Santa Avalia`,
+    html: getEmailBaseHTML({
+      title: "Apresentação encerrada",
+      mailContent: `
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
+        <p>A apresentação <strong>${escapeHtml(presentationName)}</strong> foi encerrada e as notas finais já estão calculadas.</p>
+        <table cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; width: 100%;">
+          <tr>
+            <td style="background-color: ${SOFT_RED_BG}; border-radius: 12px; padding: 16px 20px; width: 50%;">
+              <div style="font-size: 24px; font-weight: 700; color: ${DARK_COLOR};">${projectCount}</div>
+              <div style="font-size: 13px; color: ${MUTED_COLOR};">${projectCount === 1 ? "projeto apresentado" : "projetos apresentados"}</div>
+            </td>
+            <td style="width: 12px;"></td>
+            <td style="background-color: ${SOFT_RED_BG}; border-radius: 12px; padding: 16px 20px; width: 50%;">
+              <div style="font-size: 24px; font-weight: 700; color: ${DARK_COLOR};">${evaluationCount}</div>
+              <div style="font-size: 13px; color: ${MUTED_COLOR};">${evaluationCount === 1 ? "avaliação concluída" : "avaliações concluídas"}</div>
+            </td>
+          </tr>
+        </table>
+        <p>Confira o ranking e o resultado de cada projeto:</p>
+        <div style="margin: 28px 0;">
+            ${getCTAButton(resultsUrl, "Ver resultados")}
+        </div>
         `,
     }),
   }),
@@ -416,8 +451,8 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Solicitação de Entrada no Evento",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(organizerName)}!</h2>
-        <p><strong>${requesterName}</strong> solicitou participar do evento <strong>${eventName}</strong>.</p>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(organizerName))}!</h2>
+        <p><strong>${escapeHtml(requesterName)}</strong> solicitou participar do evento <strong>${escapeHtml(eventName)}</strong>.</p>
         <p>Acesse a plataforma para aprovar ou recusar a solicitação:</p>
         <div style="margin: 28px 0;">
             ${getCTAButton(respondUrl, "Ver Solicitação")}
@@ -434,7 +469,7 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Solicitação de Reativação de Conta",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
         <p>Recebemos uma solicitação para reativar sua conta na plataforma <strong>Santa Avalia</strong>.</p>
         <p>Para confirmar sua intenção, clique no botão abaixo. O link é válido por <strong>24 horas</strong>.</p>
         <div style="margin: 28px 0;">
@@ -452,7 +487,7 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Solicitação Enviada ao Administrador",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
         <p>Sua solicitação de reativação de conta foi recebida e está aguardando análise de um administrador.</p>
         <p>Assim que sua solicitação for processada, você receberá um novo e-mail informando o resultado.</p>
         <p style="color: #6B7280; font-size: 14px;">Caso tenha alguma dúvida, entre em contato com a equipe responsável.</p>
@@ -469,13 +504,36 @@ export const mailTemplates = {
     html: getEmailBaseHTML({
       title: "Solicitação Recusada",
       mailContent: `
-        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${getFirstName(name)}!</h2>
-        <p>Informamos que sua solicitação <strong>"${requestTitle}"</strong> foi analisada e não pôde ser aprovada.</p>
+        <h2 style="color: ${DARK_COLOR}; font-size: 20px; font-weight: 600; margin: 8px 0 8px;">Olá, ${escapeHtml(getFirstName(name))}!</h2>
+        <p>Informamos que sua solicitação <strong>"${escapeHtml(requestTitle)}"</strong> foi analisada e não pôde ser aprovada.</p>
         <p><strong>Motivo informado pelo administrador:</strong></p>
         <blockquote style="border-left: 4px solid #e0e0e0; margin: 10px 0; padding: 10px 16px; color: #555; font-style: italic;">
-          ${rejectionReason}
+          ${escapeHtml(rejectionReason)}
         </blockquote>
         <p style="color: #6B7280; font-size: 14px;">Caso acredite que houve um engano ou queira mais informações, entre em contato com a equipe responsável.</p>
+        `,
+    }),
+  }),
+
+  /** Ajuda → Contato: vai para a caixa do suporte; "Responder" cai em quem escreveu (replyTo). */
+  supportContact: ({
+    name,
+    email,
+    category,
+    subject,
+    message,
+  }: { name: string; email: string; category: string; subject: string; message: string }) => ({
+    subject: `[Contato] ${category}: ${subject}`,
+    html: getEmailBaseHTML({
+      title: "Nova mensagem de contato",
+      footerReason: "Mensagem enviada pelo formulário de contato da Central de ajuda.",
+      mailContent: `
+        <p><strong>De:</strong> ${escapeHtml(name)} (${escapeHtml(email)})</p>
+        <p><strong>Categoria:</strong> ${escapeHtml(category)}</p>
+        <p><strong>Assunto:</strong> ${escapeHtml(subject)}</p>
+        <blockquote style="border-left: 4px solid #e0e0e0; margin: 10px 0; padding: 10px 16px; color: #555;">
+          ${escapeHtml(message).replace(/\r?\n/g, "<br/>")}
+        </blockquote>
         `,
     }),
   }),

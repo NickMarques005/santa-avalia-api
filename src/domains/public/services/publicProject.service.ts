@@ -58,6 +58,7 @@ import {
   findPublicProjectsPage,
 } from "../repositories/publicProject.repository";
 import { resolvePublicEventBySlug } from "./publicEvent.service";
+import { ProjectResultRepository } from "@domains/evaluations/repositories/projectResult.repository";
 
 /** Mesma mensagem para inexistente, não publicado, evento escondido ou fora da regra de visibilidade. */
 const PROJECT_NOT_FOUND = "Projeto não encontrado.";
@@ -314,7 +315,14 @@ export async function getPublicProjectRankingService(
 }
 
 async function buildEventRanking(event: PublicEventRefRow, limit: number): Promise<PublicProjectRanking> {
-  const results = await findPublicResultsByEvent(event._id);
+  // Mesmo universo do ranking oficial (painel/relatórios): inclui o retirado na emergência com nota, exclui
+  // arquivado/excluído — as posições públicas batem com as oficiais (o helper só esconde quem não é público).
+  const [allResults, rankable] = await Promise.all([
+    findPublicResultsByEvent(event._id),
+    ProjectResultRepository.findRankableProjects(String(event._id)),
+  ]);
+  const rankableIds = new Set(rankable.map((project) => project.id));
+  const results = allResults.filter((result) => rankableIds.has(result.projectId));
   const projects = await findPublicProjectsByIds(
     results.map((result) => new Types.ObjectId(result.projectId)),
     PUBLIC_PROJECT_BASE_FILTER,

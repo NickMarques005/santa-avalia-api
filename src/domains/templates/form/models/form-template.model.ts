@@ -1,6 +1,6 @@
 import { Model, Schema, model } from "mongoose";
 import { FormTemplateDocument } from "@app-types/models/formTemplate.model.types";
-import { formSectionSchema, formThemeSchema, formSettingsSchema, formSnapshotSchema } from "@domains/forms/models/form.model";
+import { formSectionSchema, formThemeSchema, formSettingsSchema, formSnapshotSchema, formHeaderSchema } from "@domains/forms/models/form.model";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
 import { generalTemplatePlugin } from "@domains/templates/shared/generalTemplate.plugin";
@@ -26,6 +26,9 @@ const formTemplateSchema = new Schema<FormTemplateDocument>(
     // derivado na leitura (ver withFormSnapshotUrl em form-template.service.ts),
     // nunca mais gravável direto via update.
     formSnapshot: { type: formSnapshotSchema, default: null },
+    // Só banner + imagem de referência (título/descrição ficam na raiz). Cada imagem conta uma
+    // referência no AssetService enquanto o template existir.
+    header: { type: formHeaderSchema, default: null },
   },
   { timestamps: true },
 );

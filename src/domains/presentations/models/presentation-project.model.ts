@@ -19,14 +19,11 @@ const PresentationProjectMemberSchema = new Schema(
   { _id: false },
 );
 
-// Cronômetro do projeto (configuração "Tempo por projeto"): rodando desde `runningSince`; pausado = só `accumulatedMs`.
-const PresentationProjectTimerSchema = new Schema(
+const PresentationFormEvaluatorsSchema = new Schema(
   {
-    runningSince: { type: Date, default: null },
-    accumulatedMs: { type: Number, default: 0 },
-    updatedById: { type: Schema.Types.ObjectId, ref: "User", default: null },
-    updatedByName: { type: String, default: null },
-    updatedAt: { type: Date, default: null },
+    formId: { type: Schema.Types.ObjectId, ref: "Form", required: true },
+    evaluatorIds: [{ type: Schema.Types.ObjectId, ref: "User" }],
+    claimed: { type: Boolean, default: false },
   },
   { _id: false },
 );
@@ -46,7 +43,8 @@ const PresentationProjectSchema = new Schema<PresentationProjectDocument>(
     formIds: [{ type: Schema.Types.ObjectId, ref: "Form", default: [] }],
     disciplineIds: [{ type: Schema.Types.ObjectId, ref: "Discipline", default: [] }],
     totalGrade: { type: Number, default: null },
-    timer: { type: PresentationProjectTimerSchema, default: null },
+    // Avaliadores por formulário; formulário sem entrada = vínculo aberto (ver IPresentationFormEvaluators).
+    formEvaluators: { type: [PresentationFormEvaluatorsSchema], default: [] },
   },
   { timestamps: true },
 );

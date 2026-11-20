@@ -11,6 +11,8 @@ import { ConflictError, NotFoundError, userSafeMessage } from "@utils/errors";
 import { TemplateDisciplineModel } from "@domains/templates/discipline/models/template-discipline.model";
 import { TemplateDisciplineRepository } from "@domains/templates/discipline/repositories/template-discipline.repository";
 import { ProjectModel } from "@domains/projects/models/project.model";
+import { DisciplineModel } from "../models/discipline.model";
+import { nameKey } from "@utils/helpers/search/accentInsensitiveRegex.helper";
 import { objectStorageService } from "@resources/storage/services/objectStorage.service";
 import { TEMP_FOLDER } from "@app-types/storage/storagePaths.types";
 import { Types } from "mongoose";
@@ -153,6 +155,8 @@ type CreateOpts = {
   // cima do template.
   templateId?: string | null;
   isAdmin?: boolean;
+  // lote: o chamador grava 1 EventActivity resumindo tudo
+  skipActivity?: boolean;
 };
 
 export type CreateManyDisciplinesResult = {
@@ -288,33 +292,102 @@ export const createDisciplineService = async (opts: CreateOpts): Promise<Discipl
     "discipline_created",
     "discipline-created",
     `Disciplina ${bold(disciplineOut.name)} foi criada.`,
+    { skipActivity: opts.skipActivity },
   );
   return disciplineOut;
 };
 
+type DisciplineOwner = { eventId?: string | null; presentationId?: string | null };
+
+/** nameKey → id das disciplinas vivas do dono; o índice único só barra nome idêntico, isto barra "Matematica" × "Matemática". */
+const loadDisciplineKeys = async ({ eventId = null, presentationId = null }: DisciplineOwner) => {
+  const docs = await DisciplineModel.find({ eventId, presentationId, isDeleted: false }).select("_id name").lean();
+  return new Map(docs.map((d) => [nameKey(d.name), String(d._id)]));
+};
+
+const recordDisciplinesCreatedActivity = async (eventId: string | null | undefined, actor: string | null | undefined, count: number) => {
+  if (!eventId || count === 0) return;
+  await recordBulkActivity(
+    eventId,
+    actor,
+    "discipline-created",
+    "discipline",
+    buildBulkActivityMessage(count, "disciplina", "disciplinas", "criada", "criadas"),
+  );
+};
+
 /**
- * Cria várias disciplinas no mesmo evento numa só chamada (painel de criação
- * em lote). Loop sequencial (não Promise.all) — o dedupe por nome dentro de
- * createDisciplineService precisa enxergar os itens já persistidos no mesmo
- * lote, não só os que já existiam antes da requisição. Item com erro não
- * aborta o lote: entra em `failed` e os demais continuam sendo processados.
+ * Cria várias disciplinas do mesmo dono numa só chamada (painel em lote e
+ * importação CSV). Loop sequencial; item com erro ou nome já existente
+ * (ignorando acento/caixa) vai para `failed` sem abortar o lote. 1 única
+ * EventActivity resume o lote; cada item ainda emite seu socket.
  */
 export const createManyDisciplinesService = async (
   items: CreateOpts[],
 ): Promise<CreateManyDisciplinesResult> => {
   const created: Discipline[] = [];
   const failed: { name: string; reason: string }[] = [];
+  if (items.length === 0) return { created, failed };
+
+  const owner = { eventId: items[0].eventId, presentationId: items[0].presentationId };
+  const taken = await loadDisciplineKeys(owner);
 
   for (const item of items) {
+    const key = nameKey(item.name);
+    if (taken.has(key)) {
+      failed.push({ name: item.name, reason: "Já existe uma disciplina com esse nome." });
+      continue;
+    }
     try {
-      const discipline = await createDisciplineService(item);
+      const discipline = await createDisciplineService({ ...item, ...owner, skipActivity: true });
       created.push(discipline);
+      taken.set(key, discipline.id);
     } catch (err: any) {
       failed.push({ name: item.name, reason: userSafeMessage(err, "Erro ao criar disciplina") });
     }
   }
 
+  await recordDisciplinesCreatedActivity(owner.eventId, items[0].createdBy, created.length);
   return { created, failed };
+};
+
+export type ResolveDisciplinesByNameResult = {
+  /** nameKey → id (existentes + criadas agora) */
+  ids: Map<string, string>;
+  created: string[];
+  /** nameKey → motivo, para as que não existiam e não puderam ser criadas */
+  failed: Map<string, string>;
+};
+
+/** Importação de projetos: disciplinas citadas por nome; as que faltam nascem agora. */
+export const resolveDisciplinesByNameService = async (
+  owner: DisciplineOwner,
+  names: string[],
+  createdBy?: string | null,
+): Promise<ResolveDisciplinesByNameResult> => {
+  const ids = await loadDisciplineKeys(owner);
+  const created: string[] = [];
+  const failed = new Map<string, string>();
+
+  const missing = new Map<string, string>();
+  for (const raw of names) {
+    const name = raw.trim().replace(/\s+/g, " ");
+    const key = nameKey(name);
+    if (key && !ids.has(key) && !missing.has(key)) missing.set(key, name);
+  }
+
+  for (const [key, name] of missing) {
+    try {
+      const discipline = await createDisciplineService({ name, ...owner, createdBy, skipActivity: true });
+      ids.set(key, discipline.id);
+      created.push(discipline.name);
+    } catch (err: any) {
+      failed.set(key, userSafeMessage(err, "Erro ao criar disciplina"));
+    }
+  }
+
+  await recordDisciplinesCreatedActivity(owner.eventId, createdBy, created.length);
+  return { ids, created, failed };
 };
 
 /**
@@ -790,6 +863,7 @@ export const unlinkDisciplineFromProjectsService = async (
 export const DisciplineService = {
   createDisciplineService,
   createManyDisciplinesService,
+  resolveDisciplinesByNameService,
   applyDisciplineTemplateService,
   saveDisciplineAsTemplateService,
   listDisciplinesService,

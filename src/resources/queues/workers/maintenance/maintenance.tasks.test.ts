@@ -11,7 +11,6 @@ const processors = vi.hoisted(() => {
     desynced: make(),
     invitations: make(),
     sampleHealth: make(),
-    checkSchedules: make(),
     ephemeral: make(),
     reportRecords: make(),
     purgeTrashed: make(),
@@ -26,7 +25,6 @@ vi.mock("../system/anonymizeDeletedUsers/anonymizeDeletedUsers.processor", () =>
 vi.mock("../system/cleanupDesyncedAccounts/cleanupDesyncedAccounts.processor", () => ({ cleanupDesyncedAccountsProcessor: processors.desynced }));
 vi.mock("../system/cleanupExpiredEventInvitations/cleanupExpiredEventInvitations.processor", () => ({ cleanupExpiredEventInvitationsProcessor: processors.invitations }));
 vi.mock("../system/sampleSystemHealth/sampleSystemHealth.processor", () => ({ sampleSystemHealthProcessor: processors.sampleHealth }));
-vi.mock("../reports/checkReportSchedules/checkReportSchedules.processor", () => ({ checkReportSchedulesProcessor: processors.checkSchedules }));
 vi.mock("../reports/cleanupEphemeralReports/cleanupEphemeralReports.processor", () => ({ cleanupEphemeralReportsProcessor: processors.ephemeral }));
 vi.mock("../reports/cleanupExpiredReportRecords/cleanupExpiredReportRecords.processor", () => ({ cleanupExpiredReportRecordsProcessor: processors.reportRecords }));
 vi.mock("../reports/purgeTrashedReports/purgeTrashedReports.processor", () => ({ purgeTrashedReportsProcessor: processors.purgeTrashed }));
@@ -38,10 +36,10 @@ const jobNamed = (name: string) => ({ name, id: "1" }) as Job;
 
 describe("maintenanceProcessor", () => {
   it("despacha o job para o processor da tarefa de mesmo nome", async () => {
-    const job = jobNamed("check-report-schedules");
+    const job = jobNamed("purge-trashed-reports");
 
     await expect(maintenanceProcessor(job)).resolves.toBe("ok");
-    expect(processors.checkSchedules).toHaveBeenCalledWith(job);
+    expect(processors.purgeTrashed).toHaveBeenCalledWith(job);
     expect(processors.sampleHealth).not.toHaveBeenCalled();
   });
 
@@ -49,9 +47,9 @@ describe("maintenanceProcessor", () => {
     await expect(maintenanceProcessor(jobNamed("tarefa-inexistente"))).rejects.toThrow("tarefa-inexistente");
   });
 
-  it("cada uma das 12 tarefas tem nome único e um processor distinto", () => {
-    expect(MAINTENANCE_TASKS).toHaveLength(12);
-    expect(new Set(MAINTENANCE_TASKS.map((task) => task.name)).size).toBe(12);
-    expect(new Set(MAINTENANCE_TASKS.map((task) => task.processor)).size).toBe(12);
+  it("cada uma das 11 tarefas tem nome único e um processor distinto", () => {
+    expect(MAINTENANCE_TASKS).toHaveLength(11);
+    expect(new Set(MAINTENANCE_TASKS.map((task) => task.name)).size).toBe(11);
+    expect(new Set(MAINTENANCE_TASKS.map((task) => task.processor)).size).toBe(11);
   });
 });

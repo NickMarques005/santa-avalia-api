@@ -1,7 +1,7 @@
 import { Queue } from "bullmq";
 import { getBullMQRedisConnection } from "@resources/database/redis/redis.connection";
 import { createMaintenanceQueue, type SchedulerOptions } from "@resources/queues/queueFactory";
-import { MAINTENANCE_QUEUE_NAME, MAINTENANCE_TASKS } from "./workers/maintenance/maintenance.tasks";
+import { MAINTENANCE_QUEUE_NAME, MAINTENANCE_TASKS, RETIRED_MAINTENANCE_TASKS } from "./workers/maintenance/maintenance.tasks";
 
 /**
  * Os schedulers das tarefas de manutenção vivem no Redis. Se ele zerar com a API no ar, somem e nada os recria até
@@ -19,6 +19,10 @@ export const ensureRepeatableSchedulers = async ({ quiet = false }: SchedulerOpt
       console.error(`❌ (schedulers) Falha ao reafirmar "${task.name}":`, err);
     }
   }
+  // Scheduler de tarefa aposentada seguiria enfileirando jobs que o worker recusa ("tarefa desconhecida").
+  for (const name of RETIRED_MAINTENANCE_TASKS) {
+    await queue.removeJobScheduler(name).catch((err) => console.error(`❌ (schedulers) Falha ao remover "${name}":`, err));
+  }
   if (!quiet) console.log(`🕐 (bullmq) ${ensured}/${MAINTENANCE_TASKS.length} tarefas de manutenção agendadas.`);
   return ensured;
 };
@@ -31,6 +35,7 @@ export const ensureRepeatableSchedulers = async ({ quiet = false }: SchedulerOpt
 export const LEGACY_QUEUES = [
   "event-lifecycle-reconciler",
   ...MAINTENANCE_TASKS.map((task) => task.name),
+  ...RETIRED_MAINTENANCE_TASKS,
 ] as const;
 
 /**

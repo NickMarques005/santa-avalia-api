@@ -1,6 +1,16 @@
 import { Types } from "mongoose";
 import { AuditableDocument } from "./audit.types";
 
+/** Cronômetro de uma avaliação (evento: "Tempo por avaliação"; apresentação: "Tempo por projeto"). Rodando desde
+ * `runningSince`; pausado/encerrado = só `accumulatedMs`. */
+export interface IEvaluationTimer {
+    runningSince?: Date | null;
+    accumulatedMs?: number;
+    updatedById?: Types.ObjectId | null;
+    updatedByName?: string | null;
+    updatedAt?: Date | null;
+}
+
 export type EvaluationContextType = "event" | "presentation";
 
 /**
@@ -116,6 +126,8 @@ export interface IEvaluation {
     eventId?: Types.ObjectId | null;
     /** Obrigatório se contextType === "presentation" (Fase C). */
     presentationId?: Types.ObjectId | null;
+    /** Cronômetro do avaliador, iniciado na tela de avaliar (evento e apresentação). */
+    timer?: IEvaluationTimer | null;
     formId: Types.ObjectId;
     /** Project (evento) OU PresentationProject (apresentação, Fase C). */
     projectId: Types.ObjectId;

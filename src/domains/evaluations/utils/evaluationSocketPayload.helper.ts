@@ -1,6 +1,7 @@
 import { Evaluation } from "@app-types/features/evaluation/evaluation.types";
 import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
 import { isAnsweredValue } from "./scoring/scoreCalculator";
+import type { EvaluationTimerView } from "./evaluationTimer.helper";
 
 /**
  * O que a room `event:{id}` pode saber de uma avaliação: andamento, nunca conteúdo. A room é aberta a qualquer
@@ -22,6 +23,8 @@ export interface EvaluationProgressSummary {
     startedLate: boolean;
     /** Descartada da consolidação pelo organizador (o motivo nunca sai daqui). */
     discarded: boolean;
+    /** Cronômetro do avaliador ("Tempo por avaliação"): só tempo, sem conteúdo. */
+    timer: EvaluationTimerView | null;
     updatedAt: string | null;
 }
 
@@ -36,6 +39,7 @@ export const toEvaluationProgressSummary = (evaluation: Evaluation): EvaluationP
     locked: Boolean(evaluation.lockedAt),
     startedLate: evaluation.startedLate === true,
     discarded: Boolean(evaluation.discarded),
+    timer: evaluation.timer ?? null,
     updatedAt: evaluation.updatedAt ?? null,
 });
 

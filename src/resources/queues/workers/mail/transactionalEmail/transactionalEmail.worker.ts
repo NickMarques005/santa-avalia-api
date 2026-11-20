@@ -30,8 +30,8 @@ const emailProcessors: Record<TransactionalEmailType, (job: Job) => Promise<void
   "event-invite": sendEventInviteEmailProcessor,
   "external-evaluator-invite": sendExternalEvaluatorInviteEmailProcessor,
   prebuilt: async (job) => {
-    const { email, subject, html } = job.data.payload;
-    await sendEmail({ to: email, subject, html });
+    const { email, subject, html, replyTo } = job.data.payload;
+    await sendEmail({ to: email, subject, html, replyTo });
   },
   "event-join-request": sendEventJoinRequestEmailProcessor,
   "request-rejected": sendRequestRejectedEmailProcessor,

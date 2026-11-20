@@ -44,6 +44,11 @@ export interface MyEvaluationsSectionKpis {
   completedProjectsCount: number;
   completedEventsCount: number;
   lastSubmitted: { at: string; projectName: string | null; eventName: string | null } | null;
+  /**
+   * done: balanço do evento mais recente (maior fim vigente). Escopo de um evento só, para avaliações perdidas de
+   * eventos antigos não virarem uma pendência eterna no topo. `missed` = não concluídas (nada mais é pendente no done).
+   */
+  lastEvent: { eventId: string; eventName: string | null; completed: number; total: number; missed: number } | null;
 }
 
 export interface MyEvaluationsSection {

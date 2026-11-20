@@ -4,8 +4,7 @@ import { Types } from "mongoose";
 export type RequestType =
   | "account_validation"
   | "account_reactivation"
-  | "role_change"
-  | "project_evaluation";
+  | "role_change";
 
 export type RequestStatus = "pending" | "approved" | "rejected";
 
@@ -36,11 +35,6 @@ export interface IRequest {
   message: string;
   // role_change_request
   requestedRole?: string;
-  // project_evaluation_request
-  projectId?: string;
-  projectTitle?: string;
-  formId?: string;
-  formTitle?: string;
   expiresAt?: Date;
   reviewedAt?: Date;
   reviewedById?: Types.ObjectId;

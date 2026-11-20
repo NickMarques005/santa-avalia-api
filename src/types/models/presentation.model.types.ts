@@ -67,12 +67,14 @@ export interface IPresentationProjectMember {
   isLeader?: boolean;
 }
 
-export interface IPresentationProjectTimer {
-  runningSince?: Date | null;
-  accumulatedMs?: number;
-  updatedById?: Types.ObjectId | null;
-  updatedByName?: string | null;
-  updatedAt?: Date | null;
+/**
+ * Quem avalia um formulário (vínculo projeto×form) do projeto. Sem entrada = vínculo ABERTO: qualquer participante
+ * pode pegar. `claimed` = a vaga foi pega por quem avalia (pode desistir); senão foi designada pela gestão.
+ */
+export interface IPresentationFormEvaluators {
+  formId: Types.ObjectId;
+  evaluatorIds: Types.ObjectId[];
+  claimed?: boolean;
 }
 
 export interface IPresentationProject {
@@ -85,7 +87,7 @@ export interface IPresentationProject {
   /** Disciplinas da própria apresentação a que o projeto pertence (Discipline.presentationId). */
   disciplineIds: Types.ObjectId[];
   totalGrade?: number | null;
-  timer?: IPresentationProjectTimer | null;
+  formEvaluators?: IPresentationFormEvaluators[];
 }
 
 export type PresentationProjectDocument = WithDocument<IPresentationProject>;

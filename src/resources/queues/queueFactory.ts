@@ -3,7 +3,7 @@ import { getBullMQRedisConnection } from "@resources/database/redis/redis.connec
 
 /**
  * Fábrica ÚNICA de filas BullMQ do app. Existe por um motivo de memória: o BullMQ, por padrão, guarda TODO job
- * concluído/falho para sempre. Os 9 schedulers repetíveis (ex.: `check-report-schedules`, a cada 5 min) geram
+ * concluído/falho para sempre. Os schedulers repetíveis (ex.: `sample-system-health`, a cada minuto) geram
  * ~340 jobs/dia de ~1 KB — num Redis de 30 MB com `noeviction` isso enche em poucos meses e aí publicar
  * evento, notificar e gerar relatório passam a falhar com OOM. Toda fila nasce aqui, já com retenção limitada.
  */
@@ -18,7 +18,7 @@ export const DEFAULT_JOB_RETENTION = {
 } as const satisfies Pick<JobsOptions, "removeOnComplete" | "removeOnFail">;
 
 /**
- * Jobs de manutenção repetíveis (limpezas, `check-report-schedules`): poucos resultados guardados e 3 tentativas
+ * Jobs de manutenção repetíveis (limpezas, amostra de saúde): poucos resultados guardados e 3 tentativas
  * — o `read ECONNRESET` que derrubou 5 execuções em 55 dias vira retry em vez de falha.
  */
 export const MAINTENANCE_JOB_OPTIONS = {

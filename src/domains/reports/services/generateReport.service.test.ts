@@ -12,9 +12,11 @@ const mocks = vi.hoisted(() => ({
   event: { name: "Feira de Ciências", status: "completed", settings: {} } as Record<string, any>,
   disciplineExists: vi.fn(async () => ({ _id: "d1" }) as unknown),
   createReport: vi.fn(),
-  findReportTitlesByEvent: vi.fn(async () => [] as string[]),
+  findReportTitlesByOrigin: vi.fn(async () => [] as string[]),
   updateReportStatus: vi.fn(),
   enqueue: vi.fn(),
+  presentation: { name: "Mostra de TCC", isDeleted: false } as Record<string, any>,
+  presentationAccess: vi.fn(),
 }));
 
 vi.mock("@domains/users/models/user.model", () => ({
@@ -27,7 +29,12 @@ vi.mock("@domains/events/helpers/loadEventWithMembers.helper", () => ({ getEvent
 vi.mock("@domains/events/helpers/checkEventPermission.helper", () => ({ checkEventPermission: vi.fn(() => true) }));
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({ resolveUserObjectId: vi.fn(async () => "64b0000000000000000000aa") }));
 vi.mock("./reportBlockCatalog.service", () => ({ resolveReportBlocks: vi.fn(() => ({ blocks: [], blockParams: {} })) }));
-vi.mock("../repositories/report.repository", () => ({ createReport: mocks.createReport, findReportTitlesByEvent: mocks.findReportTitlesByEvent, updateReportStatus: mocks.updateReportStatus }));
+vi.mock("../repositories/report.repository", () => ({ createReport: mocks.createReport, findReportTitlesByOrigin: mocks.findReportTitlesByOrigin, updateReportStatus: mocks.updateReportStatus }));
+vi.mock("@domains/presentations/models/presentation.model", () => ({
+  PresentationModel: { findById: () => ({ select: () => ({ lean: () => ({ exec: async () => mocks.presentation }) }) }) },
+}));
+vi.mock("@domains/presentations/models/presentation-project.model", () => ({ PresentationProjectModel: {} }));
+vi.mock("@domains/presentations/helpers/presentationAccess.helper", () => ({ loadPresentationForActor: mocks.presentationAccess }));
 vi.mock("@resources/queues/workers/reports/generateReport/generateReport.job", () => ({ enqueueGenerateReportJob: mocks.enqueue }));
 
 import { generateReportService } from "./generateReport.service";
@@ -131,5 +138,61 @@ describe("gate de status do evento (comportamento existente preservado)", () => 
     });
     expect(mocks.createReport).not.toHaveBeenCalled();
     expect(mocks.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("relatório de apresentação (F11 #17)", () => {
+  const PRESENTATION_ID = "64b0000000000000000000ee";
+  const presentationInput = (over: Record<string, unknown> = {}) =>
+    ({ context: "presentation", type: "presentation", format: "pdf", persist: true, filters: { presentationId: PRESENTATION_ID }, ...over }) as never;
+
+  beforeEach(() => {
+    mocks.presentation = { name: "Mostra de TCC", isDeleted: false };
+    mocks.presentationAccess.mockResolvedValue({ doc: { status: "finished" }, canManage: true });
+  });
+
+  it("a gestão gera com a apresentação encerrada: grava contexto, origem e título padrão", async () => {
+    await generateReportService({ input: presentationInput(), requesterUid: "uid", origin: "adhoc" });
+
+    expect(mocks.presentationAccess).toHaveBeenCalledWith("uid", PRESENTATION_ID, "manage");
+    expect(mocks.createReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: "presentation",
+        eventId: null,
+        presentationName: "Mostra de TCC",
+        title: "Relatório de apresentação — Mostra de TCC",
+        filters: expect.objectContaining({ presentationId: expect.anything() }),
+      }),
+    );
+    expect(mocks.findReportTitlesByOrigin).toHaveBeenCalledWith("presentationId", PRESENTATION_ID, "Relatório de apresentação — Mostra de TCC");
+  });
+
+  it("apresentação não encerrada → 409 presentation_not_finished, sem criar nada", async () => {
+    mocks.presentationAccess.mockResolvedValue({ doc: { status: "in_progress" }, canManage: true });
+
+    await expect(generateReportService({ input: presentationInput(), requesterUid: "uid", origin: "adhoc" })).rejects.toMatchObject({
+      statusCode: 409,
+      code: "presentation_not_finished",
+    });
+    expect(mocks.createReport).not.toHaveBeenCalled();
+  });
+
+  it("sem gestão da apresentação → o 403 do acesso passa adiante", async () => {
+    mocks.presentationAccess.mockRejectedValue(Object.assign(new Error("Você não tem permissão para esta ação."), { statusCode: 403 }));
+
+    await expect(generateReportService({ input: presentationInput(), requesterUid: "uid", origin: "adhoc" })).rejects.toMatchObject({ statusCode: 403 });
+    expect(mocks.createReport).not.toHaveBeenCalled();
+  });
+
+  it("apresentação excluída → 404", async () => {
+    mocks.presentation = { name: "X", isDeleted: true };
+
+    await expect(generateReportService({ input: presentationInput(), requesterUid: "uid", origin: "adhoc" })).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it("tipo que a apresentação não oferece (comparativo) → 400", async () => {
+    await expect(generateReportService({ input: presentationInput({ type: "comparative" }), requesterUid: "uid", origin: "adhoc" })).rejects.toMatchObject({
+      statusCode: 400,
+    });
   });
 });

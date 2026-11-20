@@ -3,7 +3,7 @@ import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { ProjectService } from "../services/project.service";
 import { DisciplineService } from "@domains/discipline/services/discipline.services";
-import { BulkProjectIdsDto, CreateProjectDto, UpdateProjectDto } from "../dtos/project.dto";
+import { BulkProjectIdsDto, CreateProjectDto, ImportProjectsDto, UpdateProjectDto } from "../dtos/project.dto";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
 import { parseIdsFilter } from "@utils/helpers/parse/query/parseIdsFilter.helper";
 
@@ -22,6 +22,18 @@ export const projectController = {
       status: 201,
       message: "Projeto criado",
       data: created,
+      type: "project",
+    });
+  }),
+
+  importProjects: asyncHandler(async (req: Request, res: Response) => {
+    const { items } = ImportProjectsDto.parse(req.body);
+    const result = await ProjectService.importProjectsService(req.params.eventId, items, req.user!.uid);
+    return handleSuccess({
+      res,
+      status: 201,
+      message: `${result.created.length} projeto(s) importado(s)${result.skipped.length ? `, ${result.skipped.length} ignorado(s)` : ""}`,
+      data: result,
       type: "project",
     });
   }),

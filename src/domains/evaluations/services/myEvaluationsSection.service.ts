@@ -28,7 +28,7 @@ export const getMyEvaluationsSectionService = async (requesterUid: string): Prom
     ProjectModel.find({ _id: { $in: unique((e) => e.projectId) } }).select("name image.url").lean().exec(),
     FormModel.find({ _id: { $in: unique((e) => e.formId) } }).select("title sections").lean().exec(),
     AcademicEventModel.find({ _id: { $in: unique((e) => e.eventId) } })
-      .select("name status isDeleted effectiveStartAt effectiveEndAt extendedEndAt")
+      .select("name status isDeleted isArchived effectiveStartAt effectiveEndAt extendedEndAt")
       .lean()
       .exec(),
     loadAvailabilityContext(evaluations.filter((e) => isNotStartedStatus(e.status)).map((e) => String(e.formAssignmentId))),
@@ -57,6 +57,7 @@ export const getMyEvaluationsSectionService = async (requesterUid: string): Prom
       eventId: String(evaluation.eventId),
       eventName: event.name ?? null,
       eventStatus: event.status ?? null,
+      eventArchived: event.isArchived === true,
       status: entry ? deriveEvaluationStatus(evaluation.status, evaluateAvailability(entry.restricted, window, now)) : evaluation.status,
       answeredCount: countAnsweredQuestions(evaluation.answers, form?.sections),
       questionsTotal: countFormQuestions(form?.sections, evaluation.answers),

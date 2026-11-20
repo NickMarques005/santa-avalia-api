@@ -75,7 +75,8 @@ vi.mock("@domains/projects/models/project.model", () => ({ ProjectModel: { find:
 vi.mock("@domains/formAssignments/models/formAssignment.model", () => ({
     FormAssignmentModel: { findOne: vi.fn(() => q(() => ({ _id: ids.assignment }))) },
 }));
-vi.mock("@domains/forms/models/form.model", () => ({
+vi.mock("@domains/forms/models/form.model", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@domains/forms/models/form.model")>()),
     FormModel: { findById: vi.fn(() => q(() => state.form)), find: vi.fn(() => q(() => [])) },
 }));
 vi.mock("@domains/users/models/user.model", () => ({ UserModel: { findOne: vi.fn(() => q(() => state.account)) } }));

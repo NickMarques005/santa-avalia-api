@@ -7,20 +7,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const tasks = vi.hoisted(() => [
   { name: "sample-system-health", pattern: "* * * * *", processor: async () => undefined },
-  { name: "check-report-schedules", pattern: "*/5 * * * *", processor: async () => undefined },
+  { name: "cleanup-ephemeral-reports", pattern: "0 * * * *", processor: async () => undefined },
   { name: "purge-trashed-reports", pattern: "0 5 * * *", processor: async () => undefined },
 ]);
 
 const redis = vi.hoisted(() => ({
   exists: vi.fn(),
   upsert: vi.fn(async (..._args: unknown[]) => undefined),
+  removeScheduler: vi.fn(async (..._args: unknown[]) => true),
   queues: [] as { name: string; obliterate: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }[],
   obliterateErrorOn: null as string | null,
 }));
 
-vi.mock("./workers/maintenance/maintenance.tasks", () => ({ MAINTENANCE_QUEUE_NAME: "maintenance", MAINTENANCE_TASKS: tasks }));
+vi.mock("./workers/maintenance/maintenance.tasks", () => ({ MAINTENANCE_QUEUE_NAME: "maintenance", MAINTENANCE_TASKS: tasks, RETIRED_MAINTENANCE_TASKS: ["check-report-schedules"] }));
 vi.mock("@resources/queues/queueFactory", () => ({
-  createMaintenanceQueue: (name: string) => ({ name, upsertJobScheduler: redis.upsert }),
+  createMaintenanceQueue: (name: string) => ({ name, upsertJobScheduler: redis.upsert, removeJobScheduler: redis.removeScheduler }),
 }));
 vi.mock("@resources/database/redis/redis.connection", () => ({ getBullMQRedisConnection: () => ({ exists: redis.exists }) }));
 vi.mock("bullmq", () => ({
@@ -53,7 +54,12 @@ describe("ensureRepeatableSchedulers", () => {
     expect(await ensureRepeatableSchedulers({ quiet: true })).toBe(3);
 
     expect(redis.upsert).toHaveBeenCalledTimes(3);
-    expect(redis.upsert).toHaveBeenCalledWith("check-report-schedules", { pattern: "*/5 * * * *" }, { name: "check-report-schedules" });
+    expect(redis.upsert).toHaveBeenCalledWith("cleanup-ephemeral-reports", { pattern: "0 * * * *" }, { name: "cleanup-ephemeral-reports" });
+  });
+
+  it("remove o scheduler de tarefa aposentada (senão seguiria enfileirando jobs que o worker recusa)", async () => {
+    await ensureRepeatableSchedulers({ quiet: true });
+    expect(redis.removeScheduler).toHaveBeenCalledWith("check-report-schedules");
   });
 
   it("um scheduler que falha não impede os outros; devolve só os reafirmados", async () => {
@@ -74,7 +80,13 @@ describe("ensureRepeatableSchedulers", () => {
 
 describe("removeLegacyQueues", () => {
   it("inclui o reconciliador antigo e as filas antigas de cada tarefa, nunca a fila de manutenção atual", () => {
-    expect(LEGACY_QUEUES).toEqual(["event-lifecycle-reconciler", "sample-system-health", "check-report-schedules", "purge-trashed-reports"]);
+    expect(LEGACY_QUEUES).toEqual([
+      "event-lifecycle-reconciler",
+      "sample-system-health",
+      "cleanup-ephemeral-reports",
+      "purge-trashed-reports",
+      "check-report-schedules", // tarefa aposentada: a fila própria antiga também sai
+    ]);
     expect(LEGACY_QUEUES).not.toContain("maintenance");
   });
 
@@ -99,7 +111,12 @@ describe("removeLegacyQueues", () => {
     redis.exists.mockResolvedValue(1);
     redis.obliterateErrorOn = "sample-system-health";
 
-    expect(await removeLegacyQueues()).toEqual(["event-lifecycle-reconciler", "check-report-schedules", "purge-trashed-reports"]);
+    expect(await removeLegacyQueues()).toEqual([
+      "event-lifecycle-reconciler",
+      "cleanup-ephemeral-reports",
+      "purge-trashed-reports",
+      "check-report-schedules",
+    ]);
     const failed = redis.queues.find((queue) => queue.name === "sample-system-health");
     expect(failed?.close).toHaveBeenCalledTimes(1);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("sample-system-health"), expect.any(Error));

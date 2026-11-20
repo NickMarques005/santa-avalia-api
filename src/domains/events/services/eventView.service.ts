@@ -3,7 +3,7 @@ import * as projectRepo from "../../projects/repositories/project.repository";
 import * as savedEventRepo from "../repositories/savedEvent.repository";
 import * as userRepo from "../../users/repositories/user.repository";
 import { AcademicEvent } from "@app-types/features/event/event.types";
-import { isRegistrationOpen } from "../helpers/eventItemMapper.helper";
+import { isRegistrationOpen, requiresJoinApproval } from "../helpers/eventItemMapper.helper";
 import {
   EventViewEvaluationItem,
   EventViewFormItem,
@@ -74,7 +74,7 @@ export const getEventView = async (
   const reg = event.settings?.registration;
   const isOpenForRegistration = isRegistrationOpen(reg, event.status);
   const allowsDirectJoin =
-    isOpenForRegistration && reg?.requireApproval !== true;
+    isOpenForRegistration && !requiresJoinApproval(reg, event.isPublished);
   const maxParticipants = reg?.maxParticipants ?? null;
   const memberCount = memberIds.length;
   const availableVacancies =

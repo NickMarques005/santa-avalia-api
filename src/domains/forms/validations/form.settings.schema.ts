@@ -21,9 +21,10 @@ export const FormExperienceSettingsSchema = z
 export const FormEvaluationSettingsSchema = z
   .object({
     scoringMode: z.enum(["none", "enabled"]).optional(),
-    maxScore: z.number().optional(),
+    // `null` = sem valor (documentos gravados antes do $unset na padronização de notas da apresentação).
+    maxScore: z.number().nullish(),
     setAverageScore: z.boolean().optional(),
-    averageScore: z.number().optional(),
+    averageScore: z.number().nullish(),
     requireJustificationBelowAverage: z.boolean().optional(),
     showWeightsToEvaluator: z.boolean().optional(),
     allowGeneralComment: z.boolean().optional(),

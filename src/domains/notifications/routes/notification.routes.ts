@@ -16,6 +16,7 @@ notificationRouter.use("/push", pushDeviceRoutes);
 
 notificationRouter.get("/event-progress/unseen", notificationController.listUnseenEventProgress);
 notificationRouter.patch("/event-progress/seen", notificationController.markEventProgressSeen);
+notificationRouter.get("/popups/unseen", notificationController.listUnseenPopups);
 
 notificationRouter.get("/", notificationController.listNotifications);
 notificationRouter.get("/unread-count", notificationController.getUnreadCount);

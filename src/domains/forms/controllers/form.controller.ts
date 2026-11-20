@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleError, handleSuccess } from "@utils/handlers/response/responseHandler";
 import { FormService } from "../services/form.services";
+import { ForbiddenError } from "@utils/errors";
 import { getFormVideoPlayback } from "../services/formVideoPlayback.service";
 import { FormTemplateService } from "@domains/templates/form/services/form-template.service";
 import { AttachToEventsDto, CreateFormDto, DuplicateFormDto, UpdateFormDto } from "../dtos/form.dto";
@@ -12,7 +13,7 @@ import { parseIdsFilter } from "@utils/helpers/parse/query/parseIdsFilter.helper
 /**
  * Rotas de forms `single` — biblioteca pessoal do usuário autenticado,
  * montadas em `/forms` (fora do contexto de evento). Só o dono acessa —
- * `FormService.assertSingleFormOwnership` garante isso em cada handler.
+ * `FormService.assertCanEditForm` garante isso em cada handler.
  */
 export const formController = {
   // Parse fora do try: ZodError deve propagar para o errorManagementMiddleware
@@ -57,17 +58,20 @@ export const formController = {
     });
   }),
 
-  // GET /forms/me?scope=individual|project|all|mine|public&search=&status=&sort=&page=&limit=
+  // GET /forms/me?scope=individual|project|all|mine|public|worked&excludeFormId=&search=&status=&sort=&page=&limit=
   retrieveMyForms: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user!.uid;
     const { page, limit } = parsePageLimit(req);
     const scopeRaw = (req.query.scope as string) || "individual";
-    const scope = (["individual", "project", "all", "mine", "public"] as const).find((s) => s === scopeRaw) ?? "individual";
+    const scope = (["individual", "project", "all", "mine", "public", "worked"] as const).find((s) => s === scopeRaw) ?? "individual";
     const search = (req.query.search as string) || "";
     const status = (req.query.status as string) || null;
     const sort = (req.query.sort as string) || null;
     const editedByMe = req.query.editedByMe === "true";
-    const result = await FormService.listMyFormsService({ uid, scope, search, status, sort, page, limit, editedByMe });
+    const editingNow = req.query.editingNow === "true";
+    const withOpenRevision = req.query.withOpenRevision === "true";
+    const excludeFormId = (req.query.excludeFormId as string) || null;
+    const result = await FormService.listMyFormsService({ uid, scope, search, status, sort, page, limit, editedByMe, editingNow, withOpenRevision, excludeFormId });
     return handleSuccess({
       res,
       message: "Formulários listados",
@@ -136,6 +140,19 @@ export const formController = {
     return handleSuccess({ res, message: "Resumo dos formulários", data: overview });
   }),
 
+  // GET /forms/presence?ids=a,b — quem está editando cada form agora (só forms que o usuário pode ver)
+  retrieveFormsPresence: asyncHandler(async (req: Request, res: Response) => {
+    const ids = typeof req.query.ids === "string" ? req.query.ids.split(",").filter(Boolean) : [];
+    const data = await FormService.getFormsPresenceService(req.user!.uid, ids);
+    return handleSuccess({ res, message: "Presença dos formulários", data });
+  }),
+
+  // GET /forms/presence/editing-now — forms que o usuário editou com outras pessoas editando agora
+  retrieveFormsEditingNow: asyncHandler(async (req: Request, res: Response) => {
+    const data = await FormService.getFormsEditingNowService(req.user!.uid);
+    return handleSuccess({ res, message: "Formulários sendo editados agora", data });
+  }),
+
   // GET /forms/builder-stats — stats do banner do Form Builder overview
   retrieveBuilderStats: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user!.uid;
@@ -163,7 +180,7 @@ export const formController = {
     const dto = UpdateFormDto.parse(req.body);
     const { id } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertFormEventOpen(await FormService.assertCanEditForm(id, uid));
     const updated = await FormService.updateFormService(id, dto, uid);
     return handleSuccess({ res, message: "Formulário atualizado", data: updated, type: "form" });
   }),
@@ -171,7 +188,7 @@ export const formController = {
   deleteForm: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertFormEventOpen(await FormService.assertCanEditForm(id, uid));
     const hard = req.query.hard === "true";
     await FormService.deleteFormService(id, uid, hard);
     return handleSuccess({ res, message: "Formulário removido" });
@@ -207,7 +224,7 @@ export const formController = {
     const dto = DuplicateFormDto.parse(req.body);
     const { id } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertCanEditForm(id, uid);
     const duplicated = await FormService.duplicateFormService(
       id,
       { type: "single", ownerId: uid },
@@ -235,26 +252,10 @@ export const formController = {
     return handleSuccess({ res, status: 201, message: "Formulário duplicado", data: duplicated, type: "form" });
   }),
 
-  // POST /forms/:id/apply-template/:templateId — sobrescreve o form (em
-  // draft) com o conteúdo do template. Só `single` — ver comentário em
-  // FormTemplateService.applyFormTemplateToExistingFormService.
-  applyTemplate: asyncHandler(async (req: Request, res: Response) => {
-    const { id, templateId } = req.params;
-    const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
-    const updated = await FormTemplateService.applyFormTemplateToExistingFormService(
-      id,
-      templateId,
-      uid,
-      req.user!.role === "administrador",
-    );
-    return handleSuccess({ res, message: "Template aplicado ao formulário", data: updated, type: "form" });
-  }),
-
   publishForm: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertFormEventOpen(await FormService.assertCanEditForm(id, uid));
     const updated = await FormService.publishFormService(id, uid);
     return handleSuccess({ res, message: "Formulário publicado", data: updated, type: "form" });
   }),
@@ -262,7 +263,7 @@ export const formController = {
   unpublishForm: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertFormEventOpen(await FormService.assertCanEditForm(id, uid));
     const updated = await FormService.unpublishFormService(id, uid);
     return handleSuccess({ res, message: "Formulário despublicado", data: updated, type: "form" });
   }),
@@ -270,7 +271,7 @@ export const formController = {
   archiveForm: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    await FormService.assertFormEventOpen(await FormService.assertCanEditForm(id, uid));
     const updated = await FormService.archiveFormService(id, uid);
     return handleSuccess({ res, message: "Formulário arquivado", data: updated, type: "form" });
   }),
@@ -278,7 +279,9 @@ export const formController = {
   restoreForm: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
     const uid = req.user!.uid;
-    await FormService.assertSingleFormOwnership(id, uid);
+    const form = await FormService.assertCanEditForm(id, uid);
+    // Form de evento restaura pela rota do evento (canManageResources + evento aberto), nunca por aqui.
+    if (form.type !== "single") throw new ForbiddenError("Restaure este formulário pela página do evento.");
     const updated = await FormService.restoreFormService(id, uid);
     return handleSuccess({ res, message: "Formulário restaurado", data: updated, type: "form" });
   }),

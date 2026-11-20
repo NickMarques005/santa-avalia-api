@@ -23,6 +23,17 @@ type CopyGradeFields = {
   presentationGradeBackup?: { maxScore?: number | null; averageScore?: number | null; setAverageScore?: boolean | null } | null;
 };
 
+/** Separa o `$set` do `$unset`: campo numérico de settings sem valor sai do documento — `null` gravado quebra o PATCH do form. */
+const toUpdate = (fields: Record<string, unknown>) => {
+  const $set: Record<string, unknown> = {};
+  const $unset: Record<string, ""> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === null && key.startsWith("settings.")) $unset[key] = "";
+    else $set[key] = value;
+  }
+  return Object.keys($unset).length > 0 ? { $set, $unset } : { $set };
+};
+
 const loadCopies = (copyIds: string[]) =>
   FormModel.find({ _id: { $in: copyIds }, type: "presentation" })
     .select("settings.evaluation.maxScore settings.evaluation.averageScore settings.evaluation.setAverageScore presentationGradeBackup")
@@ -54,7 +65,7 @@ export const applyPresentationGradesToCopies = async (copyIds: string[], scale: 
           setAverageScore: evaluation?.setAverageScore ?? false,
         };
       }
-      return { updateOne: { filter: { _id: copy._id }, update: { $set: set } } };
+      return { updateOne: { filter: { _id: copy._id }, update: toUpdate(set) } };
     }),
   );
 };
@@ -75,14 +86,12 @@ export const restoreFormGradesOnCopies = async (copyIds: string[]): Promise<void
       return {
         updateOne: {
           filter: { _id: copy._id },
-          update: {
-            $set: {
-              "settings.evaluation.maxScore": backup.maxScore ?? null,
-              "settings.evaluation.averageScore": setAverageScore && !averageOk ? Math.round((maxScore / 2) * 100) / 100 : (average ?? null),
-              "settings.evaluation.setAverageScore": setAverageScore,
-              presentationGradeBackup: null,
-            },
-          },
+          update: toUpdate({
+            "settings.evaluation.maxScore": backup.maxScore ?? null,
+            "settings.evaluation.averageScore": setAverageScore && !averageOk ? Math.round((maxScore / 2) * 100) / 100 : (average ?? null),
+            "settings.evaluation.setAverageScore": setAverageScore,
+            presentationGradeBackup: null,
+          }),
         },
       };
     }),

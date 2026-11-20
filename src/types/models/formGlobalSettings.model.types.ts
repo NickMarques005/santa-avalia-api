@@ -13,6 +13,8 @@ export type FormGlobalSettingsScoringMode = "none" | "enabled";
 
 export type FormGlobalSettingsSubmissionMode = "single" | "singleWithRevision" | "multiple";
 
+export type FormSessionOnExit = "ask" | "keep" | "close";
+
 export interface IFormGlobalSettings {
   userId: Types.ObjectId;
   /** Desliga a criação automática de versões (`periodic`/`leave`) — versão manual/publish continuam sempre disponíveis. */
@@ -37,6 +39,8 @@ export interface IFormGlobalSettings {
   defaultConfirmationMessage: string;
   /** Seed de `settings.notifications.notifyOnSubmission` em formulários novos. */
   defaultNotifyOnSubmission: boolean;
+  /** O que acontece com o form aberto ao sair do builder: perguntar no pill, manter o atalho ou fechar (após salvar). */
+  formSessionOnExit: FormSessionOnExit;
 }
 
 export type FormGlobalSettingsDocument = IFormGlobalSettings & Document<Types.ObjectId>;

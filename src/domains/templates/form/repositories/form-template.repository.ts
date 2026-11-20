@@ -71,6 +71,12 @@ export const countFormTemplates = async (opts: FindOpts) => {
   return FormTemplateModel.countDocuments(query).exec();
 };
 
+/** Só seções/título dos templates pedidos, respeitando a mesma visibilidade da listagem (Importar Questões). */
+export const findFormTemplateItemsForImport = (ids: string[], opts: Pick<FindOpts, "requesterId" | "isAdmin">) =>
+  FormTemplateModel.find({ ...buildVisibilityQuery({ ...opts, includeArchived: true }), _id: { $in: ids } })
+    .select("_id title description sections")
+    .lean();
+
 export const updateFormTemplateById = (
   id: string,
   updates: Partial<IFormTemplate> & { updatedBy?: Types.ObjectId | null },
@@ -125,6 +131,7 @@ export const FormTemplateRepository = {
   findById: findFormTemplateById,
   findByIdLean: findFormTemplateByIdLean,
   findPaged: findFormTemplates,
+  findItemsForImport: findFormTemplateItemsForImport,
   count: countFormTemplates,
   updateById: updateFormTemplateById,
   incrementUsage: incrementFormTemplateUsage,
