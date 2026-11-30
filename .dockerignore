@@ -1,0 +1,20 @@
+# dependências e build são refeitos dentro da imagem
+node_modules
+dist
+*.tsbuildinfo
+
+# segredos: entram por variável de ambiente, nunca na imagem
+.env
+.env.*
+firebase-account-key.json
+
+# só desenvolvimento
+.git
+.gitignore
+docs
+README.md
+nodemon.json
+vitest.config.ts
+coverage
+Dockerfile
+docker-compose.yml
