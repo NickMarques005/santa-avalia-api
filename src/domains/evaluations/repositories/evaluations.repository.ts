@@ -3,6 +3,7 @@ import { EvaluationModel } from "../models/evaluation.model";
 import { FormModel } from "@domains/forms/models/form.model";
 import { EVALUATOR_KEY_EXPR, MEMBER_EVALUATIONS_FILTER } from "../utils/evaluatorIdentity.helper";
 import {
+    EVALUATION_DONE_STATUSES,
     EvaluationContextType,
     EvaluationGradeSource,
     EvaluationStatus,
@@ -668,7 +669,8 @@ export const aggregateEvaluatorProgressForEvent = (eventId: string) =>
                 inviteId: { $first: "$external.inviteId" },
                 externalName: { $first: "$external.name" },
                 total: { $sum: 1 },
-                completed: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
+                // Realizadas (enviadas + grupo não compareceu) — ver EVALUATION_DONE_STATUSES.
+                completed: { $sum: { $cond: [{ $in: ["$status", EVALUATION_DONE_STATUSES] }, 1, 0] } },
                 lastSubmittedAt: { $max: "$submittedAt" },
             },
         },

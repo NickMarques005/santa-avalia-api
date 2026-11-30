@@ -1,4 +1,4 @@
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus, isEvaluationDone } from "@app-types/models/evaluation.model.types";
 import type { EventResultItemDto, EventResultsDto } from "@domains/evaluations/dtos/consolidation.dto";
 import {
   PostEventEvaluatorEngagement,
@@ -139,7 +139,8 @@ export const buildPostEventProjectRows = (
   for (const row of statusRows) {
     const entry = counts.get(row.projectId) ?? { total: 0, completed: 0 };
     entry.total += row.count;
-    if (row.status === "completed") entry.completed += row.count;
+    // Realizada (enviada ou grupo não compareceu): "não compareceu" não deixa o projeto com cobertura parcial.
+    if (isEvaluationDone(row.status)) entry.completed += row.count;
     counts.set(row.projectId, entry);
   }
 
@@ -229,7 +230,8 @@ export const buildPostEventParticipation = (
       grade: row.status === "completed" && row.grade !== null ? round2(row.grade) : null,
       maxScore: formScales.get(row.formId) ?? DEFAULT_MAX_SCORE,
     }))
-    .sort((a, b) => Number(b.status === "completed") - Number(a.status === "completed") || a.projectName.localeCompare(b.projectName, "pt-BR"));
-  const completed = items.filter((item) => item.status === "completed").length;
+    .sort((a, b) => Number(isEvaluationDone(b.status)) - Number(isEvaluationDone(a.status)) || a.projectName.localeCompare(b.projectName, "pt-BR"));
+  // Realizadas: enviadas + grupo não compareceu (nota só nas enviadas, acima).
+  const completed = items.filter((item) => isEvaluationDone(item.status)).length;
   return { total: items.length, completed, notCompleted: items.length - completed, items };
 };

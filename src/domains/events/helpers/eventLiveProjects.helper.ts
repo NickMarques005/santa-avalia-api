@@ -1,3 +1,4 @@
+import { isEvaluationTerminal } from "@app-types/models/evaluation.model.types";
 import { LiveDisciplineItem, LiveEvaluationSummary } from "../dtos/eventLiveEvaluations.dto";
 import {
   LiveFilterTargets,
@@ -58,7 +59,6 @@ export interface LiveProjectsInput {
 }
 
 const ONGOING_STATUSES = new Set(["in_progress"]);
-const FINISHED_STATUSES = new Set<string>(["completed", "no_show", "not_evaluated"]);
 
 export interface ProjectEvaluationTally {
   totalEvaluations: number;
@@ -98,7 +98,7 @@ export const tallyProjectEvaluations = (
       totalEvaluations += 1;
       const status = byKey.get(`${assignment.id}:${evaluator.userId}`)?.status;
       // Finalizada: com nota ou sem (não compareceu / não avaliado) — nada mais a fazer nela.
-      if (status && FINISHED_STATUSES.has(status)) completedEvaluations += 1;
+      if (isEvaluationTerminal(status)) completedEvaluations += 1;
       if (status === "completed") gradedEvaluations += 1;
       else if (status && ONGOING_STATUSES.has(status)) hasOngoing = true;
     }
@@ -106,8 +106,6 @@ export const tallyProjectEvaluations = (
 
   return { totalEvaluations: totalEvaluations + openAwaiting, completedEvaluations, gradedEvaluations, hasOngoing, openAwaiting };
 };
-
-const NO_SHOW_TERMINAL = FINISHED_STATUSES;
 
 const toGroupMember =(member: LiveProjectRecord["groupMembers"][number]): LiveProjectGroupMember => ({
   id: member.id,
@@ -168,7 +166,7 @@ export const buildLiveProjectItems = (input: LiveProjectsInput): LiveProjectItem
     const canMarkNoShow =
       !scoped &&
       !statuses.some((status) => status === "completed" || status === "in_progress") &&
-      (statuses.some((status) => !!status && !NO_SHOW_TERMINAL.has(status)) ||
+      (statuses.some((status) => !!status && !isEvaluationTerminal(status)) ||
         assignments.some((assignment) => assignment.accessMode === "open" && !assignment.openClosedAt));
 
     return {

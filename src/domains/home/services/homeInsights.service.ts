@@ -3,6 +3,7 @@ import * as userRepo from "@domains/users/repositories/user.repository";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { checkEventPermission, toPermissionEvent } from "@domains/events/helpers/checkEventPermission.helper";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
+import { EVALUATION_NO_GRADE_STATUSES } from "@app-types/models/evaluation.model.types";
 import { ProjectResultModel } from "@domains/evaluations/models/projectResult.model";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { FormModel } from "@domains/forms/models/form.model";
@@ -30,7 +31,6 @@ import type {
 const DAY = 24 * 60 * 60 * 1000;
 const RESULT_STATUSES = ["in_progress", "closed", "completed"];
 const PENDING_STATUSES = ["scheduled", "available", "in_progress"];
-const ABSENT_STATUSES = ["no_show", "not_evaluated"];
 const RANKING_LIMIT = 10;
 const PERIOD_MS: Record<HomeSubmissionPeriod, number> = {
   last24h: DAY,
@@ -164,7 +164,7 @@ export async function getInsightsOverviewService(uid: string): Promise<HomeInsig
     completion: {
       completed: countOf(["completed"]),
       pending: countOf(PENDING_STATUSES),
-      absent: countOf(ABSENT_STATUSES),
+      absent: countOf(EVALUATION_NO_GRADE_STATUSES),
     },
     evaluatorRanking: evaluatorRows.map((row: any) => {
       const user = userById.get(String(row._id));

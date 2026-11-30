@@ -82,6 +82,21 @@ describe("buildPostEventProjectRows", () => {
     const row = buildPostEventProjectRows(items, statusRows, false).find((r) => r.projectId === "b");
     expect(row).toMatchObject({ score: null, rank: null, flags: [], coverage: "partial" });
   });
+
+  it("grupo não compareceu é avaliação realizada: não deixa a cobertura parcial", () => {
+    const rows = buildPostEventProjectRows(
+      items,
+      [
+        { projectId: "a", status: "completed", count: 1 },
+        { projectId: "a", status: "no_show", count: 1 },
+        { projectId: "d", status: "no_show", count: 2 },
+      ],
+      true,
+    );
+    const byId = new Map(rows.map((row) => [row.projectId, row]));
+    expect(byId.get("a")).toMatchObject({ coverage: "complete", completedEvaluations: 2, totalEvaluations: 2 });
+    expect(byId.get("d")).toMatchObject({ coverage: "complete", completedEvaluations: 2 });
+  });
 });
 
 describe("pagePostEventProjects", () => {
@@ -127,6 +142,24 @@ describe("buildPostEventParticipation", () => {
     );
     expect(participation).toMatchObject({ total: 2, completed: 1, notCompleted: 1 });
     expect(participation?.items[0]).toMatchObject({ evaluationId: "2", grade: 8.67, maxScore: 10, disciplineName: "Civil" });
+  });
+
+  it("grupo não compareceu conta como realizada, sem nota; só não avaliada fica pendente", () => {
+    const participation = buildPostEventParticipation(
+      [
+        { evaluationId: "1", projectId: "a", formId: "f", status: "no_show", grade: null },
+        { evaluationId: "2", projectId: "b", formId: "f", status: "completed", grade: 7 },
+        { evaluationId: "3", projectId: "c", formId: "f", status: "not_evaluated", grade: null },
+      ],
+      new Map([
+        ["a", { name: "Atlas", disciplineName: null }],
+        ["b", { name: "Brisa", disciplineName: null }],
+        ["c", { name: "Cais", disciplineName: null }],
+      ]),
+      new Map([["f", 10]]),
+    );
+    expect(participation).toMatchObject({ total: 3, completed: 2, notCompleted: 1 });
+    expect(participation?.items.find((i) => i.evaluationId === "1")?.grade).toBeNull();
   });
 
   it("só é sem pontuação quando o form não gera nota e não há nota gravada", () => {

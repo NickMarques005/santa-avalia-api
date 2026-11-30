@@ -47,6 +47,7 @@ export interface PostEventEvaluatorProgress {
   name: string;
   avatarUrl: string | null;
   external: boolean;
+  /** Realizadas: enviadas + grupo não compareceu (EVALUATION_DONE_STATUSES). */
   completed: number;
   /** Avaliações não descartadas do avaliador no evento. */
   total: number;
@@ -79,8 +80,9 @@ export interface PostEventParticipationItem {
 
 export interface PostEventParticipation {
   total: number;
+  /** Realizadas: enviadas + grupo não compareceu (EVALUATION_DONE_STATUSES). */
   completed: number;
-  /** Não concluídas (inclui não avaliadas e não compareceu). */
+  /** Não realizadas (não avaliadas). */
   notCompleted: number;
   items: PostEventParticipationItem[];
 }
@@ -93,7 +95,7 @@ export interface PostEventOverview {
   participation: PostEventParticipation | null;
 }
 
-/** complete = todas as avaliações do projeto concluídas; partial = parte; none = nenhuma (ou sem avaliação designada). */
+/** complete = todas as avaliações do projeto realizadas (enviadas ou grupo não compareceu); partial = parte; none = nenhuma. */
 export const POST_EVENT_PROJECT_COVERAGES = ["complete", "partial", "none"] as const;
 export type PostEventProjectCoverage = (typeof POST_EVENT_PROJECT_COVERAGES)[number];
 
@@ -108,6 +110,7 @@ export interface PostEventProjectRow {
   projectId: string;
   projectName: string;
   projectImage: string | null;
+  /** Realizadas: enviadas + grupo não compareceu (EVALUATION_DONE_STATUSES). */
   completedEvaluations: number;
   totalEvaluations: number;
   coverage: PostEventProjectCoverage;

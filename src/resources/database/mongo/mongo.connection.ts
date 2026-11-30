@@ -11,7 +11,9 @@ export const connectMongoDatabase = async () => {
     }
 
     try {
-        const db = await mongoose.connect(dbURI);
+        // Conexão ociosa no pool é descartada em 60 s: a rede (NAT/firewall) derruba o socket parado e o driver só
+        // descobre na próxima query, que falha com `read ECONNRESET` cru — sem MongoNetworkError o driver não refaz a leitura.
+        const db = await mongoose.connect(dbURI, { maxIdleTimeMS: 60_000 });
 
         console.log(`✅ (database) Conectado ao MongoDB: ${db.connection.name}`);
         console.log(`🌐 (database) Namespace: ${db.connection.db?.namespace}`);

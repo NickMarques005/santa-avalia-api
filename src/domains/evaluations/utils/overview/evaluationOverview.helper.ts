@@ -1,6 +1,6 @@
 import { isEventFinished } from "@app-types/features/event/event.structure.types";
 import { DateTime } from "luxon";
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_NO_GRADE_STATUSES, EvaluationStatus } from "@app-types/models/evaluation.model.types";
 import { DEFAULT_EVENT_TIMEZONE } from "@domains/events/helpers/effectiveEventDates.helper";
 import {
   EvaluationOverviewBannerItem,
@@ -35,7 +35,6 @@ const SCORE_BUCKET_SIZE = 10;
 
 const OPEN_STATUSES: EvaluationStatus[] = ["scheduled", "available", "in_progress"];
 const NOT_STARTED_STATUSES: EvaluationStatus[] = ["scheduled", "available"];
-const CLOSED_WITHOUT_GRADE_STATUSES: EvaluationStatus[] = ["no_show", "not_evaluated"];
 
 /** Linha enxuta de avaliação (descartadas já ficam de fora na consulta). */
 export interface OverviewEvaluationRow {
@@ -87,7 +86,7 @@ export const computeSegments = (rows: OverviewEvaluationRow[]): OverviewBannerSe
     completed: count(["completed"]),
     inProgress: count(["in_progress"]),
     notStarted: count(NOT_STARTED_STATUSES),
-    closedWithoutGrade: count(CLOSED_WITHOUT_GRADE_STATUSES),
+    closedWithoutGrade: count(EVALUATION_NO_GRADE_STATUSES),
   };
 };
 

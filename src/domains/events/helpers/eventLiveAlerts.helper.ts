@@ -1,4 +1,4 @@
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus, isEvaluationTerminal } from "@app-types/models/evaluation.model.types";
 import { LiveEvaluationGroup } from "../dtos/eventLiveEvaluations.dto";
 import {
   EvaluationsOverdueAlert,
@@ -23,8 +23,6 @@ const ACTIVE_OPEN_STATUSES: EvaluationStatus[] = ["available", "in_progress"];
 /** Ainda sem nota enviada — numa sessão que já acabou isto é atraso. */
 const NOT_DONE_STATUSES: EvaluationStatus[] = ["scheduled", "available", "overdue", "in_progress"];
 
-/** Avaliação concluída/encerrada: o horário marcado já não importa. */
-const DONE_STATUSES: EvaluationStatus[] = ["completed", "not_evaluated", "no_show"];
 
 const KIND_ORDER: LiveAlertKind[] = [
   "lifecycle_error",
@@ -149,7 +147,7 @@ export const deriveLiveAlerts = (input: LiveAlertsInput): LiveAlert[] => {
             .flatMap((fa) =>
               fa.evaluators
                 .filter((row) => {
-                  if (!row.evaluator.scheduledAt || (row.evaluation && DONE_STATUSES.includes(row.evaluation.status))) return false;
+                  if (!row.evaluator.scheduledAt || isEvaluationTerminal(row.evaluation?.status)) return false;
                   const at = Date.parse(row.evaluator.scheduledAt);
                   return !Number.isNaN(at) && (at < startMs || at > endMs);
                 })

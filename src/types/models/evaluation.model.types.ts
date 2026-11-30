@@ -29,8 +29,26 @@ export const EVALUATION_STATUSES = [
 // iniciada cuja sessão já terminou — ver `deriveEvaluationStatus`.
 export type EvaluationStatus = (typeof EVALUATION_STATUSES)[number] | "overdue";
 
-/** Status terminais da avaliação. */
+/**
+ * FONTE ÚNICA dos agrupamentos de status — não crie listas soltas de status em outros arquivos.
+ *
+ * - terminal (resolvida): nada mais a fazer — enviada, grupo não compareceu ou não avaliada (fechada no encerramento).
+ *   É o "pendente ou não?" do evento em andamento.
+ * - realizada (done): o avaliador cumpriu a parte dele — enviada (com nota) ou grupo não compareceu (sem nota).
+ *   É o "faltou avaliação?" do pós-evento (progresso, cobertura do projeto, participação). `not_evaluated` NÃO é
+ *   realizada: é a avaliação que de fato não aconteceu.
+ * - sem nota: terminais que não carregam nota.
+ *
+ * Nota, média, ranking e consolidação continuam só com `completed` (e não descartada) — nada aqui muda nota.
+ */
 export const EVALUATION_TERMINAL_STATUSES: EvaluationStatus[] = ["completed", "not_evaluated", "no_show"];
+export const EVALUATION_DONE_STATUSES: EvaluationStatus[] = ["completed", "no_show"];
+export const EVALUATION_NO_GRADE_STATUSES: EvaluationStatus[] = ["no_show", "not_evaluated"];
+
+export const isEvaluationTerminal = (status: EvaluationStatus | null | undefined): boolean =>
+    !!status && EVALUATION_TERMINAL_STATUSES.includes(status);
+export const isEvaluationDone = (status: EvaluationStatus | null | undefined): boolean =>
+    !!status && EVALUATION_DONE_STATUSES.includes(status);
 
 /**
  * Avaliação que já carrega trabalho do avaliador (respostas em andamento ou enviadas) —
