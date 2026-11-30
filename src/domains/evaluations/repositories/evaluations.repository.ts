@@ -706,15 +706,20 @@ export const aggregateCompletedByProjectForEvaluator = async (
 };
 
 /**
- * Avaliações (não descartadas) do evento SEM o conteúdo — nada de `answers`, `generalFeedback` ou `finalGrade`.
+ * Avaliações do evento SEM o conteúdo — nada de `answers`, `generalFeedback` ou `finalGrade`.
  * É a única leitura de avaliação alheia que o live faz: andamento sim, respostas e nota não.
+ * Descartadas ficam de fora, salvo `includeDiscarded` (a lista do live as mostra marcadas, com "Restaurar").
  */
-export const findEvaluationSummariesByEvent = (eventId: string, opts: { evaluatorId?: string; statuses?: EvaluationStatus[] } = {}) => {
-    const query: Record<string, unknown> = { eventId: new Types.ObjectId(eventId), discarded: { $ne: true } };
+export const findEvaluationSummariesByEvent = (
+    eventId: string,
+    opts: { evaluatorId?: string; statuses?: EvaluationStatus[]; includeDiscarded?: boolean } = {},
+) => {
+    const query: Record<string, unknown> = { eventId: new Types.ObjectId(eventId) };
+    if (!opts.includeDiscarded) query.discarded = { $ne: true };
     if (opts.evaluatorId) query.evaluatorId = new Types.ObjectId(opts.evaluatorId);
     if (opts.statuses?.length) query.status = { $in: opts.statuses };
     return EvaluationModel.find(query)
-        .select("contextType eventId formId projectId formAssignmentId evaluatorId external invite status scheduledAt lockedAt lockedById lockReason startedLate timer createdAt updatedAt")
+        .select("contextType eventId formId projectId formAssignmentId evaluatorId external invite status scheduledAt lockedAt lockedById lockReason startedLate discarded timer createdAt updatedAt")
         .lean()
         .exec();
 };

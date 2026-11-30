@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeAssignmentChanges, diffAssignedEvaluators, getPublishedAssignmentEventBlock } from "./assignmentEdit.helper";
+import { describeAssignmentChanges, diffAssignedEvaluators, getPublishedAssignmentEventBlock, resolveAccessModeChange } from "./assignmentEdit.helper";
 
 const ev = (userId: string, name: string, scheduledAt: string | null = null) => ({ userId, name, scheduledAt });
 
@@ -83,5 +83,40 @@ describe("describeAssignmentChanges", () => {
   it("horário removido aparece como 'sem horário'", () => {
     const diff = diffAssignedEvaluators([ev("a", "Ana", "2026-10-10T17:00:00.000Z")], [ev("a", "Ana", null)]);
     expect(describeAssignmentChanges({ diff, timezone: "UTC" })).toEqual(["horário de Ana: 10/10 às 17:00 → sem horário"]);
+  });
+});
+
+describe("resolveAccessModeChange", () => {
+  const draft = { projectPublished: false };
+  const published = { projectPublished: true, event: { status: "in_progress" } };
+
+  it("mesmo modo ⇒ unchanged (accessMode ausente = restrito)", () => {
+    expect(resolveAccessModeChange({ accessMode: null }, "restricted", draft)).toEqual({ kind: "unchanged" });
+  });
+
+  it("restrito sem avaliador: rascunho muda, publicado pula", () => {
+    expect(resolveAccessModeChange({ accessMode: "open", gradedEvaluators: [] }, "restricted", draft)).toEqual({
+      kind: "update",
+      accessMode: "restricted",
+    });
+    expect(resolveAccessModeChange({ accessMode: "open", gradedEvaluators: [] }, "restricted", published).kind).toBe("skip");
+    expect(resolveAccessModeChange({ accessMode: "open", gradedEvaluators: [{}] }, "restricted", published).kind).toBe("update");
+  });
+
+  it("aberto acima do limite sobe o limite até os avaliadores atuais", () => {
+    const twelve = Array.from({ length: 12 }, () => ({}));
+    expect(resolveAccessModeChange({ accessMode: "restricted", gradedEvaluators: twelve }, "open", draft)).toEqual({
+      kind: "update",
+      accessMode: "open",
+      openEvaluatorsLimit: 12,
+    });
+    expect(
+      resolveAccessModeChange({ accessMode: "restricted", gradedEvaluators: [{}], openEvaluatorsLimit: 5 }, "open", draft),
+    ).toEqual({ kind: "update", accessMode: "open" });
+  });
+
+  it("projeto publicado com evento encerrado/arquivado ⇒ pula", () => {
+    expect(resolveAccessModeChange({ accessMode: "restricted" }, "open", { projectPublished: true, event: { status: "completed" } }).kind).toBe("skip");
+    expect(resolveAccessModeChange({ accessMode: "restricted" }, "open", { projectPublished: false, event: { status: "completed" } }).kind).toBe("update");
   });
 });

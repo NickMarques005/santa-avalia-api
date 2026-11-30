@@ -30,6 +30,9 @@ const formAssignmentSchema = new Schema<FormAssignmentDocument>(
     },
     // Teto de avaliadores (designados + auto-adicionados) quando accessMode = "open".
     openEvaluatorsLimit: { type: Number, default: 10, min: 1 },
+    // Vagas encerradas (só accessMode "open"): bloqueia novos claims; encerrar exige ≥1 avaliação concluída.
+    openClosedAt: { type: Date, default: null },
+    openClosedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
     // Quando false, a sessão designada a este vínculo (se houver) é só
     // informativa/visual — avaliação liberada em qualquer momento do
     // período do evento, não só na janela da sessão.

@@ -24,10 +24,6 @@ export interface FormTheme {
 }
 
 export type ScoringMode = "none" | "enabled";
-export type SubmissionMode = "single" | "singleWithRevision" | "multiple";
-export type AggregationMethod = "mean" | "median" | "trimmedMean" | "weightedMean";
-export type NotificationChannel = "inApp" | "email" | "both";
-
 /** `private` (padrão) só o dono; `unlisted` qualquer autenticado com o link; `public` também aparece em listagens ("Todos"). */
 export type FormVisibility = "public" | "private" | "unlisted";
 
@@ -52,22 +48,6 @@ export interface FormSettings {
     allowGeneralComment?: boolean;
     /** Opt-in: com `scoringMode: "none"`, o avaliador informa uma nota ao finalizar. Ausente = false. */
     requireManualFinalGrade?: boolean;
-  };
-  submission: {
-    mode: SubmissionMode;
-    allowSubmissionAfterEvent: boolean;
-    confirmationMessage?: string;
-  };
-  reports: {
-    includeComments: boolean;
-    aggregationMethod: AggregationMethod;
-    showScoreBreakdownByCriteria: boolean;
-    generateComparativeCharts: boolean;
-  };
-  notifications: {
-    notifyOnSubmission: boolean;
-    notifyOnBelowAverage: boolean;
-    channel: NotificationChannel;
   };
 }
 
@@ -298,6 +278,8 @@ export interface FormBase {
    * "event"; "single" sempre `[]`.
    */
   projects?: FormLinkedProjectSummary[];
+  /** Computado na listagem de forms do evento: por que o form está "Em atenção". Vazio = sem pendência. */
+  attentionReasons?: FormAttentionReason[];
   /**
    * Avaliações concluídas (não descartadas, internas ou externas) deste form, somando as cópias de apresentação
    * — via `enrichWithResponsesCount` em form.services.ts, nunca persistido. Só nas leituras de gestão
@@ -318,3 +300,8 @@ export interface FormLinkedProjectSummary {
 }
 
 export type Form = WithAudit<WithLifecycle<FormBase>>;
+
+export interface FormAttentionReason {
+  code: "no-sections" | "no-project";
+  message: string;
+}

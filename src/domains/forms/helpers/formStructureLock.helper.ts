@@ -46,10 +46,9 @@ export const assertFormStructureEditable = (status: string | null | undefined): 
 type SettingsLike = Partial<IFormSettings> | null | undefined;
 
 /**
- * Subconjunto de `settings` que muda COMO o form é pontuado/agregado
- * (`evaluation.*` e `reports.aggregationMethod`). Construído com chaves em
+ * Subconjunto de `settings` que muda COMO o form é pontuado (`evaluation.*`). Construído com chaves em
  * ordem fixa e `?? null` pra comparar por JSON sem falso positivo por ordem/undefined.
- * As demais opções (experiência, visibilidade, notificações) seguem editáveis.
+ * As demais opções (experiência, visibilidade) seguem editáveis.
  */
 export const pickScoringSettings = (settings: SettingsLike): string =>
   JSON.stringify({
@@ -61,5 +60,4 @@ export const pickScoringSettings = (settings: SettingsLike): string =>
     showWeightsToEvaluator: settings?.evaluation?.showWeightsToEvaluator ?? null,
     // Ausente ≡ false (default): um form antigo sem o campo não "muda" quando o front passa a enviar `false`.
     requireManualFinalGrade: settings?.evaluation?.requireManualFinalGrade ?? false,
-    aggregationMethod: settings?.reports?.aggregationMethod ?? null,
   });

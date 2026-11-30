@@ -127,8 +127,8 @@ describe("toLiveBoardGroups — ordem global", () => {
   it("calcula o summary do conjunto inteiro em vínculo, projeto e sessão", () => {
     const [active] = toLiveBoardGroups(fixture());
     const beta = active.projects.find((p) => p.projectId === "p-b")!;
-    expect(beta.summary).toEqual({ total: 3, completed: 1, overdue: 0, inProgress: 1 });
-    expect(active.summary).toEqual({ total: 4, completed: 1, overdue: 0, inProgress: 1 });
+    expect(beta.summary).toEqual({ total: 3, completed: 1, noGrade: 0, overdue: 0, inProgress: 1 });
+    expect(active.summary).toEqual({ total: 4, completed: 1, noGrade: 0, overdue: 0, inProgress: 1 });
   });
 });
 
@@ -142,6 +142,7 @@ describe("paginateLiveBoardGroups", () => {
   it("vínculo sem avaliador ocupa 1 posição (não some da paginação)", () => {
     const groups = toLiveBoardGroups([group("s", "active", -1, 1, [project("p", "P", [assignment("fa", "F", [])])])]);
     expect(countLiveBoardSlots(groups)).toBe(1);
+    expect(groups[0].projects[0].summary.total).toBe(1);
     expect(paginateLiveBoardGroups(groups, 1, 50)[0].projects[0].formAssignments[0].evaluators).toEqual([]);
   });
 
@@ -215,18 +216,18 @@ describe("filterLiveBoardGroups", () => {
   });
 
   it("filtra por sessão, inclusive o bucket sem sessão", () => {
-    expect(filterLiveBoardGroups(fixture(), { sessionId: "s-future" }).map((g) => g.occurrence.id)).toEqual(["s-future"]);
-    expect(filterLiveBoardGroups(fixture(), { sessionId: "unassigned" }).map((g) => g.isUnassigned)).toEqual([true]);
+    expect(filterLiveBoardGroups(fixture(), { sessionIds: ["s-future"] }).map((g) => g.occurrence.id)).toEqual(["s-future"]);
+    expect(filterLiveBoardGroups(fixture(), { sessionIds: ["unassigned"] }).map((g) => g.isUnassigned)).toEqual([true]);
   });
 
   it("filtra por projeto em todas as sessões e remove as que ficam vazias", () => {
     const all = filterLiveBoardGroups(fixture(), {});
     const projectId = all[0].projects[0].projectId;
     const expected = all.filter((g) => g.projects.some((p) => p.projectId === projectId)).length;
-    const filtered = filterLiveBoardGroups(fixture(), { projectId });
+    const filtered = filterLiveBoardGroups(fixture(), { projectIds: [projectId] });
     expect(filtered).toHaveLength(expected);
     expect(filtered.flatMap((g) => g.projects.map((p) => p.projectId)).every((id) => id === projectId)).toBe(true);
-    expect(filterLiveBoardGroups(fixture(), { projectId: "inexistente" })).toEqual([]);
+    expect(filterLiveBoardGroups(fixture(), { projectIds: ["inexistente"] })).toEqual([]);
   });
 
   it("filtra por avaliação: sobra só a linha do avaliador dono dela", () => {
@@ -249,7 +250,7 @@ describe("filterLiveBoardGroups", () => {
   it("combina filtros e não muta a entrada", () => {
     const input = fixture();
     const before = JSON.stringify(input);
-    expect(filterLiveBoardGroups(input, { status: "open", search: "alfa", sessionId: "s-active" })).toHaveLength(1);
+    expect(filterLiveBoardGroups(input, { status: "open", search: "alfa", sessionIds: ["s-active"] })).toHaveLength(1);
     expect(JSON.stringify(input)).toBe(before);
   });
 });
@@ -283,7 +284,7 @@ describe("buildLiveEvaluationsPage", () => {
   });
 
   it("facets descrevem o escopo — não encolhem quando se filtra", () => {
-    const page = buildLiveEvaluationsPage({ response: response(), filters: { sessionId: "s-future" }, page: 1, pageSize: 50, asOf: NOW, canViewAll: false });
+    const page = buildLiveEvaluationsPage({ response: response(), filters: { sessionIds: ["s-future"] }, page: 1, pageSize: 50, asOf: NOW, canViewAll: false });
     expect(page.total).toBe(2);
     expect(page.facets.sessions.map((s) => s.id)).toEqual(["s-ended", "s-active", "s-future", "unassigned"]);
   });

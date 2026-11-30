@@ -19,6 +19,13 @@ evaluationEventRouter.get(
     evaluationEventController.listForManagement,
 );
 
+evaluationEventRouter.patch(
+    "/projects/:projectId/no-show",
+    loadEvent,
+    requireEventPermission("canManageEvaluations"),
+    evaluationEventController.markProjectNoShow,
+);
+
 // Cronômetro da avaliação: o service decide quem pode (avaliador inicia/pausa; gestão zera).
 evaluationEventRouter.patch("/:evaluationId/timer", loadEvent, requireEventMember, evaluationEventController.controlTimer);
 

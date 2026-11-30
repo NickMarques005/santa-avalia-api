@@ -15,6 +15,7 @@ const processors = vi.hoisted(() => {
     reportRecords: make(),
     purgeTrashed: make(),
     shareLinks: make(),
+    purgeTrashedForms: make(),
   };
 });
 
@@ -29,6 +30,7 @@ vi.mock("../reports/cleanupEphemeralReports/cleanupEphemeralReports.processor", 
 vi.mock("../reports/cleanupExpiredReportRecords/cleanupExpiredReportRecords.processor", () => ({ cleanupExpiredReportRecordsProcessor: processors.reportRecords }));
 vi.mock("../reports/purgeTrashedReports/purgeTrashedReports.processor", () => ({ purgeTrashedReportsProcessor: processors.purgeTrashed }));
 vi.mock("../reports/cleanupExpiredShareLinks/cleanupExpiredShareLinks.processor", () => ({ cleanupExpiredShareLinksProcessor: processors.shareLinks }));
+vi.mock("../forms/purgeTrashedForms/purgeTrashedForms.processor", () => ({ purgeTrashedFormsProcessor: processors.purgeTrashedForms }));
 
 import { MAINTENANCE_TASKS, maintenanceProcessor } from "./maintenance.tasks";
 
@@ -47,9 +49,9 @@ describe("maintenanceProcessor", () => {
     await expect(maintenanceProcessor(jobNamed("tarefa-inexistente"))).rejects.toThrow("tarefa-inexistente");
   });
 
-  it("cada uma das 11 tarefas tem nome único e um processor distinto", () => {
-    expect(MAINTENANCE_TASKS).toHaveLength(11);
-    expect(new Set(MAINTENANCE_TASKS.map((task) => task.name)).size).toBe(11);
-    expect(new Set(MAINTENANCE_TASKS.map((task) => task.processor)).size).toBe(11);
+  it("cada uma das 12 tarefas tem nome único e um processor distinto", () => {
+    expect(MAINTENANCE_TASKS).toHaveLength(12);
+    expect(new Set(MAINTENANCE_TASKS.map((task) => task.name)).size).toBe(12);
+    expect(new Set(MAINTENANCE_TASKS.map((task) => task.processor)).size).toBe(12);
   });
 });

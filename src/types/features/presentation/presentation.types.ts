@@ -12,7 +12,8 @@ export type PresentationProjectStatus =
   | "in_progress"
   | "evaluated"
   | "incomplete"
-  | "not_evaluated";
+  | "not_evaluated"
+  | "no_show";
 
 export interface PresentationImage {
   url: string;

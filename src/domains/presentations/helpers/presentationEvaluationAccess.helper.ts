@@ -91,3 +91,7 @@ export const getPresentationEvaluationBlock = (
   }
   return getPresentationTurnBlock(presentation, projectId);
 };
+
+/** Criador ou participante com "pode gerenciar". */
+export const canManagePresentation = (presentation: Pick<PresentationEvaluationContext, "creatorId" | "participants">, userId: string) =>
+  String(presentation.creatorId) === userId || (presentation.participants ?? []).some((p) => String(p.userId) === userId && !!p.canManage);

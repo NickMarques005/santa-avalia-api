@@ -40,6 +40,12 @@ import {
 } from "./eventLifecycleNotifications.service";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { revokeEventFormDocsEditing } from "@resources/yjs/formYjsDoc";
+import { Types } from "mongoose";
+import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
+import { ProjectResultModel } from "@domains/evaluations/models/projectResult.model";
+import { EventSessionModel } from "@domains/eventSessions/models/eventSession.model";
+import { attachmentStorageService } from "@resources/storage/services/attachmentStorage.service";
+import { evaluationAttachmentsPrefix } from "@domains/evaluations/utils/attachments/evaluationAttachment.helper";
 
 /**
  * Serviço ÚNICO de transições do ciclo de vida do evento (Fase 2). O job do BullMQ, o reconciliador e os
@@ -409,6 +415,46 @@ export const cancelEvent = async (
   return event;
 };
 
+/**
+ * Retirar o cancelamento: `cancelled → draft`. Fica tudo o que existia antes do evento começar (estrutura, membros,
+ * convites, histórico); some o que a execução criou — avaliações (com respostas e anexos), resultados e os marcadores
+ * de atividade das sessões. Republicar recria as avaliações no próximo início (convite externo reaproveita o link).
+ * A limpeza vem ANTES da virada e propaga erro: um rascunho com avaliações antigas voltaria com elas ao republicar.
+ */
+export const reopenCancelledEvent = async (eventId: string, opts: { actorUid: string }): Promise<AcademicEvent> => {
+  const snapshot = await eventLifecycleRepo.findLifecycleSnapshotById(eventId);
+  if (!snapshot || snapshot.isDeleted) throw new NotFoundError("Evento não encontrado.");
+  if (snapshot.isArchived) throw new ConflictError("Evento arquivado — desarquive para retirar o cancelamento.", "EVENT_ARCHIVED");
+  if (snapshot.status !== "cancelled") throw new ConflictError("Só um evento cancelado pode ter o cancelamento retirado.");
+
+  const eventOid = new Types.ObjectId(eventId);
+  const withFiles = await EvaluationModel.find({ eventId: eventOid, "attachments.0": { $exists: true } }).select("_id").lean().exec();
+  await Promise.allSettled(
+    withFiles.map((row) => attachmentStorageService.deleteByPrefix(evaluationAttachmentsPrefix(String(row._id)))),
+  );
+  await Promise.all([
+    EvaluationModel.deleteMany({ eventId: eventOid }).exec(),
+    ProjectResultModel.deleteMany({ eventId: eventOid }).exec(),
+    EventSessionModel.updateMany({ eventId: eventOid }, { $set: { startedActivityAt: null, completedActivityAt: null } }).exec(),
+  ]);
+
+  const reopened = await eventLifecycleRepo.transitionCancelledToDraft(eventId);
+  if (!reopened) throw new ConflictError("O evento mudou de estado enquanto você retirava o cancelamento — atualize e tente de novo.");
+
+  const event = mapEvent(reopened);
+  const { actor } = await resolveActor(opts.actorUid);
+  await safely("activity de retirada do cancelamento", () =>
+    recordLifecycleActivity(
+      event,
+      "event-reopened",
+      `${actor ? bold(actor.name) : "Um organizador"} retirou o cancelamento do evento ${bold(event.name)}, que voltou a ser rascunho.`,
+      actor,
+    ),
+  );
+  await safely("socket de retirada do cancelamento", () => emitSocket(event, "reopened", actor));
+  return event;
+};
+
 // ─── Prorrogação ───────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -697,6 +743,7 @@ export const EventTransitionService = {
   startEvent,
   completeEvent,
   cancelEvent,
+  reopenCancelledEvent,
   extendEvent,
   publishEventResults,
   unpublishEventResults,

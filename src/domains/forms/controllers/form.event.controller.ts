@@ -63,7 +63,14 @@ export const formEventController = {
       res,
       message: "Formulários listados",
       data: result.items,
-      meta: { page: result.page, limit: result.limit, total: result.total, totalPages: result.totalPages },
+      meta: {
+        page: result.page,
+        limit: result.limit,
+        total: result.total,
+        totalPages: result.totalPages,
+        // Total do evento, independente dos filtros (mesmo padrão de meta.counts das outras listagens)
+        ...(result.attentionTotal !== undefined && { counts: { attention: result.attentionTotal } }),
+      },
       type: "form",
     });
   }),
@@ -96,9 +103,8 @@ export const formEventController = {
     const { id } = req.params;
     const uid = req.user!.uid;
     await FormService.assertEventFormOwnership(id, req.params.eventId);
-    const hard = req.query.hard === "true";
-    await FormService.deleteFormService(id, uid, hard);
-    return handleSuccess({ res, message: "Formulário removido" });
+    await FormService.deleteFormService(id, uid);
+    return handleSuccess({ res, message: "Formulário movido para a lixeira" });
   }),
 
   // Bulk-delete: 1 endpoint só, nunca o frontend chamando deleteForm em loop.
@@ -106,8 +112,7 @@ export const formEventController = {
     const eventId = req.params.eventId;
     const uid = req.user!.uid;
     const { ids } = BulkFormIdsDto.parse(req.body);
-    const hard = req.query.hard === "true";
-    const result = await FormService.deleteManyFormsService(ids, eventId, uid, hard);
+    const result = await FormService.deleteManyFormsService(ids, eventId, uid);
     return handleSuccess({
       res,
       message: `${result.deleted.length} formulário(s) removido(s)${result.failed.length ? `, ${result.failed.length} falharam` : ""}`,
@@ -240,5 +245,19 @@ export const formEventController = {
     await FormService.assertEventFormOwnership(id, req.params.eventId);
     const updated = await FormService.restoreFormService(id, uid);
     return handleSuccess({ res, message: "Formulário restaurado", data: updated, type: "form" });
+  }),
+
+  // Desarquivar em lote: 1 endpoint só, mesmo padrão de archiveManyForms.
+  restoreManyForms: asyncHandler(async (req: Request, res: Response) => {
+    const eventId = req.params.eventId;
+    const uid = req.user!.uid;
+    const { ids } = BulkFormIdsDto.parse(req.body);
+    const result = await FormService.restoreManyFormsService(ids, eventId, uid);
+    return handleSuccess({
+      res,
+      message: `${result.restored.length} formulário(s) desarquivado(s)${result.failed.length ? `, ${result.failed.length} falharam` : ""}`,
+      data: result,
+      type: "form",
+    });
   }),
 };

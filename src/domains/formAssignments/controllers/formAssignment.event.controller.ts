@@ -2,7 +2,12 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { FormAssignmentService } from "../services/formAssignment.service";
-import { BulkCreateFormAssignmentsDto, BulkDeleteFormAssignmentsDto, UpdateFormAssignmentDto } from "../dtos/formAssignment.dto";
+import {
+  BulkCreateFormAssignmentsDto,
+  BulkDeleteFormAssignmentsDto,
+  BulkUpdateAccessModeDto,
+  UpdateFormAssignmentDto,
+} from "../dtos/formAssignment.dto";
 import { EventSessionService } from "@domains/eventSessions/services/eventSession.service";
 
 const parsePageLimit = (req: Request) => {
@@ -82,6 +87,19 @@ export const formAssignmentEventController = {
     return handleSuccess({
       res,
       message: `${result.deletedCount} vínculo(s) removido(s)`,
+      data: result,
+      type: "form-assignment",
+    });
+  }),
+
+  bulkUpdateAccessMode: asyncHandler(async (req: Request, res: Response) => {
+    const eventId = req.params.eventId;
+    const uid = req.user!.uid;
+    const { assignmentIds, accessMode } = BulkUpdateAccessModeDto.parse(req.body);
+    const result = await FormAssignmentService.bulkUpdateAccessModeService(assignmentIds, accessMode, eventId, uid, req.event);
+    return handleSuccess({
+      res,
+      message: `${result.updatedIds.length} vínculo(s) atualizado(s)`,
       data: result,
       type: "form-assignment",
     });

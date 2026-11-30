@@ -11,6 +11,7 @@ import { cleanupEphemeralReportsProcessor } from "../reports/cleanupEphemeralRep
 import { cleanupExpiredReportRecordsProcessor } from "../reports/cleanupExpiredReportRecords/cleanupExpiredReportRecords.processor";
 import { purgeTrashedReportsProcessor } from "../reports/purgeTrashedReports/purgeTrashedReports.processor";
 import { cleanupExpiredShareLinksProcessor } from "../reports/cleanupExpiredShareLinks/cleanupExpiredShareLinks.processor";
+import { purgeTrashedFormsProcessor } from "../forms/purgeTrashedForms/purgeTrashedForms.processor";
 
 /**
  * Tarefas periódicas de manutenção compartilham uma única fila: cada Worker do BullMQ prende uma conexão bloqueante
@@ -44,6 +45,7 @@ export const MAINTENANCE_TASKS: readonly MaintenanceTaskDefinition[] = [
   { name: "cleanup-expired-share-links", pattern: "30 4 * * *", processor: cleanupExpiredShareLinksProcessor },
   { name: "cleanup-desynced-accounts", pattern: "0 5 * * *", processor: cleanupDesyncedAccountsProcessor },
   { name: "purge-trashed-reports", pattern: "0 5 * * *", processor: purgeTrashedReportsProcessor },
+  { name: "purge-trashed-forms", pattern: "0 5 * * *", processor: purgeTrashedFormsProcessor },
 ];
 
 const processorsByName = new Map(MAINTENANCE_TASKS.map((task) => [task.name, task.processor]));

@@ -14,13 +14,25 @@ import { EvaluationModel } from "../models/evaluation.model";
 import { toEvaluationTimerView } from "../utils/evaluationTimer.helper";
 import type { IEvaluationTimer } from "@app-types/models/evaluation.model.types";
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
+import * as userRepo from "@domains/users/repositories/user.repository";
+import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
+import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
+import { emitResourceSocket } from "@domains/events/helpers/emitResourceSocket.helper";
+import { scheduleEventProgress } from "@domains/events/services/eventProgress.service";
+import { bold } from "@utils/helpers/format/inlineMarkup.helper";
+import { recordAllEvaluationsCompletedIfDone } from "./evaluationLiveActivity.service";
 import { buildEvaluationPayloadsForAssignment, fmt, notifyEvaluationChange } from "./evaluation.service";
 import { loadAvailabilityContext } from "./availabilityContext.service";
 import { assertEvaluatorsNotInProjectGroup, loadConflictedPairs } from "./evaluatorConflict.service";
 import { conflictKey } from "../utils/evaluatorConflict.helper";
 import { getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
 import { deriveEvaluationStatus, evaluateAvailability } from "../utils/evaluationAvailability.helper";
-import { countSlotsLeft, resolveClaimBlock, resolveOpenEvaluatorsLimit } from "../utils/openAssignmentClaim.helper";
+import {
+    OPEN_ASSIGNMENT_CLOSED_MESSAGE,
+    countSlotsLeft,
+    resolveClaimBlock,
+    resolveOpenEvaluatorsLimit,
+} from "../utils/openAssignmentClaim.helper";
 import type {
     ClaimEvaluationResultDto,
     OpenAssignmentFormDto,
@@ -77,6 +89,7 @@ export const claimEvaluationService = async (opts: {
         alreadyListed: listed,
         evaluatorCount: evaluatorsOf(assignment).length,
         openEvaluatorsLimit: assignment.openEvaluatorsLimit,
+        openClosed: !!assignment.openClosedAt,
     });
     if (block) {
         throw block.status === 403 ? new ForbiddenError(block.message, block.code) : new ConflictError(block.message, block.code);
@@ -106,6 +119,9 @@ export const claimEvaluationService = async (opts: {
             // Perdeu a corrida: outro claim lotou o vínculo, ele deixou de ser aberto, ou o mesmo usuário já entrou.
             const fresh = await FormAssignmentRepository.findById(formAssignmentId);
             if (!fresh || !isListed(fresh, member.id)) {
+                if (fresh?.accessMode === "open" && fresh.openClosedAt) {
+                    throw new ConflictError(OPEN_ASSIGNMENT_CLOSED_MESSAGE, "OPEN_ASSIGNMENT_CLOSED");
+                }
                 throw fresh?.accessMode === "open"
                     ? new ConflictError(
                           `Este vínculo já tem o máximo de ${resolveOpenEvaluatorsLimit(fresh.openEvaluatorsLimit)} avaliadores.`,
@@ -174,7 +190,7 @@ const toForm = (
     evaluation: MineRow | null | undefined,
     evaluationStatus: OpenAssignmentFormDto["evaluationStatus"],
     window: { startsAt: Date; endsAt: Date } | null | undefined,
-): OpenAssignmentFormDto => ({
+): Omit<OpenAssignmentFormDto, "evaluatedBy"> => ({
     formAssignmentId,
     formId: String(form._id),
     formTitle: form.title ?? "",
@@ -222,7 +238,7 @@ export const listOpenAssignmentsService = async (opts: { event: ClaimEvent; uid:
     if (assignments.length === 0) return { projects: [] };
 
     const assignmentIds = assignments.map((a) => String(a._id));
-    const [projects, forms, mine, availability, conflicts] = await Promise.all([
+    const [projects, forms, mine, availability, conflicts, completedByOthers] = await Promise.all([
         ProjectModel.find({ _id: { $in: [...new Set(assignments.map((a) => String(a.projectId)))] }, isPublished: true, isDeleted: false })
             .select("name image.url")
             .lean(),
@@ -234,7 +250,39 @@ export const listOpenAssignmentsService = async (opts: { event: ClaimEvent; uid:
             .lean(),
         loadAvailabilityContext(assignmentIds),
         loadConflictedPairs(assignments.map((a) => ({ projectId: a.projectId, gradedEvaluators: [{ userId: member.id }] }))),
+        EvaluationModel.find({
+            formAssignmentId: { $in: assignmentIds },
+            evaluatorId: { $ne: member.id },
+            status: "completed",
+            discarded: { $ne: true },
+        })
+            .select("formAssignmentId evaluatorId")
+            .sort({ submittedAt: -1 })
+            .lean(),
     ]);
+
+    // "Já avaliaram": total por vínculo + avatares dos 5 mais recentes (externo sem conta só entra no total).
+    const EVALUATED_BY_PREVIEW = 5;
+    const completedByAssignment = new Map<string, string[]>();
+    for (const row of completedByOthers) {
+        const list = completedByAssignment.get(String(row.formAssignmentId)) ?? [];
+        list.push(row.evaluatorId ? String(row.evaluatorId) : "");
+        completedByAssignment.set(String(row.formAssignmentId), list);
+    }
+    const previewUserIds = [
+        ...new Set([...completedByAssignment.values()].flatMap((ids) => ids.filter(Boolean).slice(0, EVALUATED_BY_PREVIEW))),
+    ];
+    const userById = await userRepo.findUsersByIdsLean(previewUserIds);
+    const evaluatedByOf = (assignmentId: string): OpenAssignmentFormDto["evaluatedBy"] => {
+        const ids = completedByAssignment.get(assignmentId) ?? [];
+        return {
+            count: ids.length,
+            members: ids
+                .filter(Boolean)
+                .slice(0, EVALUATED_BY_PREVIEW)
+                .map((id) => ({ id, name: userById.get(id)?.name ?? "", avatarUrl: userById.get(id)?.avatar || null })),
+        };
+    };
 
     const projectById = new Map(projects.map((p) => [String(p._id), p]));
     const formById = new Map(forms.map((f) => [String(f._id), f]));
@@ -255,9 +303,14 @@ export const listOpenAssignmentsService = async (opts: { event: ClaimEvent; uid:
         const slotsLeft = countSlotsLeft(assignment.openEvaluatorsLimit, evaluatorsOf(assignment).length);
         // Quem já consta na lista não ocupa vaga nova ao criar a avaliação.
         const takesSlot = !evaluation && !isListed(assignment, member.id);
+        // Vagas encerradas: some da lista de quem ainda não estava no vínculo.
+        if (takesSlot && assignment.openClosedAt) continue;
 
         if (takesSlot && slotsLeft === 0) {
-            pushForm(byProject, project, projectId, toForm(id, form, "full", 0, null, null, context?.window));
+            pushForm(byProject, project, projectId, {
+                ...toForm(id, form, "full", 0, null, null, context?.window),
+                evaluatedBy: evaluatedByOf(id),
+            });
             continue;
         }
         const state = evaluation ? "mine" : open.reason === "before_session" ? "scheduled" : "available";
@@ -266,7 +319,7 @@ export const listOpenAssignmentsService = async (opts: { event: ClaimEvent; uid:
             byProject,
             project,
             projectId,
-            toForm(id, form, state, takesSlot ? slotsLeft : null, evaluation, status, context?.window),
+            { ...toForm(id, form, state, takesSlot ? slotsLeft : null, evaluation, status, context?.window), evaluatedBy: evaluatedByOf(id) },
         );
     }
 
@@ -317,4 +370,74 @@ export const releaseClaimService = async (opts: { event: ClaimEvent; formAssignm
         kind: "evaluation-released",
         subType: "evaluation_released",
     });
+};
+
+/**
+ * Encerrar/reabrir as vagas de vínculos abertos (gestão de avaliações, evento em andamento). Encerrar bloqueia
+ * avaliador NOVO — quem já está no vínculo segue avaliando. Sem `formAssignmentIds` age só nos vínculos com ao menos
+ * 1 avaliação concluída ("Encerrar vagas abertas" do live). Com ids (ação explícita num vínculo) encerra mesmo sem
+ * concluída — o front pede aceite —, e o vínculo vazio encerrado deixa de contar como avaliação prevista.
+ */
+export const setOpenAssignmentsClosedService = async (opts: {
+    event: ClaimEvent & { name?: string };
+    uid: string;
+    closed: boolean;
+    formAssignmentIds?: string[];
+}): Promise<{ updated: number }> => {
+    const { event, uid, closed } = opts;
+    const eventBlock = getEvaluationEventBlock(event);
+    if (eventBlock) throw new ConflictError(eventBlock.message, eventBlock.code);
+
+    const requested = new Set(opts.formAssignmentIds ?? []);
+    const explicit = requested.size > 0;
+    const open = (await FormAssignmentRepository.findRawByEvent(event.id)).filter(
+        (a) => a.accessMode === "open" && (!explicit || requested.has(String(a._id))),
+    );
+    if (explicit && open.length !== requested.size) throw new NotFoundError("Vínculo aberto não encontrado neste evento.");
+
+    let targets = open.filter((a) => !!a.openClosedAt !== closed);
+    if (closed && !explicit && targets.length > 0) {
+        const withCompleted = await EvaluationsRepository.findFormAssignmentIdsWithStatuses(
+            targets.map((a) => String(a._id)),
+            ["completed"],
+        );
+        targets = targets.filter((a) => withCompleted.has(String(a._id)));
+    }
+    if (targets.length === 0) return { updated: 0 };
+
+    const ids = targets.map((a) => String(a._id));
+    const actingUser = await userRepo.findUserByUid(uid);
+    await FormAssignmentRepository.setOpenClosed(ids, closed ? { at: new Date(), by: actingUser?._id ?? null } : null);
+
+    const single = targets.length === 1 ? targets[0] : null;
+    const [project, form] = single
+        ? await Promise.all([
+              ProjectModel.findById(single.projectId).select("name").lean(),
+              FormModel.findById(single.formId).select("title").lean(),
+          ])
+        : [null, null];
+    const verb = closed ? "encerradas" : "reabertas";
+    const message = single
+        ? `Vagas de ${bold(form?.title ?? "")} no projeto ${bold(project?.name ?? "")} ${verb}.`
+        : `Vagas de ${targets.length} vínculos abertos ${verb}.`;
+    const actor = actingUser ? buildActivityActor(actingUser) : undefined;
+
+    try {
+        await recordEventActivity({
+            eventId: event.id,
+            kind: closed ? "open-assignment-closed" : "open-assignment-reopened",
+            scope: "evaluation",
+            message,
+            entity: { type: "evaluation", label: form?.title ?? event.name ?? "" },
+            actor,
+            resources: single ? { projectId: String(single.projectId), formId: String(single.formId) } : undefined,
+        });
+        for (const id of ids) emitResourceSocket(event.id, "form_assignment", "form_assignment_updated", id, actor?.id ?? uid);
+        scheduleEventProgress(event.id);
+        // Encerrar a última vaga pode ser o que faltava para "todas as avaliações concluídas".
+        if (closed) await recordAllEvaluationsCompletedIfDone(event.id);
+    } catch (err) {
+        console.error("(setOpenAssignmentsClosed) Falha ao registrar activity/emitir socket:", err);
+    }
+    return { updated: ids.length };
 };

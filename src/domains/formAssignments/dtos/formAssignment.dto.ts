@@ -38,6 +38,11 @@ export const BulkDeleteFormAssignmentsDto = z.object({
   assignmentIds: z.array(objectIdField).min(1, "Informe ao menos um id").max(200),
 });
 
+export const BulkUpdateAccessModeDto = z.object({
+  assignmentIds: z.array(objectIdField).min(1, "Informe ao menos um id").max(200),
+  accessMode: z.enum(["restricted", "open"]),
+});
+
 const BulkCreateFormAssignmentItemDto = z.object({
   projectId: objectIdField,
   formId: objectIdField,

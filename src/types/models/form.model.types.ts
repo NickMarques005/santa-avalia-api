@@ -60,10 +60,6 @@ export interface IFormHeader {
 }
 
 export type ScoringMode = "none" | "enabled";
-export type SubmissionMode = "single" | "singleWithRevision" | "multiple";
-export type AggregationMethod = "mean" | "median" | "trimmedMean" | "weightedMean";
-export type NotificationChannel = "inApp" | "email" | "both";
-
 /** `private` (padrão) só o dono; `unlisted` qualquer autenticado com o link; `public` também aparece em listagens ("Todos"). */
 export type FormVisibility = "public" | "private" | "unlisted";
 
@@ -92,22 +88,6 @@ export interface IFormSettings {
          * Ignorado com `scoringMode: "enabled"` (a nota é calculada). Ausente = false. Ver `resolveGradeMode`.
          */
         requireManualFinalGrade?: boolean;
-    };
-    submission: {
-        mode: SubmissionMode;
-        allowSubmissionAfterEvent: boolean;
-        confirmationMessage?: string;
-    };
-    reports: {
-        includeComments: boolean;
-        aggregationMethod: AggregationMethod;
-        showScoreBreakdownByCriteria: boolean;
-        generateComparativeCharts: boolean;
-    };
-    notifications: {
-        notifyOnSubmission: boolean;
-        notifyOnBelowAverage: boolean;
-        channel: NotificationChannel;
     };
 }
 
@@ -390,6 +370,8 @@ export interface IForm {
     revision?: number;
     revisionState?: IFormRevisionState | null;
     revisionDraft?: IFormRevisionDraft | null;
+    /** Na lixeira: quando a purga diária apaga de vez (null fora da lixeira). Ver PLANO_LIXEIRA_FORMS. */
+    trashExpiresAt?: Date | null;
 }
 
 export interface IFormRevisionState {

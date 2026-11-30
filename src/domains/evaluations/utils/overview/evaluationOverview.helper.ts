@@ -136,7 +136,8 @@ export const buildBannerItem = (input: BannerEventInput, rows: OverviewEvaluatio
     completedCount: segments.completed,
     pendingCount: segments.inProgress + segments.notStarted,
     segments,
-    progressPct: total > 0 ? Math.round((segments.completed / total) * 100) : 0,
+    // Sem nota (no_show/not_evaluated) é avaliação resolvida: conta no progresso, como no live (summarizeLiveWork).
+    progressPct: total > 0 ? Math.round(((segments.completed + segments.closedWithoutGrade) / total) * 100) : 0,
     atRiskCount: countAtRisk(event, rows, now),
     activeEvaluatorsCount: event.scope === "all" ? countActiveEvaluators(rows, now) : null,
   };

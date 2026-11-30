@@ -31,10 +31,26 @@ export interface EventLivePermissions {
   canManageEvaluations: boolean;
   /** Duplicar o evento (`POST /:id/duplicate`). */
   canEditEvent: boolean;
+  /** Mexe nas sessões no editar evento (o mesmo `canManageSessions` das rotas de sessão). */
+  canManageSessions: boolean;
 }
 
 export interface EventLiveDashboardStats {
+  /** Avaliações previstas: as que existem + 1 por vínculo aguardando (aberto sem ninguém / designado sem avaliador). */
   totalScheduledEvaluations: number;
+  /** Vínculos abertos que ninguém pegou ainda — avaliação pendente sem documento. */
+  openAwaitingCount: number;
+  /** Vínculos designados sem avaliador — pendência de gestão. */
+  unassignedAssignmentCount: number;
+  /**
+   * Vínculos abertos que já têm avaliação mas ainda aceitam gente nova (vagas não encerradas, sem lotar). Não são
+   * avaliações pendentes, mas impedem o "todas concluídas": alguém ainda pode começar outra.
+   */
+  openAcceptingCount: number;
+  /** Dos `openAcceptingCount`, os que já podem ser encerrados (≥1 avaliação concluída). */
+  openClosableCount: number;
+  /** Projetos com alguma avaliação por fazer (não iniciada, atrasada, em andamento ou vínculo aguardando). */
+  pendingProjectCount: number;
   completedCount: number;
   /** scheduled + available (ainda dentro do prazo da sessão — as atrasadas ficam em `overdueCount`) */
   pendingCount: number;
@@ -44,7 +60,7 @@ export interface EventLiveDashboardStats {
   inProgressCount: number;
   notEvaluatedCount: number;
   noShowCount: number;
-  /** Projetos cujas avaliações (todos os vínculos, todas as sessões) estão 100% concluídas. */
+  /** Projetos sem nada pendente e com ao menos uma nota (ausência/não avaliado resolvem, mas não dão nota). */
   evaluatedProjectCount: number;
   evaluatorCount: number;
 }

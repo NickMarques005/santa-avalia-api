@@ -310,22 +310,6 @@ export const formSettingsSchema = new Schema(
             allowGeneralComment: Boolean,
             requireManualFinalGrade: Boolean,
         },
-        submission: {
-            mode: { type: String, enum: ["single", "singleWithRevision", "multiple"] },
-            allowSubmissionAfterEvent: Boolean,
-            confirmationMessage: String,
-        },
-        reports: {
-            includeComments: Boolean,
-            aggregationMethod: { type: String, enum: ["mean", "median", "trimmedMean", "weightedMean"] },
-            showScoreBreakdownByCriteria: Boolean,
-            generateComparativeCharts: Boolean,
-        },
-        notifications: {
-            notifyOnSubmission: Boolean,
-            notifyOnBelowAverage: Boolean,
-            channel: { type: String, enum: ["inApp", "email", "both"] },
-        },
     },
     { _id: false },
 );
@@ -400,6 +384,9 @@ const formSchema = new Schema<FormDocument>(
             default: null,
             select: false,
         },
+        // Na lixeira: quando a purga diária apaga de vez. A purga só olha este campo (não `deletedAt`), então form
+        // excluído antes da lixeira existir só expira depois da migração que preenche o campo.
+        trashExpiresAt: { type: Date, default: null },
     },
     { timestamps: true }
 );
@@ -415,5 +402,7 @@ formSchema.index({ viewToken: 1 }, { unique: true, sparse: true });
 formSchema.index({ editorIds: 1 });
 // Suporta o feed de "editados recentemente" (janela de 48h + exclusões de status/visibility).
 formSchema.index({ updatedAt: -1 });
+// Lixeira: listagem por dono/evento e purga por vencimento.
+formSchema.index({ isDeleted: 1, trashExpiresAt: 1 });
 
 export const FormModel: Model<FormDocument> = model<FormDocument>("Form", formSchema);

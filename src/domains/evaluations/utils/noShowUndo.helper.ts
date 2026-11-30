@@ -50,3 +50,35 @@ export const resolveNoShowUndoBlock = (input: {
     }
     return null;
 };
+
+/**
+ * Apresentação (sem sessão): quem marcou desfaz enquanto a apresentação estiver em andamento e ele ainda participar; a
+ * gestão da apresentação desfaz qualquer uma no mesmo prazo. `null` = pode desfazer.
+ */
+export const resolvePresentationNoShowUndoBlock = (input: {
+    status: EvaluationStatus;
+    noShowById?: unknown;
+    selfId: string;
+    presentationStatus: "draft" | "in_progress" | "finished";
+    isParticipant: boolean;
+    canManage: boolean;
+}): NoShowUndoBlock | null => {
+    if (input.status !== "no_show") {
+        return { httpStatus: 409, code: "EVALUATION_NOT_NO_SHOW", message: "Esta avaliação não está marcada como não compareceu." };
+    }
+    if (input.presentationStatus !== "in_progress") {
+        return { httpStatus: 409, code: "PRESENTATION_NOT_IN_PROGRESS", message: "A apresentação não está em andamento." };
+    }
+    if (input.canManage) return null;
+    if (!input.noShowById || String(input.noShowById) !== input.selfId) {
+        return {
+            httpStatus: 403,
+            code: "NO_SHOW_UNDO_FORBIDDEN",
+            message: "Quem marcou o não compareceu foi a organização — peça a ela para voltar a avaliação.",
+        };
+    }
+    if (!input.isParticipant) {
+        return { httpStatus: 403, code: "EVALUATOR_NOT_PRESENTATION_MEMBER", message: "Você não participa mais desta apresentação." };
+    }
+    return null;
+};

@@ -16,9 +16,6 @@ const toResponse = (doc: IFormGlobalSettings): FormGlobalSettingsResponse => ({
   defaultOneQuestionPerPage: doc.defaultOneQuestionPerPage,
   defaultScoringMode: doc.defaultScoringMode,
   defaultMaxScore: doc.defaultMaxScore,
-  defaultSubmissionMode: doc.defaultSubmissionMode,
-  defaultConfirmationMessage: doc.defaultConfirmationMessage,
-  defaultNotifyOnSubmission: doc.defaultNotifyOnSubmission,
 });
 
 const resolveOrThrow = async (uid?: string | null) => {

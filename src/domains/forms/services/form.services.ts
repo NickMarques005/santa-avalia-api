@@ -8,7 +8,10 @@ import {
 } from "@app-types/models/form.model.types";
 import { Form, FormLinkedProjectSummary } from "@app-types/features/form/form.types";
 import { FormRepository } from "../repositories/form.repository";
+import { FormBinRepository } from "../repositories/formBin.repository";
+import { purgeForms } from "./formPurge.service";
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
+import { getFormAttentionReasons } from "../helpers/formAttention.helper";
 import { FormAssignmentService } from "@domains/formAssignments/services/formAssignment.service";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { EVALUATION_STARTED_STATUSES } from "@app-types/models/evaluation.model.types";
@@ -55,8 +58,6 @@ import {
   pickScoringSettings,
 } from "../helpers/formStructureLock.helper";
 import { flushActiveFormDoc, syncFormDocLock } from "@resources/yjs/formYjsDoc";
-import { decrementAssetReference } from "@domains/assets/services/asset.service";
-import { extractImageIdsFromDocument } from "@domains/assets/helpers/extractImageIdsFromDocument.helper";
 import * as formBuilderPresenceStore from "@resources/socket/presence/formBuilderPresence.store";
 import type { FormEditingNowItem } from "@app-types/features/formBuilder/formBuilderPresence.types";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
@@ -326,49 +327,51 @@ export const listFormsService = async ({
   ownerIdOrEventIds = null,
   workedBy = null,
   excludeId = null,
-}: ListOpts): Promise<ListResult> => {
+}: ListOpts): Promise<ListResult & { attentionTotal?: number }> => {
   const skip = (page - 1) * limit;
-  const baseOpts = { search, type, eventId, eventIds, ownerId, status, visibility, needsAttention, ids, editorId, withOpenRevision, visibleTo, publicOnly, ownerIdOrEventIds, workedBy, excludeId };
+
+  // Forms do evento: "Em atenção" (ver formAttention.helper) precisa saber quais forms têm vínculo — 1 distinct
+  // pro evento. Sem evento não há essa noção, e o filtro é ignorado.
+  const isEventForms = type === "event" && !!eventId;
+  const attention = isEventForms
+    ? { linkedFormIds: await FormAssignmentRepository.findFormIdsWithAssignmentByEvent(eventId!) }
+    : null;
+  const baseOpts = { search, type, eventId, eventIds, ownerId, status, visibility, needsAttention: needsAttention ? attention : null, ids, editorId, withOpenRevision, visibleTo, publicOnly, ownerIdOrEventIds, workedBy, excludeId };
+
+  const finish = async (pageItems: Form[], total: number) => {
+    const enriched = await enrichForManagement(pageItems);
+    return {
+      items: isEventForms ? enriched.map((f) => ({ ...f, attentionReasons: getFormAttentionReasons(f) })) : enriched,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+      // Total do evento em atenção, independente dos outros filtros
+      attentionTotal: attention
+        ? await FormRepository.count({ type, eventId, needsAttention: attention })
+        : undefined,
+    };
+  };
 
   // "Mais respostas": a contagem não é campo do Form — ordena em memória, como "mostFields".
   if (sort === "most_responses") {
     const all = await FormRepository.findAllForComputedSort(baseOpts);
     const counts = await countResponsesByForms(all.map((f) => String(f._id)));
     const sorted = [...all].sort((a, b) => (counts.get(String(b._id)) ?? 0) - (counts.get(String(a._id)) ?? 0));
-    const total = sorted.length;
-    return {
-      items: await enrichForManagement(sorted.slice(skip, skip + limit).map((f) => fmt<Form>(f))),
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
+    return finish(sorted.slice(skip, skip + limit).map((f) => fmt<Form>(f)), sorted.length);
   }
 
   if (sort === "mostFields") {
     const all = await FormRepository.findAllForComputedSort(baseOpts);
     const sorted = [...all].sort((a, b) => countFormFields(b) - countFormFields(a));
-    const total = sorted.length;
-    return {
-      items: await enrichForManagement(sorted.slice(skip, skip + limit).map((f) => fmt<Form>(f))),
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
+    return finish(sorted.slice(skip, skip + limit).map((f) => fmt<Form>(f)), sorted.length);
   }
 
   const [rawItems, total] = await Promise.all([
     FormRepository.findPaged({ ...baseOpts, sort: sort ?? undefined, skip, limit }),
     FormRepository.count(baseOpts),
   ]);
-  return {
-    items: await enrichForManagement(rawItems.map((f) => fmt<Form>(f))),
-    total,
-    page,
-    limit,
-    totalPages: Math.ceil(total / limit),
-  };
+  return finish(rawItems.map((f) => fmt<Form>(f)), total);
 };
 
 /**
@@ -495,7 +498,7 @@ export const listMyFormsService = async ({
     FormRepository.count({ ownerId }),
     FormRepository.count({ publicOnly: true }),
     // Só do escopo ativo e sem `status`/`search`: os chips de status mostram o total de cada status da aba.
-    FormRepository.countByStatus(scopedOpts[scope]),
+    FormRepository.countByStatus({ ...scopedOpts[scope], needsAttention: null }),
   ]);
 
   const withEventNames = await enrichWithEventNames(activeResult.items);
@@ -799,6 +802,10 @@ export const getFormDetailService = async (
     ...enrichedForm,
     sections: buildFormSectionSummaries(enrichedForm.sections),
     recentActivity,
+    attentionReasons: getFormAttentionReasons({
+      ...enrichedForm,
+      sectionsCount: enrichedForm.sections?.length ?? 0,
+    }),
   };
 };
 
@@ -973,10 +980,13 @@ export const updateFormService = async (
   return formOut;
 };
 
+/**
+ * Mover para a lixeira (soft delete com prazo de purga). A exclusão definitiva só existe pela lixeira
+ * (`formBin.service` → `purgeForms`), que libera assets e versões.
+ */
 export const deleteFormService = async (
   id: string,
   deletedBy?: string,
-  hard = false,
   opts?: { skipActivity?: boolean },
 ): Promise<Form | null> => {
   const current = await FormRepository.findByIdLean(id);
@@ -985,28 +995,6 @@ export const deleteFormService = async (
   await assertFormNotLinkedToPublishedProject(id, "excluir");
   await assertFormHasNoStartedEvaluations(id);
 
-  if (hard) {
-    const deleted = await FormRepository.hardDeleteById(id);
-    if (!deleted) return null;
-
-    // Rompe FormAssignments/ProjectSessionAssignments deste form — sem
-    // isso ficariam órfãos, apontando pra um form que não existe mais.
-    await FormAssignmentService.cascadeUnlinkFormAssignmentsByForm(id);
-
-    // Hard-delete não passa por updateFormService/syncSectionImages — sem
-    // isso, os assets referenciados pelo form ficariam com reference_count
-    // preso pra sempre (nunca decrementado, nunca elegível pra GC).
-    const imageRefs = extractImageIdsFromDocument({
-      sections: deleted.sections as IFormSection[] | undefined,
-      header: deleted.header,
-      formSnapshot: deleted.formSnapshot,
-    });
-    await Promise.all(imageRefs.map((ref) => decrementAssetReference(ref.imageId)));
-
-    const formOut = fmt<Form>(deleted);
-    notifyFormChange(formOut, deletedBy, "form_deleted", "form-deleted", `Formulário ${bold(formOut.title)} foi removido.`, opts);
-    return formOut;
-  }
   const deletedByOid = await resolveUserObjectId(deletedBy);
   const deleted = await FormRepository.softDeleteById(id, deletedByOid);
   if (!deleted) throw new NotFoundError("Formulário não encontrado.");
@@ -1016,8 +1004,36 @@ export const deleteFormService = async (
   await FormAssignmentService.cascadeUnlinkFormAssignmentsByForm(id);
 
   const formOut = fmt<Form>(deleted);
-  notifyFormChange(formOut, deletedBy, "form_deleted", "form-deleted", `Formulário ${bold(formOut.title)} foi removido.`, opts);
+  notifyFormChange(formOut, deletedBy, "form_deleted", "form-deleted", `Formulário ${bold(formOut.title)} foi movido para a lixeira.`, opts);
   return formOut;
+};
+
+/**
+ * Remoção interna imediata, sem passar pela lixeira — só para forms que o próprio sistema criou e precisa descartar
+ * (rascunho de importação que falhou, cópia de apresentação que deixou de ser usada). Mesmas travas do delete comum;
+ * libera assets e versões via `purgeForms`. Nunca exposta como rota.
+ */
+export const hardDeleteFormService = async (
+  id: string,
+  deletedBy?: string,
+  opts?: { skipActivity?: boolean },
+): Promise<void> => {
+  const current = await FormRepository.findByIdLean(id);
+  if (!current) return;
+  assertFormNotClosed(current.status, "excluído");
+  assertNoOpenRevision(current, "excluir");
+  await assertFormNotLinkedToPublishedProject(id, "excluir");
+  await assertFormHasNoStartedEvaluations(id);
+
+  const purgeable = await FormBinRepository.findForPurgeById(id);
+  if (!purgeable) return;
+
+  // Rompe FormAssignments/ProjectSessionAssignments deste form — sem isso ficariam apontando para um form que não existe mais
+  await FormAssignmentService.cascadeUnlinkFormAssignmentsByForm(id);
+  await purgeForms([purgeable]);
+
+  const formOut = fmt<Form>(current);
+  notifyFormChange(formOut, deletedBy, "form_deleted", "form-deleted", `Formulário ${bold(formOut.title)} foi removido.`, opts);
 };
 
 /**
@@ -1037,7 +1053,6 @@ export const deleteManyFormsService = async (
   ids: string[],
   eventId: string,
   deletedBy?: string,
-  hard = false,
 ): Promise<DeleteManyFormsResult> => {
   const deleted: string[] = [];
   const failed: { id: string; reason: string }[] = [];
@@ -1045,7 +1060,7 @@ export const deleteManyFormsService = async (
   for (const id of ids) {
     try {
       await assertEventFormOwnership(id, eventId);
-      await deleteFormService(id, deletedBy, hard, { skipActivity: true });
+      await deleteFormService(id, deletedBy, { skipActivity: true });
       deleted.push(id);
     } catch (err: any) {
       failed.push({ id, reason: userSafeMessage(err, "Erro ao remover formulário") });
@@ -1237,7 +1252,10 @@ export const unpublishFormService = async (id: string, actorId?: string | null):
   return formOut;
 };
 
-/** `published → archived`. Respostas preservadas, não aceita novos preenchimentos. */
+/**
+ * `draft | published → archived`. Tira o form das listagens ativas sem excluir: respostas preservadas, não aceita
+ * novos preenchimentos. Desarquivar sempre volta para `draft` (ver restoreFormService).
+ */
 export const archiveFormService = async (
   id: string,
   actorId?: string | null,
@@ -1246,8 +1264,8 @@ export const archiveFormService = async (
   const form = await FormRepository.findById(id);
   if (!form) throw new NotFoundError("Formulário não encontrado.");
   assertFormNotClosed(form.status, "arquivado");
-  if (form.status !== "published") {
-    throw new ConflictError("Só é possível arquivar um formulário publicado.");
+  if (form.status !== "published" && form.status !== "draft") {
+    throw new ConflictError("Este formulário já está arquivado.");
   }
   await assertFormNotLinkedToPublishedProject(id, "arquivar");
   assertNoOpenRevision(form, "arquivar");
@@ -1367,7 +1385,11 @@ export const closePublishedEventFormsService = async (eventId: string): Promise<
 };
 
 /** `archived → draft`. Nunca volta direto pra `published`. */
-export const restoreFormService = async (id: string, actorId?: string | null): Promise<Form> => {
+export const restoreFormService = async (
+  id: string,
+  actorId?: string | null,
+  opts?: { skipActivity?: boolean },
+): Promise<Form> => {
   const form = await FormRepository.findById(id);
   if (!form) throw new NotFoundError("Formulário não encontrado.");
   if (form.status !== "archived") {
@@ -1381,8 +1403,69 @@ export const restoreFormService = async (id: string, actorId?: string | null): P
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
   syncFormDocLock(id, "draft");
   const formOut = fmt<Form>(updated);
-  notifyFormChange(formOut, actorId, "form_restored", "form-restored", `Formulário ${bold(formOut.title)} foi restaurado para rascunho.`);
+  notifyFormChange(formOut, actorId, "form_restored", "form-restored", `Formulário ${bold(formOut.title)} foi restaurado para rascunho.`, opts);
   return formOut;
+};
+
+export type RestoreManyFormsResult = {
+  restored: string[];
+  failed: { id: string; reason: string }[];
+};
+
+// Desarquivar em lote no evento — mesmo padrão de `archiveManyFormsService`: cada id passa pelas regras do
+// restore singular e falha isolado; 1 activity resumida no fim.
+export const restoreManyFormsService = async (
+  ids: string[],
+  eventId: string,
+  actorId?: string | null,
+): Promise<RestoreManyFormsResult> => {
+  const restored: string[] = [];
+  const failed: { id: string; reason: string }[] = [];
+
+  for (const id of ids) {
+    try {
+      await assertEventFormOwnership(id, eventId);
+      await restoreFormService(id, actorId, { skipActivity: true });
+      restored.push(id);
+    } catch (err: any) {
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao desarquivar formulário") });
+    }
+  }
+
+  if (restored.length > 0) {
+    await recordBulkActivity(
+      eventId,
+      actorId,
+      "form-restored",
+      "form",
+      buildBulkActivityMessage(restored.length, "formulário", "formulários", "desarquivado", "desarquivados"),
+    );
+  }
+
+  return { restored, failed };
+};
+
+// Desarquivar em lote na biblioteca — só forms individuais que o usuário edita. Form de evento continua
+// pela rota do evento (canManageResources + evento aberto), igual ao restore singular.
+export const restoreManyMyFormsService = async (
+  ids: string[],
+  actorId: string,
+): Promise<RestoreManyFormsResult> => {
+  const restored: string[] = [];
+  const failed: { id: string; reason: string }[] = [];
+
+  for (const id of ids) {
+    try {
+      const form = await assertCanEditForm(id, actorId);
+      if (form.type !== "single") throw new ForbiddenError("Restaure este formulário pela página do evento.");
+      await restoreFormService(id, actorId);
+      restored.push(id);
+    } catch (err: any) {
+      failed.push({ id, reason: userSafeMessage(err, "Erro ao desarquivar formulário") });
+    }
+  }
+
+  return { restored, failed };
 };
 
 const generateViewToken = () => crypto.randomBytes(32).toString("hex");
@@ -1651,6 +1734,7 @@ export const FormService = {
   assertValidDuplicateSource,
   updateFormService,
   deleteFormService,
+  hardDeleteFormService,
   deleteManyFormsService,
   duplicateFormService,
   publishFormService,
@@ -1659,6 +1743,8 @@ export const FormService = {
   archiveFormService,
   archiveManyFormsService,
   restoreFormService,
+  restoreManyFormsService,
+  restoreManyMyFormsService,
   attachFormToEventsService,
   getFormBuilderStatsService,
   getFormsPresenceService,

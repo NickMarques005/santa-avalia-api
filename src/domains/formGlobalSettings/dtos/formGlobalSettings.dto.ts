@@ -15,9 +15,6 @@ export const UpdateFormGlobalSettingsDto = z
     defaultOneQuestionPerPage: z.boolean(),
     defaultScoringMode: z.enum(["none", "enabled"]),
     defaultMaxScore: z.number().min(1).max(1000),
-    defaultSubmissionMode: z.enum(["single", "singleWithRevision", "multiple"]),
-    defaultConfirmationMessage: z.string().max(500),
-    defaultNotifyOnSubmission: z.boolean(),
     formSessionOnExit: z.enum(["ask", "keep", "close"]),
   })
   .partial()

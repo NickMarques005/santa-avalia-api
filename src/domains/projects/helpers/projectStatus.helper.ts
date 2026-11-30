@@ -12,12 +12,14 @@ export const isEventClosedStatus = (status: string | null | undefined): boolean 
  * Com o evento aberto o projeto só avança: `scheduled` (nada iniciado) → `in_progress` (alguma iniciada ou concluída)
  * → `evaluated` (todas concluídas). Depois do encerramento o resultado é definitivo — `evaluated` (todas
  * concluídas), `incomplete` (só parte foi concluída) ou `not_evaluated` (nenhuma, inclusive projeto sem avaliador).
+ * Ausência / não avaliado finalizam a avaliação sem nota: com ao menos uma nota e nada pendente o projeto está
+ * avaliado; só com ausências fica `not_evaluated` (não há nota).
  */
 export const resolveProjectStatus = (tally: ProjectEvaluationTally, eventClosed: boolean): ProjectStatus => {
-  const { totalEvaluations, completedEvaluations, hasOngoing } = tally;
+  const { totalEvaluations, completedEvaluations, gradedEvaluations, hasOngoing } = tally;
   const allDone = totalEvaluations > 0 && completedEvaluations === totalEvaluations;
 
-  if (allDone) return "evaluated";
-  if (eventClosed) return completedEvaluations > 0 ? "incomplete" : "not_evaluated";
+  if (allDone) return gradedEvaluations > 0 ? "evaluated" : "not_evaluated";
+  if (eventClosed) return gradedEvaluations > 0 ? "incomplete" : "not_evaluated";
   return completedEvaluations > 0 || hasOngoing ? "in_progress" : "scheduled";
 };

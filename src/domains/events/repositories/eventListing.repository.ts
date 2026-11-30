@@ -31,6 +31,14 @@ function buildUserEventsQuery(
     query.isPublished = opts.isPublished === false ? { $ne: true } : true;
   }
 
+  if (opts?.editableBy) {
+    const { userId, role } = opts.editableBy;
+    const canEdit: Record<string, unknown>[] = [{ organizerIds: userId }];
+    // O papel vira caminho de campo: só aceita nome simples.
+    if (role && /^[\w-]+$/.test(role)) canEdit.push({ [`settings.roles.${role}.canEditEvent`]: true });
+    query.$and = [...(query.$and ?? []), { $or: canEdit }];
+  }
+
   return query;
 }
 

@@ -23,14 +23,7 @@ const FormGlobalSettingsSchema = new Schema<FormGlobalSettingsDocument>(
       enum: ["none", "enabled"],
     },
     defaultMaxScore: { type: Number, required: true, default: 10 },
-    defaultSubmissionMode: {
-      type: String,
-      required: true,
-      default: "singleWithRevision",
-      enum: ["single", "singleWithRevision", "multiple"],
-    },
-    defaultConfirmationMessage: { type: String, required: true, default: "" },
-    defaultNotifyOnSubmission: { type: Boolean, required: true, default: true },
+
   },
   { timestamps: true },
 );

@@ -25,6 +25,7 @@ import {
   toViewProjectItem,
   ViewResourcePaging,
 } from "../helpers/eventViewResources.helper";
+import { isPublicEventStatus } from "../../public/helpers/publicVisibility.helper";
 
 /**
  * Quem pode ver o quê no `/view` — a mesma régua das rotas que listam cada
@@ -48,6 +49,8 @@ const resolveViewResourceAccess = async (event: AcademicEvent, uid: string) => {
     } satisfies Record<EventViewPagedResourceType, boolean>,
   };
 };
+
+const toIso = (value?: Date | string | null) => (value ? new Date(value).toISOString() : null);
 
 /**
  * Monta a visão completa de um evento (já carregado por loadEvent) para a
@@ -110,8 +113,17 @@ export const getEventView = async (
     status: event.status ?? undefined,
     imageUrl: event.image?.url ?? null,
     period: event.period ?? null,
+    effectiveStartAt: toIso(event.effectiveStartAt),
+    effectiveEndAt: toIso(event.effectiveEndAt),
+    extendedEndAt: toIso(event.extendedEndAt),
     location: event.location ?? null,
     isPublished: event.isPublished ?? false,
+    // Mesma régua de buildPublicEventFilter (modo detalhe, visitante logado).
+    hasPublicPage:
+      !!event.isPublished &&
+      !(event as { isArchived?: boolean }).isArchived &&
+      isPublicEventStatus(event.status) &&
+      (event as any).settings?.visibility !== "private",
     publishedAt: event.publishedAt
       ? new Date(event.publishedAt).toISOString()
       : null,

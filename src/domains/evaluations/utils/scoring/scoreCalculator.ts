@@ -369,7 +369,14 @@ export function findInvalidAnswers(
     for (const section of sections) {
         for (const content of section.content) {
             if (!isFormQuestion(content) || !activeQuestionIds.has(content.id)) continue;
-            const message = getAnswerValidationError(content, answersByQuestionId.get(content.id)?.answer);
+            const evaluationAnswer = answersByQuestionId.get(content.id);
+            const rubricData = evaluationAnswer?.scoringData?.rubric;
+            // Rubrica com justificativa obrigatória: nível escolhido sem justificativa não passa (nível faltando é MANUAL_SCORE_PENDING).
+            const message =
+                getAnswerValidationError(content, evaluationAnswer?.answer) ??
+                (content.rubric?.enabled && content.rubric.requireJustification && rubricData?.selectedLevelId && !rubricData.justification?.trim()
+                    ? "a justificativa da rubrica é obrigatória."
+                    : null);
             if (message) invalid.push({ questionId: content.id, sectionId: section.id, question: content.question, message });
         }
     }

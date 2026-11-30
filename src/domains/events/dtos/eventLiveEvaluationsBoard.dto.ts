@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LiveEvaluationGroup, LiveFormAssignmentGroup, LiveProjectGroup } from "./eventLiveEvaluations.dto";
-import { LiveProjectFacets } from "./eventLiveProjects.dto";
+import { LiveFilterTargets, LiveProjectFacets, liveIdListSchema } from "./eventLiveProjects.dto";
 
 /**
  * Aba "Avaliações" do evento em andamento (`GET /events/:id/live/evaluations`). A MESMA hierarquia de
@@ -18,8 +18,11 @@ export type LiveBoardSection = (typeof LIVE_BOARD_SECTIONS)[number];
 /** "mine" = só as avaliações do próprio usuário. */
 export type LiveEvaluationsScope = "mine" | "all";
 
-/** open = ainda respondíveis (agendada/disponível/atrasada/em andamento); notDone = encerrou sem resposta (não avaliada/não compareceu). */
-export const LIVE_EVALUATION_STATUS_FILTERS = ["open", "overdue", "completed", "notDone"] as const;
+/**
+ * open = ainda respondíveis (agendada/disponível/atrasada/em andamento); completed = enviadas que contam na nota;
+ * discarded = enviadas e descartadas da consolidação; notDone = encerrou sem resposta (não avaliada/não compareceu).
+ */
+export const LIVE_EVALUATION_STATUS_FILTERS = ["open", "overdue", "completed", "discarded", "notDone"] as const;
 export type LiveEvaluationStatusFilter = (typeof LIVE_EVALUATION_STATUS_FILTERS)[number];
 
 /** Valor de `sessionId` que filtra o bucket "sem sessão". */
@@ -31,6 +34,8 @@ export const LIVE_EVALUATIONS_PAGE_SIZE = 50;
 export interface LiveEvaluationCounts {
   total: number;
   completed: number;
+  /** Finalizadas sem nota (não compareceu / não avaliado): fecham o progresso, mas não contam como concluídas. */
+  noGrade: number;
   overdue: number;
   inProgress: number;
 }
@@ -68,6 +73,7 @@ export interface LiveEvaluationsPage {
   facets: LiveProjectFacets;
   /** false = só enxerga as próprias avaliações (`scope=all` é tratado como `mine`) — o front esconde o seletor. */
   canViewAll: boolean;
+  targets: LiveFilterTargets;
 }
 
 export const LiveEvaluationsQueryDto = z.object({
@@ -75,8 +81,8 @@ export const LiveEvaluationsQueryDto = z.object({
   search: z.string().trim().max(100).optional(),
   status: z.enum(LIVE_EVALUATION_STATUS_FILTERS).optional(),
   disciplineId: z.string().trim().min(1).optional(),
-  sessionId: z.string().trim().min(1).optional(),
-  projectId: z.string().trim().min(1).optional(),
+  sessionId: liveIdListSchema,
+  projectId: liveIdListSchema,
   evaluationId: z.string().trim().min(1).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(LIVE_EVALUATIONS_PAGE_SIZE).default(LIVE_EVALUATIONS_PAGE_SIZE),

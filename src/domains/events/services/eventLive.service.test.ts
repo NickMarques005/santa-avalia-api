@@ -21,11 +21,18 @@ vi.mock("@domains/evaluations/repositories/evaluations.repository", () => ({
     aggregateStatusByProjectForEvent: vi.fn(async () => state.statusRows),
     countDistinctEvaluatorsForEvent: vi.fn(async () => state.evaluators),
     aggregateNotStartedByAssignmentForEvent: vi.fn(async () => []),
+    findFormAssignmentIdsWithStatuses: vi.fn(async () => new Set<string>()),
     aggregateCompletedByProjectForEvaluator: vi.fn(async (_eventId: string, evaluatorId: string) => {
       state.userQueries.push(evaluatorId);
       return state.userRows;
     }),
   },
+}));
+vi.mock("@domains/formAssignments/repositories/formAssignment.repository", () => ({
+  FormAssignmentRepository: { findRawByEvent: vi.fn(async () => []) },
+}));
+vi.mock("@domains/projects/repositories/project.repository", () => ({
+  findActiveProjectIdsByEventId: vi.fn(async () => new Set<string>()),
 }));
 vi.mock("@domains/eventSessions/repositories/eventSession.repository", () => ({
   EventSessionRepository: { findAllByEventId: vi.fn(async () => state.sessions) },

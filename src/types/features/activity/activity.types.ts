@@ -95,11 +95,14 @@ export type EventActivityKind =
   | "event-started"
   | "event-completed"
   | "event-cancelled"
+  | "event-reopened"
   | "event-extended"
   | "event-results-published"
   | "event-results-unpublished"
   | "event-lifecycle-failed"
   | "event-all-evaluations-completed"
+  | "open-assignment-closed"
+  | "open-assignment-reopened"
   | "session-started"
   | "session-completed";
 
@@ -188,6 +191,7 @@ export const EVENT_ACTIVITY_SEVERITY_BASE: Partial<
   "event-started": "info",
   "event-completed": "info",
   "event-cancelled": "critical",
+  "event-reopened": "info",
   "event-extended": "warning",
   "event-results-published": "info",
   "event-results-unpublished": "warning",
@@ -207,6 +211,8 @@ export const EVENT_ACTIVITY_SEVERITY_BASE: Partial<
   "evaluation-no-show-undone": "info",
   "evaluation-started": "info",
   "event-all-evaluations-completed": "info",
+  "open-assignment-closed": "info",
+  "open-assignment-reopened": "info",
   "session-started": "info",
   "session-completed": "info",
 };
@@ -222,6 +228,8 @@ export const LIVE_FEED_ACTIVITY_KINDS: readonly EventActivityKind[] = [
   "event-cancelled",
   "event-lifecycle-failed",
   "event-all-evaluations-completed",
+  "open-assignment-closed",
+  "open-assignment-reopened",
   "session-started",
   "session-completed",
   "evaluation-started",

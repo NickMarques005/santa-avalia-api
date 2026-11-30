@@ -48,54 +48,15 @@ const PRIVACY_PATH = "/politica-de-privacidade";
 const DEFAULT_FOOTER_REASON = "Você recebeu este e-mail porque possui uma conta no Santa Avalia.";
 const EXTERNAL_FOOTER_REASON = "Você recebeu este e-mail porque foi convidado(a) para avaliar projetos no Santa Avalia.";
 
-// Paths de ícones (estilo Feather Icons, viewBox 0 0 24 24)
-
-const PATH_INSTAGRAM = `
-  <rect x="2" y="2" width="20" height="20" rx="5" ry="5"/>
-  <circle cx="12" cy="12" r="4.5"/>
-  <circle cx="17.5" cy="6.5" r="1" fill="${MUTED_COLOR}" stroke="none"/>
-`;
-
-const PATH_FACEBOOK = `
-  <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/>
-`;
-
-const PATH_LINKEDIN = `
-  <path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"/>
-  <rect x="2" y="9" width="4" height="12"/>
-  <circle cx="4" cy="4" r="2"/>
-`;
-
-const PATH_HEADSET = `
-  <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
-  <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/>
-  <path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
-`;
-
-// Ícone social: círculo contornado cinza + ícone cinza
-const makeSocialIcon = (href: string, iconPath: string) => `
-  <a href="${href}" target="_blank" style="display: inline-block; text-decoration: none; line-height: 0;">
-    <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" style="display:block;">
-      <circle cx="18" cy="18" r="17" fill="none" stroke="${MUTED_COLOR}" stroke-width="1.2"/>
-      <svg x="9" y="9" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="${MUTED_COLOR}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        ${iconPath}
-      </svg>
-    </svg>
+// Gmail e Outlook descartam <svg> inline: ícone em e-mail só como PNG hospedado.
+// MAIL_ASSETS_BASE_URL aponta para a pasta com social-{instagram,facebook,linkedin}.png (108px, exibidos a 36px).
+// Ao substituir os PNGs no ImageKit, suba a versão: a CDN e o proxy do Gmail guardam pela URL.
+const MAIL_ASSETS_VERSION = 2;
+const makeSocialIcon = (href: string, name: string, label: string) => `
+  <a href="${href}" target="_blank" style="display: inline-block; text-decoration: none;">
+    <img src="${process.env.MAIL_ASSETS_BASE_URL}/social-${name}.png?v=${MAIL_ASSETS_VERSION}" alt="${label}" width="36" height="36" style="display: block; width: 36px; height: 36px; border: 0;" />
   </a>
 `;
-
-// Ícone de headset: círculo rosado + ícone vermelho
-const svgHeadset = `
-  <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" style="display:block;">
-    <circle cx="24" cy="24" r="24" fill="${SOFT_RED_BG}"/>
-    <svg x="13" y="13" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${SANTA_SOLID_COLOR}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      ${PATH_HEADSET}
-    </svg>
-  </svg>
-`;
-
-// Ícone ChevronRight (Lucide) alinhado ao texto do link
-const svgChevronRight = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${SANTA_SOLID_COLOR}" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" style="display: inline-block; vertical-align: -3px; margin-left: 2px;"><path d="m9 18 6-6-6-6"/></svg>`;
 
 // Componentes reutilizáveis
 
@@ -115,31 +76,25 @@ export const getSupportBlock = (
   title = "Precisa de ajuda?",
   description = "Nossa equipe está à disposição para te ajudar.",
 ) => `
-  <!-- Card com borda fina + faixa vermelha de 4px à esquerda (célula própria, não border-left) -->
-  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 8px; overflow: hidden; border-collapse: separate;">
+  <!-- Caixa neutra, só texto: sem imagem para quebrar e igual em todo cliente de e-mail -->
+  <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top: 8px;">
     <tr>
-      <td width="4" bgcolor="${SANTA_SOLID_COLOR}" style="width: 4px; background-color: ${SANTA_SOLID_COLOR}; font-size: 0; line-height: 0;">&nbsp;</td>
-      <td style="padding: 16px 20px;">
-        <table width="100%" cellpadding="0" cellspacing="0" border="0">
-          <tr>
-            <td width="48" valign="top" style="padding-right: 16px;">
-              ${svgHeadset}
-            </td>
-            <td valign="top">
-              <div style="font-family: ${FONT}; font-weight: 600; font-size: 16px; line-height: 1.4; color: ${DARK_COLOR};">${title}</div>
-              <div style="font-family: ${FONT}; font-size: 14px; line-height: 1.5; color: ${MUTED_COLOR}; margin-top: 4px;">${description}</div>
-              <a href="${frontendUrl(CONTACT_PATH)}" target="_blank" style="display: inline-block; margin-top: 12px; font-family: ${FONT}; font-size: 14px; font-weight: 600; line-height: 16px; color: ${SANTA_SOLID_COLOR}; text-decoration: none;">
-                Entrar em contato${svgChevronRight}
-              </a>
-            </td>
-          </tr>
-        </table>
+      <td bgcolor="#F7F8FA" style="background-color: #F7F8FA; border-radius: 12px; padding: 20px 24px;">
+        <div style="font-family: ${FONT}; font-weight: 600; font-size: 15px; line-height: 1.4; color: ${DARK_COLOR};">${title}</div>
+        <div style="font-family: ${FONT}; font-size: 14px; line-height: 1.6; color: ${MUTED_COLOR}; margin-top: 4px;">
+          ${description}
+          <a href="${frontendUrl(CONTACT_PATH)}" target="_blank" style="color: ${SANTA_SOLID_COLOR}; font-weight: 600; text-decoration: none; white-space: nowrap;">Fale com a gente</a>
+        </div>
       </td>
     </tr>
   </table>
 `;
 
 const getEmailHeader = () => `
+  <!-- Faixa da marca no topo do card; o raio acompanha os cantos do card -->
+  <tr>
+    <td style="height: 6px; line-height: 6px; font-size: 0; background-color: ${SANTA_SOLID_COLOR}; border-radius: 16px 16px 0 0;">&nbsp;</td>
+  </tr>
   <tr>
     <td style="padding: 20px 40px 16px;">
       <!-- Logo completa (ícone + nome); proporção 500x116 -->
@@ -157,17 +112,17 @@ const footerLink = (path: string, text: string) =>
 
 // Rodapé fora do card: redes sociais, motivo do envio, links legais e copyright
 const getEmailFooter = (reason: string) => `
-  <tr>
+  ${process.env.MAIL_ASSETS_BASE_URL ? `<tr>
     <td align="center" style="padding: 32px 24px 8px;">
       <table cellpadding="0" cellspacing="0" border="0">
         <tr>
-          <td style="padding: 0 6px;">${makeSocialIcon(FOOTER_LINK_INSTAGRAM, PATH_INSTAGRAM)}</td>
-          <td style="padding: 0 6px;">${makeSocialIcon(FOOTER_LINK_FACEBOOK, PATH_FACEBOOK)}</td>
-          <td style="padding: 0 6px;">${makeSocialIcon(FOOTER_LINK_LINKEDIN, PATH_LINKEDIN)}</td>
+          <td style="padding: 0 6px;">${makeSocialIcon(FOOTER_LINK_INSTAGRAM, "instagram", "Instagram")}</td>
+          <td style="padding: 0 6px;">${makeSocialIcon(FOOTER_LINK_FACEBOOK, "facebook", "Facebook")}</td>
+          <td style="padding: 0 6px;">${makeSocialIcon(FOOTER_LINK_LINKEDIN, "linkedin", "LinkedIn")}</td>
         </tr>
       </table>
     </td>
-  </tr>
+  </tr>` : ""}
   <tr>
     <td align="center" style="padding: 12px 24px 32px; font-family: ${FONT}; font-size: 13px; line-height: 1.8; color: ${MUTED_COLOR};">
       <div>${reason}</div>
@@ -192,7 +147,7 @@ const getEmailBaseHTML = ({
         <table width="600" cellpadding="0" cellspacing="0" border="0" style="max-width: 600px; width: 100%;">
           <tr>
             <td>
-              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #ffffff; border: 1px solid #E5E7EB; border-radius: 16px;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #ffffff; border-radius: 16px;">
                 ${getEmailHeader()}
 
                 <!-- Título -->

@@ -8,7 +8,7 @@ import { LiveDisciplineItem } from "./eventLiveEvaluations.dto";
  */
 
 /** Mesma regra do `resolveLiveProjectState` do front — a "Geral" e a "Projetos" nunca divergem. */
-export type LiveProjectEvaluationState = "completed" | "in_progress" | "pending" | "unassigned";
+export type LiveProjectEvaluationState = "completed" | "in_progress" | "pending" | "open" | "unassigned";
 
 /** "mine" = projetos em que o usuário é avaliador de ao menos 1 vínculo. */
 export type LiveProjectScope = "mine" | "all";
@@ -38,6 +38,8 @@ export interface LiveProjectItem {
   /** null = quem consulta não gerencia nem avalia este projeto: o andamento não é exibido (totais vêm zerados). */
   evaluationState: LiveProjectEvaluationState | null;
   isAssignedToMe: boolean;
+  /** Gestão: dá para marcar o projeto inteiro como "não compareceu" (nada respondido e algo ainda pendente). */
+  canMarkNoShow: boolean;
 }
 
 export interface LiveProjectSummary {
@@ -45,6 +47,7 @@ export interface LiveProjectSummary {
   completed: number;
   inProgress: number;
   pending: number;
+  open: number;
   unassigned: number;
 }
 
@@ -59,6 +62,21 @@ export interface LiveProjectFacets {
   sessions: LiveProjectSessionOption[];
 }
 
+/**
+ * Os ids de sessão/projeto pedidos já com nome — resolvidos no evento inteiro, não no escopo nem no resultado, para o
+ * pill do filtro ter rótulo mesmo com a lista vazia. Id que não existe no evento não volta.
+ */
+export interface LiveFilterTargets {
+  sessions: LiveProjectSessionOption[];
+  projects: { id: string; name: string }[];
+}
+
+/** `?sessionId=a&sessionId=b` (ou um só) → lista; ids da mesma chave somam (OU), chaves diferentes cruzam (E). */
+export const liveIdListSchema = z.preprocess(
+  (value) => (value === undefined || value === "" ? undefined : [value].flat()),
+  z.array(z.string().trim().min(1)).max(50).optional(),
+);
+
 export interface LiveProjectsPage {
   items: LiveProjectItem[];
   /** Total já com os filtros (para paginar). */
@@ -66,6 +84,7 @@ export interface LiveProjectsPage {
   /** Resumo e facets descrevem o ESCOPO (Meus/Todos), não os filtros refinados — não "encolhem" ao filtrar. */
   summary: LiveProjectSummary;
   facets: LiveProjectFacets;
+  targets: LiveFilterTargets;
 }
 
 export const LIVE_PROJECTS_MAX_PAGE_SIZE = 50;
@@ -75,8 +94,9 @@ export const LiveProjectsQueryDto = z.object({
   sort: z.enum(["nameAsc", "nameDesc", "progressDesc", "progressAsc"]).default("nameAsc"),
   search: z.string().trim().max(100).optional(),
   disciplineId: z.string().trim().min(1).optional(),
-  sessionId: z.string().trim().min(1).optional(),
-  state: z.enum(["completed", "in_progress", "pending", "unassigned"]).optional(),
+  sessionId: liveIdListSchema,
+  projectId: liveIdListSchema,
+  state: z.enum(["completed", "in_progress", "pending", "open", "unassigned"]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(LIVE_PROJECTS_MAX_PAGE_SIZE).default(12),
 });

@@ -115,3 +115,27 @@ describe("formSharesOf", () => {
     expect(shares.has("f3")).toBe(false);
   });
 });
+
+describe("computePresentationResults — não compareceu", () => {
+  const noShow = (projectId: string, formId: string) => ({ projectId, formId, status: "no_show", finalPercentage: null });
+
+  it("não compareceu sai do total e o projeto é avaliado pelas que sobraram", () => {
+    const [result] = computePresentationResults(
+      [{ id: "p1", name: "App", formIds: ["f1"] }],
+      [done("p1", "f1", 80), noShow("p1", "f1")],
+    );
+    expect(result).toMatchObject({ grade: 8, submittedCount: 1, totalCount: 1, position: 1, noShow: false });
+  });
+
+  it("todas não compareceu: sem nota, sem posição e noShow", () => {
+    const results = computePresentationResults(
+      [
+        { id: "p1", name: "App", formIds: ["f1"] },
+        { id: "p2", name: "Bot", formIds: ["f1"] },
+      ],
+      [noShow("p1", "f1"), noShow("p1", "f1"), done("p2", "f1", 50)],
+    );
+    expect(results.find((r) => r.projectId === "p1")).toMatchObject({ grade: null, position: null, totalCount: 0, noShow: true });
+    expect(results.find((r) => r.projectId === "p2")).toMatchObject({ position: 1, noShow: false });
+  });
+});

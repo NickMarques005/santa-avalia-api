@@ -59,6 +59,7 @@ export const eventListingController = {
           updatedPeriod,
           isPublished,
           lifecycle: parseLifecycle(req.query.lifecycle),
+          canEdit: req.query.canEdit === "true",
         };
 
         if (username) {

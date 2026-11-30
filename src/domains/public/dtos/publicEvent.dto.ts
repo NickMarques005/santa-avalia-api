@@ -134,9 +134,15 @@ export interface PublicEventOption {
   imageUrl: string | null;
 }
 
+/** Card do hero da landing: o item + até 3 membros para o grupo de avatares (vazio quando o evento esconde membros). */
+export interface PublicEventHeroItem extends PublicEventItem {
+  memberPreview: PublicPerson[];
+}
+
 export interface PublicEventsLanding {
-  inProgress: PublicEventItem[];
-  upcoming: PublicEventItem[];
+  inProgress: PublicEventHeroItem[];
+  /** Os primeiros vão para o hero (por isso a prévia de membros); o resto, para o carrossel. */
+  upcoming: PublicEventHeroItem[];
   recent: PublicEventItem[];
 }
 

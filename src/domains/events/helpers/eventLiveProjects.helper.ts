@@ -1,5 +1,6 @@
 import { LiveDisciplineItem, LiveEvaluationSummary } from "../dtos/eventLiveEvaluations.dto";
 import {
+  LiveFilterTargets,
   LiveProjectEvaluationState,
   LiveProjectFacets,
   LiveProjectGroupMember,
@@ -9,20 +10,23 @@ import {
   LiveProjectSummary,
 } from "../dtos/eventLiveProjects.dto";
 import { LiveRawFormAssignment, evaluationByKey } from "./eventLiveEvaluations.helper";
+import { isOpenAssignmentAccepting } from "./eventLive.helper";
 
 /**
  * Regra única do estado agregado de um projeto (espelha `resolveLiveProjectState` do front):
- * sem avaliador → `unassigned`; todas concluídas → `completed`; alguma concluída ou em andamento/pausada →
- * `in_progress`; senão `pending`.
+ * sem avaliação prevista → `unassigned`; todas concluídas → `completed`; alguma concluída ou em andamento/pausada →
+ * `in_progress`; só vínculos abertos que ninguém pegou → `open`; senão `pending`.
  */
 export const resolveLiveProjectState = (input: {
   totalEvaluations: number;
   completedEvaluations: number;
   hasOngoing: boolean;
+  openAwaiting?: number;
 }): LiveProjectEvaluationState => {
   if (input.totalEvaluations === 0) return "unassigned";
   if (input.completedEvaluations === input.totalEvaluations) return "completed";
   if (input.completedEvaluations > 0 || input.hasOngoing) return "in_progress";
+  if (input.openAwaiting && input.openAwaiting === input.totalEvaluations) return "open";
   return "pending";
 };
 
@@ -54,11 +58,17 @@ export interface LiveProjectsInput {
 }
 
 const ONGOING_STATUSES = new Set(["in_progress"]);
+const FINISHED_STATUSES = new Set<string>(["completed", "no_show", "not_evaluated"]);
 
 export interface ProjectEvaluationTally {
   totalEvaluations: number;
+  /** Finalizadas: concluídas + sem nota (não compareceu / não avaliado). */
   completedEvaluations: number;
+  /** Só as com nota (completed) — decide "avaliado" no status do projeto. */
+  gradedEvaluations: number;
   hasOngoing: boolean;
+  /** Vínculos abertos que ninguém pegou (e não encerrados): a avaliação só nasce no claim, mas já conta como 1 prevista em `total`. */
+  openAwaiting: number;
 }
 
 /**
@@ -71,26 +81,35 @@ export const tallyProjectEvaluations = (
   assignments: LiveRawFormAssignment[],
   byKey: Map<string, Pick<LiveEvaluationSummary, "status">>,
   include: (evaluator: LiveRawFormAssignment["gradedEvaluators"][number]) => boolean = () => true,
+  isOpenAwaiting: (assignment: LiveRawFormAssignment) => boolean = (assignment) =>
+    assignment.accessMode === "open" && !assignment.openClosedAt && assignment.gradedEvaluators.length === 0,
 ): ProjectEvaluationTally => {
   let totalEvaluations = 0;
   let completedEvaluations = 0;
+  let gradedEvaluations = 0;
   let hasOngoing = false;
+  let openAwaiting = 0;
 
   for (const assignment of assignments) {
+    if (isOpenAwaiting(assignment)) openAwaiting += 1;
     for (const evaluator of assignment.gradedEvaluators) {
       if (!include(evaluator)) continue;
 
       totalEvaluations += 1;
       const status = byKey.get(`${assignment.id}:${evaluator.userId}`)?.status;
-      if (status === "completed") completedEvaluations += 1;
+      // Finalizada: com nota ou sem (não compareceu / não avaliado) — nada mais a fazer nela.
+      if (status && FINISHED_STATUSES.has(status)) completedEvaluations += 1;
+      if (status === "completed") gradedEvaluations += 1;
       else if (status && ONGOING_STATUSES.has(status)) hasOngoing = true;
     }
   }
 
-  return { totalEvaluations, completedEvaluations, hasOngoing };
+  return { totalEvaluations: totalEvaluations + openAwaiting, completedEvaluations, gradedEvaluations, hasOngoing, openAwaiting };
 };
 
-const toGroupMember = (member: LiveProjectRecord["groupMembers"][number]): LiveProjectGroupMember => ({
+const NO_SHOW_TERMINAL = FINISHED_STATUSES;
+
+const toGroupMember =(member: LiveProjectRecord["groupMembers"][number]): LiveProjectGroupMember => ({
   id: member.id,
   name: member.name,
   avatar: member.avatar ?? null,
@@ -126,14 +145,31 @@ export const buildLiveProjectItems = (input: LiveProjectsInput): LiveProjectItem
     const isMine = (evaluator: LiveRawFormAssignment["gradedEvaluators"][number]) =>
       currentEvaluatorId !== null && evaluator.userId === currentEvaluatorId;
     const isAssignedToMe = assignments.some((assignment) => assignment.gradedEvaluators.some(isMine));
-    const canViewProgress = !scoped || isAssignedToMe;
-    const { totalEvaluations, completedEvaluations, hasOngoing } = tallyProjectEvaluations(
-      assignments,
-      byKey,
-      scoped ? isMine : undefined,
-    );
+    // Visão restrita: aberto com vaga em que ele ainda não está = 1 prevista para ELE (outros já terem pegado não fecha
+    // o vínculo — o teto é `openEvaluatorsLimit`). A gestão segue a regra geral: aberto vazio = 1 prevista.
+    const tally = scoped
+      ? tallyProjectEvaluations(
+          assignments,
+          byKey,
+          isMine,
+          (assignment) => isOpenAssignmentAccepting(assignment) && !assignment.gradedEvaluators.some(isMine),
+        )
+      : tallyProjectEvaluations(assignments, byKey);
+    const { totalEvaluations, completedEvaluations } = tally;
+    // Vaga aberta sem ninguém não expõe andamento de terceiros: quem pode avaliar também a vê.
+    const canViewProgress = !scoped || isAssignedToMe || tally.openAwaiting > 0;
 
     const sessionIds = [...new Set(assignments.flatMap((assignment) => sessionByAssignment.get(assignment.id) ?? []))];
+
+    // "Grupo não compareceu" no projeto: só a gestão, sem nada respondido e com algo pendente (avaliação ou vaga aberta).
+    const statuses = assignments.flatMap((assignment) =>
+      assignment.gradedEvaluators.map((evaluator) => byKey.get(`${assignment.id}:${evaluator.userId}`)?.status),
+    );
+    const canMarkNoShow =
+      !scoped &&
+      !statuses.some((status) => status === "completed" || status === "in_progress") &&
+      (statuses.some((status) => !!status && !NO_SHOW_TERMINAL.has(status)) ||
+        assignments.some((assignment) => assignment.accessMode === "open" && !assignment.openClosedAt));
 
     return {
       id: project.id,
@@ -148,9 +184,10 @@ export const buildLiveProjectItems = (input: LiveProjectsInput): LiveProjectItem
       totalEvaluations,
       completedEvaluations,
       evaluationState: canViewProgress
-        ? resolveLiveProjectState({ totalEvaluations, completedEvaluations, hasOngoing })
+        ? resolveLiveProjectState(tally)
         : null,
       isAssignedToMe,
+      canMarkNoShow,
     };
   });
 };
@@ -177,7 +214,10 @@ const matchesSearch = (project: LiveProjectItem, search: string): boolean => {
 export interface LiveProjectFilters {
   search?: string;
   disciplineId?: string;
-  sessionId?: string;
+  /** Qualquer uma delas (OU). */
+  sessionIds?: string[];
+  /** Qualquer um deles (OU). */
+  projectIds?: string[];
   state?: LiveProjectEvaluationState;
 }
 
@@ -185,7 +225,8 @@ export const filterLiveProjects = (items: LiveProjectItem[], filters: LiveProjec
   items
     .filter((project) => !filters.search || matchesSearch(project, filters.search))
     .filter((project) => !filters.disciplineId || project.disciplines.some((discipline) => discipline.id === filters.disciplineId))
-    .filter((project) => !filters.sessionId || project.sessionIds.includes(filters.sessionId))
+    .filter((project) => !filters.sessionIds?.length || project.sessionIds.some((id) => filters.sessionIds!.includes(id)))
+    .filter((project) => !filters.projectIds?.length || filters.projectIds.includes(project.id))
     .filter((project) => !filters.state || project.evaluationState === filters.state);
 
 // Sem andamento visível (-1) fica sempre por último na ordenação por progresso, nos dois sentidos.
@@ -218,6 +259,7 @@ export const summarizeLiveProjects = (items: LiveProjectItem[]): LiveProjectSumm
     completed: count("completed"),
     inProgress: count("in_progress"),
     pending: count("pending"),
+    open: count("open"),
     unassigned: count("unassigned"),
   };
 };
@@ -246,4 +288,18 @@ export const buildLiveProjectFacets = (
 export const paginateLiveProjects = <T>(items: T[], page: number, pageSize: number): T[] => {
   const start = (page - 1) * pageSize;
   return items.slice(start, start + pageSize);
+};
+
+/** Dá nome aos ids pedidos nos filtros, na ordem pedida; id que não está no evento fica de fora. */
+export const resolveLiveFilterTargets = (
+  requested: { sessionIds?: string[]; projectIds?: string[] },
+  sessions: LiveProjectSessionOption[],
+  projects: { id: string; name: string }[],
+): LiveFilterTargets => {
+  const pick = <T extends { id: string }>(ids: string[] | undefined, pool: T[]) =>
+    [...new Set(ids ?? [])].flatMap((id) => pool.find((item) => item.id === id) ?? []);
+  return {
+    sessions: pick(requested.sessionIds, sessions),
+    projects: pick(requested.projectIds, projects).map(({ id, name }) => ({ id, name })),
+  };
 };

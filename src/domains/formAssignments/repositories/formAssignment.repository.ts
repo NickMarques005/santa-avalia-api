@@ -62,10 +62,71 @@ export const findProjectsByFormIds = async (
   return map;
 };
 
-/** IDs (string) de projetos do evento que já têm ao menos 1 FormAssignment — usado pelo filtro needsAttention de Project. */
+/** IDs (string) de projetos do evento que já têm ao menos 1 FormAssignment. */
 export const findProjectIdsWithAssignmentByEvent = async (eventId: string): Promise<string[]> => {
   const ids = await FormAssignmentModel.distinct("projectId", { eventId });
   return ids.map((id) => String(id));
+};
+
+/** IDs (string) dos forms do evento vinculados a ao menos 1 projeto — base do "Em atenção" de forms. */
+export const findFormIdsWithAssignmentByEvent = async (eventId: string): Promise<string[]> => {
+  const ids = await FormAssignmentModel.distinct("formId", { eventId });
+  return ids.map((id) => String(id));
+};
+
+export interface ProjectAssignmentIssues {
+  unpublishedForms: number;
+  restrictedWithoutEvaluators: number;
+}
+
+/**
+ * Pendências dos vínculos de cada projeto do evento numa agregação só: forms vinculados não publicados e
+ * vínculos restritos sem avaliador. Projeto ausente do Map = sem nenhum vínculo. Base do "Em atenção".
+ */
+export const findAssignmentIssuesByEvent = async (
+  eventId: string,
+): Promise<Map<string, ProjectAssignmentIssues>> => {
+  const rows = await FormAssignmentModel.aggregate<{ _id: Types.ObjectId } & ProjectAssignmentIssues>([
+    { $match: { eventId: new Types.ObjectId(eventId) } },
+    {
+      $lookup: {
+        from: FormModel.collection.name,
+        localField: "formId",
+        foreignField: "_id",
+        pipeline: [{ $project: { status: 1 } }],
+        as: "form",
+      },
+    },
+    {
+      $group: {
+        _id: "$projectId",
+        unpublishedForms: {
+          $sum: { $cond: [{ $ne: [{ $arrayElemAt: ["$form.status", 0] }, "published"] }, 1, 0] },
+        },
+        // accessMode ausente (docs antigos) = default "restricted"
+        restrictedWithoutEvaluators: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  { $ne: ["$accessMode", "open"] },
+                  { $eq: [{ $size: { $ifNull: ["$gradedEvaluators", []] } }, 0] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+      },
+    },
+  ]);
+  return new Map(
+    rows.map(({ _id, unpublishedForms, restrictedWithoutEvaluators }) => [
+      String(_id),
+      { unpublishedForms, restrictedWithoutEvaluators },
+    ]),
+  );
 };
 
 /**
@@ -175,6 +236,7 @@ export const pushEvaluatorIfRoom = (assignmentId: string, evaluator: IFormAssign
     {
       _id: assignmentId,
       accessMode: "open",
+      openClosedAt: null, // vagas encerradas: fecha a corrida com o "Encerrar vagas"
       "gradedEvaluators.userId": { $ne: evaluator.userId },
       $expr: { $lt: [{ $size: "$gradedEvaluators" }, limit] },
     },
@@ -183,6 +245,13 @@ export const pushEvaluatorIfRoom = (assignmentId: string, evaluator: IFormAssign
   )
     .lean()
     .exec();
+
+/** Encerra (`{ at, by }`) ou reabre (`null`) as vagas de vínculos abertos. */
+export const setOpenClosed = (assignmentIds: string[], closed: { at: Date; by: unknown } | null) =>
+  FormAssignmentModel.updateMany(
+    { _id: { $in: assignmentIds }, accessMode: "open" },
+    { $set: { openClosedAt: closed?.at ?? null, openClosedBy: closed?.by ?? null } },
+  ).exec();
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -341,6 +410,8 @@ export const FormAssignmentRepository = {
   findPublishedProjectLinkedToForm,
   findPublishedProjectIds,
   findProjectIdsWithAssignmentByEvent,
+  findAssignmentIssuesByEvent,
+  findFormIdsWithAssignmentByEvent,
   findScheduledProjectIdsByEvent,
   isProjectScheduled,
   findForEventPaged: findFormAssignmentsForEventPaged,
@@ -352,4 +423,5 @@ export const FormAssignmentRepository = {
   findIdsByEvaluator: findFormAssignmentIdsByEvaluator,
   pullEvaluator: pullEvaluatorFromFormAssignments,
   pushEvaluatorIfRoom,
+  setOpenClosed,
 };

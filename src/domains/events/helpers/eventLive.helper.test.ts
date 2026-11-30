@@ -10,6 +10,9 @@ import {
   computeLiveDashboard,
   computeLiveUserStats,
   countOverdueEvaluations,
+  findAwaitingAssignments,
+  findAcceptingOpenAssignments,
+  isAllEvaluationWorkDone,
   pickLiveSettings,
   previewLiveMembers,
   toLiveOccurrence,
@@ -38,6 +41,7 @@ describe("buildLivePermissions", () => {
       canViewResults: true,
       canManageEvaluations: true,
       canEditEvent: true,
+      canManageSessions: true,
     });
   });
 
@@ -150,32 +154,43 @@ describe("computeLiveDashboard", () => {
   it("agrupa os status como o painel do front (pendente = scheduled+available, andamento = in_progress)", () => {
     expect(computeLiveDashboard(rows, 4)).toEqual({
       totalScheduledEvaluations: 13,
+      openAwaitingCount: 0,
+      unassignedAssignmentCount: 0,
+      openAcceptingCount: 0,
+      openClosableCount: 0,
+      pendingProjectCount: 3, // p2, p3, p4
       completedCount: 5,
       pendingCount: 3,
       overdueCount: 0,
       inProgressCount: 2,
       notEvaluatedCount: 2,
       noShowCount: 1,
-      evaluatedProjectCount: 1, // só p1: todas as avaliações dele concluídas
+      evaluatedProjectCount: 1, // p1 (p5 só tem ausência/não avaliado: sem nota)
       evaluatorCount: 4,
     });
   });
 
-  it("projeto 100% concluído conta mesmo com várias linhas completed; um status diferente tira o projeto", () => {
+  it("ausência não tira o projeto que tem nota; projeto só com ausência não conta", () => {
     const only = computeLiveDashboard(
       [
         { projectId: "a", status: "completed", count: 1 },
         { projectId: "b", status: "completed", count: 4 },
         { projectId: "b", status: "no_show", count: 1 },
+        { projectId: "c", status: "no_show", count: 2 },
       ],
       2,
     );
-    expect(only.evaluatedProjectCount).toBe(1);
+    expect(only.evaluatedProjectCount).toBe(2);
   });
 
   it("sem avaliações devolve zeros (não NaN nem undefined)", () => {
     expect(computeLiveDashboard([], 0)).toEqual({
       totalScheduledEvaluations: 0,
+      openAwaitingCount: 0,
+      unassignedAssignmentCount: 0,
+      openAcceptingCount: 0,
+      openClosableCount: 0,
+      pendingProjectCount: 0,
       completedCount: 0,
       pendingCount: 0,
       overdueCount: 0,
@@ -302,5 +317,93 @@ describe("pickLiveSettings", () => {
 
     expect(picked).toEqual({ evaluation: { anonymous: true }, reports: { allowEvaluatorSelfReports: true } });
     expect(pickLiveSettings(undefined)).toEqual({});
+  });
+it("vínculo aguardando (aberto sem ninguém / designado sem avaliador) é 1 avaliação prevista e deixa o projeto pendente", () => {
+    const dashboard = computeLiveDashboard(
+      [{ projectId: "a", status: "completed", count: 1 }],
+      1,
+      0,
+      [
+        { projectId: "a", kind: "open" },
+        { projectId: "b", kind: "open" },
+        { projectId: "c", kind: "unassigned" },
+      ],
+    );
+    expect(dashboard).toMatchObject({
+      totalScheduledEvaluations: 4,
+      completedCount: 1,
+      openAwaitingCount: 2,
+      unassignedAssignmentCount: 1,
+      pendingProjectCount: 3,
+      evaluatedProjectCount: 0,
+    });
+  });
+});
+
+
+describe("findAcceptingOpenAssignments", () => {
+  const active = new Set(["p1", "p2"]);
+  const open = (id: string, extra: Record<string, unknown> = {}) => ({
+    _id: id,
+    projectId: "p1",
+    accessMode: "open",
+    gradedEvaluators: [{}],
+    openEvaluatorsLimit: 3,
+    openClosedAt: null,
+    ...extra,
+  });
+  it("aberto com avaliação, vagas não encerradas e sem lotar aceita gente nova; closable = já tem concluída", () => {
+    const rows = findAcceptingOpenAssignments(
+      [
+        open("a"), // aceitando, com concluída
+        open("b"), // aceitando, só em andamento
+        open("c", { openClosedAt: new Date() }), // vagas encerradas
+        open("d", { gradedEvaluators: [{}, {}, {}] }), // lotado
+        open("e"), // sem avaliação: é "aguardando", não entra
+        open("f", { accessMode: "restricted" }),
+        open("g", { projectId: "p9" }), // projeto inativo
+      ],
+      active,
+      new Set(["a", "b", "c", "d", "f", "g"]),
+      new Set(["a", "c", "d"]),
+    );
+    expect(rows).toEqual([
+      { projectId: "p1", closable: true },
+      { projectId: "p1", closable: false },
+    ]);
+  });
+});
+
+describe("isAllEvaluationWorkDone", () => {
+  const done = computeLiveDashboard([{ projectId: "a", status: "completed", count: 2 }], 1);
+  it("só com tudo resolvido, nada aguardando, nenhum aberto aceitando e ao menos uma concluída", () => {
+    expect(isAllEvaluationWorkDone(done)).toBe(true);
+    expect(isAllEvaluationWorkDone({ ...done, openAcceptingCount: 1 })).toBe(false);
+    expect(isAllEvaluationWorkDone({ ...done, openAwaitingCount: 1 })).toBe(false);
+    expect(isAllEvaluationWorkDone({ ...done, unassignedAssignmentCount: 1 })).toBe(false);
+    expect(isAllEvaluationWorkDone({ ...done, inProgressCount: 1 })).toBe(false);
+    expect(isAllEvaluationWorkDone({ ...done, overdueCount: 1 })).toBe(false);
+    expect(isAllEvaluationWorkDone({ ...done, completedCount: 0 })).toBe(false);
+  });
+});
+
+describe("findAwaitingAssignments", () => {
+  const active = new Set(["p1", "p2", "p3"]);
+  it("aberto sem avaliação e designado sem avaliador aguardam; com avaliação ou projeto inativo, não", () => {
+    const rows = findAwaitingAssignments(
+      [
+        { _id: "fa1", projectId: "p1", accessMode: "open", gradedEvaluators: [] },
+        { _id: "fa2", projectId: "p2", accessMode: "restricted", gradedEvaluators: [] },
+        { _id: "fa3", projectId: "p3", accessMode: "restricted", gradedEvaluators: [{}] },
+        { _id: "fa4", projectId: "p3", accessMode: "open", gradedEvaluators: [{}] },
+        { _id: "fa5", projectId: "gone", accessMode: "open", gradedEvaluators: [] },
+      ],
+      active,
+      new Set(["fa4"]),
+    );
+    expect(rows).toEqual([
+      { projectId: "p1", kind: "open" },
+      { projectId: "p2", kind: "unassigned" },
+    ]);
   });
 });

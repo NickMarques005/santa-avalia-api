@@ -16,6 +16,7 @@ import {
   buildLiveProjectItems,
   filterLiveProjects,
   paginateLiveProjects,
+  resolveLiveFilterTargets,
   sortLiveProjects,
   summarizeLiveProjects,
 } from "../helpers/eventLiveProjects.helper";
@@ -109,7 +110,8 @@ export const getLiveProjects = async (
     filterLiveProjects(inScope, {
       search: query.search,
       disciplineId: query.disciplineId,
-      sessionId: query.sessionId,
+      sessionIds: query.sessionId,
+      projectIds: query.projectId,
       state: query.state,
     }),
     query.sort,
@@ -120,6 +122,11 @@ export const getLiveProjects = async (
     total: filtered.length,
     summary: summarizeLiveProjects(inScope),
     facets: buildLiveProjectFacets(inScope, context.sessionOptions),
+    targets: resolveLiveFilterTargets(
+      { sessionIds: query.sessionId, projectIds: query.projectId },
+      context.sessionOptions,
+      context.items,
+    ),
   };
 };
 

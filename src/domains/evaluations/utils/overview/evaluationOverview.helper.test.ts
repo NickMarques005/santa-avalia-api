@@ -85,7 +85,7 @@ describe("buildBannerItem", () => {
     expect(item.segments).toEqual({ completed: 2, inProgress: 1, notStarted: 2, closedWithoutGrade: 1 });
     expect(item.total).toBe(6);
     expect(item.pendingCount).toBe(3);
-    expect(item.progressPct).toBe(33);
+    expect(item.progressPct).toBe(50); // 2 concluídas + 1 sem nota de 6
     expect(item.atRiskCount).toBe(3); // prazo em 5h → todas as abertas
     expect(item.activeEvaluatorsCount).toBe(2); // u2 (enviou há <24h) e u3 (em andamento); u1 enviou há 2 dias
   });

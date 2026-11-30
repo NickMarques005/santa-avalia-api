@@ -12,9 +12,6 @@ const DEFAULTS: Omit<IFormGlobalSettings, "userId"> = {
   defaultOneQuestionPerPage: false,
   defaultScoringMode: "none",
   defaultMaxScore: 10,
-  defaultSubmissionMode: "singleWithRevision",
-  defaultConfirmationMessage: "",
-  defaultNotifyOnSubmission: true,
 };
 
 /** Auto-provisiona com defaults no primeiro acesso — `$setOnInsert` + upsert, sem branch explícito de "criar se não existe" (mesmo padrão de `ActivityLastSeenModel`). */

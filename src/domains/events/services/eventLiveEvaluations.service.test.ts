@@ -113,18 +113,26 @@ const event = {
   },
 } as never;
 
+// "Avaliações anônimas" ligado: quem não gerencia volta a ver só as próprias linhas.
+const anonymousEvent = {
+  ...(event as object),
+  settings: { ...(event as { settings: object }).settings, evaluation: { anonymous: true } },
+} as never;
+
 beforeEach(() => {
   state.summaryCalls = [];
 });
 
 describe("resolveLiveEvaluationScope", () => {
   it("organizador e quem gerencia avaliações veem todos e podem filtrar por avaliador", () => {
-    expect(resolveLiveEvaluationScope(event, "uid-org", EVALUATOR)).toEqual({ scoped: false, evaluatorId: EVALUATOR });
-    expect(resolveLiveEvaluationScope(event, "uid-gestor")).toEqual({ scoped: false, evaluatorId: null });
+    expect(resolveLiveEvaluationScope(event, "uid-org", EVALUATOR)).toEqual({ scoped: false, evaluatorId: EVALUATOR, showPeers: false });
+    expect(resolveLiveEvaluationScope(event, "uid-gestor")).toEqual({ scoped: false, evaluatorId: null, showPeers: false });
   });
 
-  it("os demais ficam restritos ao próprio id, ignorando o avaliador pedido", () => {
-    expect(resolveLiveEvaluationScope(event, "uid-eval", OTHER_EVALUATOR)).toEqual({ scoped: true, evaluatorId: EVALUATOR });
+  it("os demais ficam restritos ao próprio id, ignorando o avaliador pedido; colegas só sem anonimato e fora de 'Minhas'", () => {
+    expect(resolveLiveEvaluationScope(event, "uid-eval")).toEqual({ scoped: true, evaluatorId: EVALUATOR, showPeers: true });
+    expect(resolveLiveEvaluationScope(event, "uid-eval", OTHER_EVALUATOR)).toEqual({ scoped: true, evaluatorId: EVALUATOR, showPeers: false });
+    expect(resolveLiveEvaluationScope(anonymousEvent, "uid-eval")).toEqual({ scoped: true, evaluatorId: EVALUATOR, showPeers: false });
   });
 
   it("quem nem é membro não casa com nenhum avaliador", () => {
@@ -191,7 +199,7 @@ describe("getLiveEvaluations", () => {
     expect(page.canViewAll).toBe(true);
     expect(page.total).toBe(2);
     expect(page.groups[0].section).toBeDefined();
-    expect(page.groups[0].projects[0].formAssignments[0].summary).toEqual({ total: 2, completed: 1, overdue: 0, inProgress: 1 });
+    expect(page.groups[0].projects[0].formAssignments[0].summary).toEqual({ total: 2, completed: 1, noGrade: 0, overdue: 0, inProgress: 1 });
     expect(page.facets.sessions.map((session) => session.id)).toEqual([SESSION]);
   });
 
@@ -201,12 +209,21 @@ describe("getLiveEvaluations", () => {
     expect(state.summaryCalls[0].opts.evaluatorId).toBe(EVALUATOR);
   });
 
-  it("quem não gerencia é forçado a mine (scope=all) e canViewAll avisa o front", async () => {
-    const page = await getLiveEvaluations(event, "uid-eval", boardQuery({ scope: "all" }));
+  it("quem não gerencia, com avaliações anônimas, é forçado a mine (scope=all) e canViewAll avisa o front", async () => {
+    const page = await getLiveEvaluations(anonymousEvent, "uid-eval", boardQuery({ scope: "all" }));
     expect(page.canViewAll).toBe(false);
     expect(page.total).toBe(1);
     expect(JSON.stringify(page)).not.toContain("Outro");
     expect(state.summaryCalls[0].opts.evaluatorId).toBe(EVALUATOR);
+  });
+
+  it("quem não gerencia, sem anonimato, vê os colegas dos próprios vínculos (sem pesos)", async () => {
+    const page = await getLiveEvaluations(event, "uid-eval", boardQuery({ scope: "all" }));
+    const fa = page.groups[0].projects[0].formAssignments[0];
+    expect(page.canViewAll).toBe(false);
+    expect(fa.evaluators.map((r) => r.evaluator.userId)).toEqual([EVALUATOR, OTHER_EVALUATOR]);
+    expect(fa.formAssignment.relativeWeight).toBeNull();
+    expect(state.summaryCalls[0].opts.evaluatorId).toBeUndefined();
   });
 
   it("só o andamento sai: nem respostas, nem comentário, nem nota", async () => {
@@ -252,8 +269,8 @@ describe("getLiveProjectSessions", () => {
     await expect(getLiveProjectSessions(event, "uid-org", "xyz")).rejects.toMatchObject({ statusCode: 400 });
   });
 
-  it("a visão restrita também vale aqui", async () => {
-    const { groups } = await getLiveProjectSessions(event, "uid-eval", PROJECT);
+  it("a visão restrita (avaliações anônimas) também vale aqui", async () => {
+    const { groups } = await getLiveProjectSessions(anonymousEvent, "uid-eval", PROJECT);
     expect(groups[0].projects[0].formAssignments[0].evaluators.map((r) => r.evaluator.userId)).toEqual([EVALUATOR]);
   });
 });

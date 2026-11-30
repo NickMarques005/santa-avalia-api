@@ -149,7 +149,7 @@ describe("buildLiveEvaluationGroups — hierarquia", () => {
     expect(groups[1].projects.map((p) => p.projectId)).toEqual(["p2"]);
 
     expect(unassigned).toMatchObject({ isUnassigned: true, temporalState: "active" });
-    expect(unassigned!.occurrence).toMatchObject({ id: UNASSIGNED_GROUP_ID, meta: { title: "Sem sessão" }, startsAt: at(-120), endsAt: at(600) });
+    expect(unassigned!.occurrence).toMatchObject({ id: UNASSIGNED_GROUP_ID, meta: { title: "Horário livre" }, startsAt: at(-120), endsAt: at(600) });
     expect(unassigned!.projects[0].formAssignments.map((f) => f.formAssignment.id)).toEqual(["fa4"]);
   });
 
@@ -296,8 +296,65 @@ describe("buildLiveEvaluationGroups — filtros e visão restrita", () => {
     expect(unassigned?.projects.map((p) => p.projectId)).toEqual(["p1"]);
   });
 
-  it("avaliador inexistente resulta em listas vazias, não em erro", () => {
+  it("sessão sem vínculos aparece mesmo filtrando por avaliador; por projeto, não", () => {
+    const input = baseInput({
+      evaluations,
+      sessions: [session("s1", -30, 30), session("s2", 60, 120), session("vazia", 200, 260), session("so-projeto-fora", 300, 360)],
+      sessionAssignments: [...baseInput().sessionAssignments, { formAssignmentId: "fa-fora", eventSessionId: "so-projeto-fora" }],
+      formAssignments: [...baseInput().formAssignments, assignment("fa-fora", "p-fora", ["u2"], 5)],
+    });
+
+    const byEvaluator = buildLiveEvaluationGroups({ ...input, evaluatorId: "u1" }).groups;
+    expect(byEvaluator.map((g) => g.occurrence.id)).toEqual(["s1", "vazia", "so-projeto-fora"]); // s2 tem avaliação só do u2
+    expect(byEvaluator[1].projects).toEqual([]);
+
+    expect(buildLiveEvaluationGroups({ ...input, projectId: "p1" }).groups.map((g) => g.occurrence.id)).toEqual(["s1"]);
+  });
+
+  it("vínculo aberto com vaga aparece para quem ainda não está nele (sem as linhas dos outros, com a lotação)", () => {
+    const open = (id: string, evaluators: string[], extra: object = {}) => ({
+      ...assignment(id, "p2", evaluators, 6),
+      accessMode: "open" as const,
+      openEvaluatorsLimit: 2,
+      ...extra,
+    });
+    const input = baseInput({
+      evaluations,
+      evaluatorId: "u1",
+      scoped: true,
+      includeAcceptingOpen: true,
+      formAssignments: [...baseInput().formAssignments, open("fo1", ["u2"]), open("fo-lotado", ["u2", "u3"]), open("fo-encerrado", ["u2"], { openClosedAt: at(-5) })],
+    });
+
+    const bucket = buildLiveEvaluationGroups(input).unassigned!;
+    const p2 = bucket.projects.find((p) => p.projectId === "p2")!;
+    expect(p2.formAssignments.map((f) => f.formAssignment.id)).toEqual(["fo1"]); // lotado e encerrado não aceitam ninguém novo
+    expect(p2.formAssignments[0].evaluators).toEqual([]); // u2 pegou, mas u1 não vê quem
+    expect(p2.formAssignments[0].formAssignment.openTakenCount).toBe(1);
+
+    // "Minhas" (sem a flag) segue só com o que é dele
+    const mine = buildLiveEvaluationGroups({ ...input, includeAcceptingOpen: false }).unassigned!;
+    expect(mine.projects.map((p) => p.projectId)).toEqual(["p1"]);
+  });
+
+  it("showPeers (avaliações não anônimas): mesmos vínculos, mas com as linhas dos colegas", () => {
+    const input = baseInput({ evaluations, evaluatorId: "u1", scoped: true, showPeers: true });
+    const { groups } = buildLiveEvaluationGroups(input);
+
+    expect(groups.map((g) => g.occurrence.id)).toEqual(["s1"]); // s2 continua de fora: u1 não está nele
+    const fa1 = groups[0].projects[0].formAssignments[0];
+    expect(fa1.evaluators.map((r) => [r.evaluator.userId, r.evaluation?.status])).toEqual([
+      ["u1", "completed"],
+      ["u2", "in_progress"],
+    ]);
+    expect(fa1.evaluators[1].evaluator).not.toHaveProperty("consolidationWeight"); // pesos seguem escondidos
+    expect(fa1.formAssignment.relativeWeight).toBeNull();
+  });
+
+  it("avaliador inexistente vê só as sessões sem vínculos", () => {
     expect(buildLiveEvaluationGroups(baseInput({ evaluations, evaluatorId: "ninguem" }))).toEqual({ groups: [], unassigned: null });
+    const withEmpty = buildLiveEvaluationGroups(baseInput({ evaluations, evaluatorId: "ninguem", sessions: [session("s1", -30, 30), session("vazia", 200, 260)] }));
+    expect(withEmpty.groups.map((g) => g.occurrence.id)).toEqual(["vazia"]);
   });
 });
 

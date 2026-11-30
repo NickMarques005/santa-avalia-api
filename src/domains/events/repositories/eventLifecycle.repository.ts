@@ -130,6 +130,20 @@ export const transitionToCancelled = (eventId: string | Types.ObjectId, now: Dat
   ).exec();
 
 /**
+ * `cancelled → draft` (retirar o cancelamento): despublica, zera o ciclo de vida (início/fim reais, prorrogação,
+ * resultados, motivo) e as conquistas das fases de execução (3–4), que voltam a valer no próximo ciclo.
+ */
+export const transitionCancelledToDraft = (eventId: string | Types.ObjectId) =>
+  AcademicEventModel.findOneAndUpdate(
+    { _id: eventId, isDeleted: { $ne: true }, isArchived: { $ne: true }, status: "cancelled" },
+    {
+      $set: { status: "draft", isPublished: false, publishedAt: null, ...RESET_LIFECYCLE_STATE },
+      $pull: { completedMainTasks: { $in: ["published", "responses", "closed", "report"] }, completedMainPhases: { $in: [3, 4] } },
+    },
+    { new: true },
+  ).exec();
+
+/**
  * Grava a prorrogação. O filtro inclui o fim observado pelo caller: duas prorrogações concorrentes não se
  * atropelam (a segunda recebe null e o endpoint devolve 409).
  */

@@ -20,19 +20,4 @@ export const DEFAULT_FORM_SETTINGS: IFormSettings = {
     allowGeneralComment: true,
     requireManualFinalGrade: false,
   },
-  submission: {
-    mode: "singleWithRevision",
-    allowSubmissionAfterEvent: false,
-  },
-  reports: {
-    includeComments: true,
-    aggregationMethod: "mean",
-    showScoreBreakdownByCriteria: true,
-    generateComparativeCharts: true,
-  },
-  notifications: {
-    notifyOnSubmission: true,
-    notifyOnBelowAverage: false,
-    channel: "inApp",
-  },
 };

@@ -69,8 +69,7 @@ export const EventEvaluationSettingsSchema = z
     // RDN Sessões do Evento §7 — default "free". Só editável em draft (ver
     // gate em eventSettings.service.ts).
     sessionMode: z.enum(["assigned", "free"]).optional(),
-    // Método de consolidação entre avaliadores (Tarefa 4, Fase B) — distinto
-    // de Form.settings.reports.aggregationMethod (agregação dentro do form).
+    // Método de consolidação entre avaliadores — vale para todos os formulários do evento.
     consolidationMethod: z.enum(["simpleMean", "weightedMean"]).optional(),
     // Threshold de outlier em pontos de nota absolutos, não desvio-padrão.
     // null = desligar (o PATCH faz merge: omitir a chave não limparia o valor salvo).
@@ -98,8 +97,6 @@ export const EventFormBuilderSettingsSchema = z
     defaultQuestionsRequired: z.boolean().nullable().optional(),
     defaultScoringMode: z.enum(["none", "enabled"]).nullable().optional(),
     defaultMaxScore: z.number().min(1).max(1000).nullable().optional(),
-    defaultSubmissionMode: z.enum(["single", "singleWithRevision", "multiple"]).nullable().optional(),
-    defaultConfirmationMessage: z.string().max(500).nullable().optional(),
     requireJustificationBelowAverage: z.boolean().nullable().optional(),
     defaultAverageScore: z.number().min(0).max(1000).nullable().optional(),
     showWeightsToEvaluator: z.boolean().nullable().optional(),

@@ -106,8 +106,14 @@ export interface EventViewResponse {
   status?: string;
   imageUrl?: string | null;
   period?: EventPeriod | null;
+  /** Início/fim derivados do período (ISO) e o fim prorrogado, quando houver. */
+  effectiveStartAt?: string | null;
+  effectiveEndAt?: string | null;
+  extendedEndAt?: string | null;
   location?: EventLocation | null;
   isPublished: boolean;
+  /** Evento acessível na área pública (/eventos/:slug) para um usuário logado. */
+  hasPublicPage: boolean;
   publishedAt?: string | null;
   setupPercent?: number;
   memberCount: number;

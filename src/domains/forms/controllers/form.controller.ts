@@ -5,7 +5,7 @@ import { FormService } from "../services/form.services";
 import { ForbiddenError } from "@utils/errors";
 import { getFormVideoPlayback } from "../services/formVideoPlayback.service";
 import { FormTemplateService } from "@domains/templates/form/services/form-template.service";
-import { AttachToEventsDto, CreateFormDto, DuplicateFormDto, UpdateFormDto } from "../dtos/form.dto";
+import { AttachToEventsDto, BulkFormIdsDto, CreateFormDto, DuplicateFormDto, UpdateFormDto } from "../dtos/form.dto";
 import { UseFormTemplateDto } from "@domains/templates/form/dtos/form-template.dto";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
 import { parseIdsFilter } from "@utils/helpers/parse/query/parseIdsFilter.helper";
@@ -189,9 +189,8 @@ export const formController = {
     const { id } = req.params;
     const uid = req.user!.uid;
     await FormService.assertFormEventOpen(await FormService.assertCanEditForm(id, uid));
-    const hard = req.query.hard === "true";
-    await FormService.deleteFormService(id, uid, hard);
-    return handleSuccess({ res, message: "Formulário removido" });
+    await FormService.deleteFormService(id, uid);
+    return handleSuccess({ res, message: "Formulário movido para a lixeira" });
   }),
 
   saveAsTemplate: asyncHandler(async (req: Request, res: Response) => {
@@ -284,6 +283,19 @@ export const formController = {
     if (form.type !== "single") throw new ForbiddenError("Restaure este formulário pela página do evento.");
     const updated = await FormService.restoreFormService(id, uid);
     return handleSuccess({ res, message: "Formulário restaurado", data: updated, type: "form" });
+  }),
+
+  // POST /forms/restore — desarquivar em lote só forms individuais; cada um falha isolado
+  restoreManyForms: asyncHandler(async (req: Request, res: Response) => {
+    const uid = req.user!.uid;
+    const { ids } = BulkFormIdsDto.parse(req.body);
+    const result = await FormService.restoreManyMyFormsService(ids, uid);
+    return handleSuccess({
+      res,
+      message: `${result.restored.length} formulário(s) desarquivado(s)${result.failed.length ? `, ${result.failed.length} falharam` : ""}`,
+      data: result,
+      type: "form",
+    });
   }),
 
   // POST /forms/:id/attach-to-events — vincula (cópia independente) um form individual do dono a N eventos

@@ -9,6 +9,7 @@ import {
   ListPublicEventsQuery,
   PublicDisciplineItem,
   PublicEventDetails,
+  PublicEventHeroItem,
   PublicEventItem,
   PublicEventOption,
   PublicLiveEventItem,
@@ -132,9 +133,22 @@ export async function getPublicEventsLandingService(
   const toItems = (rows: PublicEventListRow[]) =>
     rows.map((row) => mapPublicEventItem(row, counts.get(String(row._id)) ?? 0));
 
+  // Avatares do hero (em andamento + a caminho): só de quem mostra membros, numa consulta só para todos os cards.
+  const previewIdsOf = (row: PublicEventListRow) =>
+    resolveDisplayFlags(row.display).showMembers ? (row.memberPreviewIds ?? []) : [];
+  const people = await findPublicPeople([...inProgress, ...upcoming].flatMap(previewIdsOf));
+  const toHeroItems = (rows: PublicEventListRow[]): PublicEventHeroItem[] =>
+    toItems(rows).map((item, i) => ({
+      ...item,
+      memberPreview: previewIdsOf(rows[i]).flatMap((id) => {
+        const person = people.get(String(id));
+        return person ? [mapPublicPerson(person)] : [];
+      }),
+    }));
+
   return {
-    inProgress: toItems(inProgress),
-    upcoming: toItems(upcoming),
+    inProgress: toHeroItems(inProgress),
+    upcoming: toHeroItems(upcoming),
     recent: toItems(recent),
   };
 }

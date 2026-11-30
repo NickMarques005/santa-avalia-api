@@ -106,6 +106,8 @@ export const loadPresentationResults = async (presentationId: string, settings: 
         ...project,
         image: projectImage.get(project.projectId) ?? null,
         totalCount: project.totalCount + openCount,
+        // Vínculo aberto ainda esperando avaliador: o projeto ainda pode apresentar
+        noShow: project.noShow && openCount === 0,
         forms,
         ...evaluatorsOf(project.projectId),
       };

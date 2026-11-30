@@ -35,9 +35,7 @@ export interface EventEvaluationSettings {
   feedbackVisibleToPublic?: boolean; // se usuários veem feedback
   // RDN Sessões do Evento §7 — default "free". Só editável em draft.
   sessionMode?: "assigned" | "free";
-  // Método de consolidação entre avaliadores (Tarefa 4, Fase B) — nome
-  // deliberadamente distinto de Form.settings.reports.aggregationMethod
-  // (agregação dentro de 1 formulário, conceito diferente).
+  // Método de consolidação entre avaliadores — vale para todos os formulários do evento.
   consolidationMethod?: "simpleMean" | "weightedMean";
   // Threshold de outlier em pontos de nota absolutos (não desvio-padrão).
   // null/ausente = detecção de outlier desligada.
@@ -79,8 +77,6 @@ export interface EventFormBuilderSettings {
   defaultQuestionsRequired?: boolean | null;
   defaultScoringMode?: "none" | "enabled" | null;
   defaultMaxScore?: number | null;
-  defaultSubmissionMode?: "single" | "singleWithRevision" | "multiple" | null;
-  defaultConfirmationMessage?: string | null;
   requireJustificationBelowAverage?: boolean | null;
   defaultAverageScore?: number | null; // nota média de referência da justificativa
   showWeightsToEvaluator?: boolean | null;

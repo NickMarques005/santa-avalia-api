@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Evaluation } from "@app-types/features/evaluation/evaluation.types";
 import type { EvaluationLockReason, EvaluationStatus } from "@app-types/models/evaluation.model.types";
 import type { EvaluationTimerView } from "../utils/evaluationTimer.helper";
@@ -28,6 +29,8 @@ export interface OpenAssignmentFormDto {
     timer: EvaluationTimerView | null;
     sessionStartsAt: string | null;
     sessionEndsAt: string | null;
+    /** Outros avaliadores que já concluíram este vínculo: total + os 5 mais recentes (avatares). */
+    evaluatedBy: { count: number; members: { id: string; name: string; avatarUrl: string | null }[] };
 }
 
 export interface OpenAssignmentProjectDto {
@@ -40,6 +43,12 @@ export interface OpenAssignmentProjectDto {
 export interface OpenAssignmentsDto {
     projects: OpenAssignmentProjectDto[];
 }
+
+/** PATCH /events/:eventId/open-assignments/closure */
+export const openAssignmentClosureSchema = z.object({
+    closed: z.boolean(),
+    formAssignmentIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(500).optional(),
+});
 
 export interface ClaimEvaluationResultDto {
     evaluation: Evaluation;

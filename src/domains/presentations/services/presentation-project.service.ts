@@ -15,7 +15,7 @@ import { FormRepository } from "@domains/forms/repositories/form.repository";
 import { FormModel } from "@domains/forms/models/form.model";
 import { DisciplineModel } from "@domains/discipline/models/discipline.model";
 import {
-  deleteFormService,
+  hardDeleteFormService,
   duplicateFormService,
   publishFormService,
 } from "@domains/forms/services/form.services";
@@ -201,7 +201,7 @@ async function releaseUnusedFormCopies(uid: string, presentationId: string, form
   await Promise.all(
     formIds
       .filter((id) => !stillUsed.has(id))
-      .map((id) => deleteFormService(id, uid, true, { skipActivity: true })),
+      .map((id) => hardDeleteFormService(id, uid, { skipActivity: true })),
   );
 }
 
@@ -550,7 +550,7 @@ export const syncPresentationFormsService = async (
       { $set: { "settings.grading.formWeights.$[w].formId": toOid } },
       { arrayFilters: [{ "w.formId": fromOid }] },
     ).exec();
-    await deleteFormService(formId, uid, true, { skipActivity: true });
+    await hardDeleteFormService(formId, uid, { skipActivity: true });
     result.updated.push({ from: formId, to: newId });
   }
   return result;

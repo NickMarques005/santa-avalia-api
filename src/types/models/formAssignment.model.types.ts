@@ -23,6 +23,9 @@ export interface IFormAssignment {
   accessMode: FormAssignmentAccessMode;
   /** Teto de avaliadores (designados + os que se adicionam) num vínculo `open`. Ausente = padrão (10). */
   openEvaluatorsLimit?: number | null;
+  /** Vagas encerradas pela gestão (só `open`): ninguém novo pega a avaliação; quem já está no vínculo segue. `null` = aceitando. */
+  openClosedAt?: Date | null;
+  openClosedBy?: Types.ObjectId | null;
   /** false = sessão designada é só informativa; validação de horário cai pro período do evento. */
   restrictedToSessionPeriod: boolean;
   /** Vive aqui, não em Form — soma de todos os FormAssignment de um projeto deve ser 100 se algum estiver definido. */

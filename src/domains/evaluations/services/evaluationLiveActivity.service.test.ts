@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
     event: { name: "Feira", status: "in_progress" } as any,
     open: 0,
     completed: 3,
+    accepting: 0,
     lastDone: null as Date | null,
     lastReopened: null as Date | null,
 }));
@@ -15,10 +16,16 @@ const notify = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@domains/events/models/event.model", () => ({
     AcademicEventModel: { findById: () => ({ select: () => ({ lean: () => ({ exec: async () => state.event }) }) }) },
 }));
-vi.mock("../repositories/evaluations.repository", () => ({
-    EvaluationsRepository: {
-        countByEventAndStatuses: vi.fn(async (_id: string, statuses: string[]) => (statuses.includes("completed") ? state.completed : state.open)),
-    },
+vi.mock("@domains/events/services/eventLiveDashboard.service", () => ({
+    loadLiveDashboard: vi.fn(async () => ({
+        completedCount: state.completed,
+        pendingCount: state.open,
+        overdueCount: 0,
+        inProgressCount: 0,
+        openAwaitingCount: 0,
+        unassignedAssignmentCount: 0,
+        openAcceptingCount: state.accepting,
+    })),
 }));
 vi.mock("@domains/activities/services/eventActivity.service", () => ({ recordEventActivity: record }));
 vi.mock("@domains/events/services/eventLiveNotifications.service", () => ({ notifyLiveEvent: notify }));
@@ -33,7 +40,7 @@ import { recordAllEvaluationsCompletedIfDone } from "./evaluationLiveActivity.se
 
 beforeEach(() => {
     vi.clearAllMocks();
-    Object.assign(state, { event: { name: "Feira", status: "in_progress" }, open: 0, completed: 3, lastDone: null, lastReopened: null });
+    Object.assign(state, { event: { name: "Feira", status: "in_progress" }, open: 0, completed: 3, accepting: 0, lastDone: null, lastReopened: null });
 });
 
 describe("recordAllEvaluationsCompletedIfDone", () => {
@@ -46,7 +53,9 @@ describe("recordAllEvaluationsCompletedIfDone", () => {
     it("não registra com avaliação aberta, sem nenhuma enviada ou com o evento fora de andamento", async () => {
         state.open = 1;
         expect(await recordAllEvaluationsCompletedIfDone("e1")).toBe(false);
-        Object.assign(state, { open: 0, completed: 0 });
+        Object.assign(state, { open: 0, accepting: 1 }); // vínculo aberto ainda aceitando avaliador novo
+        expect(await recordAllEvaluationsCompletedIfDone("e1")).toBe(false);
+        Object.assign(state, { accepting: 0, completed: 0 });
         expect(await recordAllEvaluationsCompletedIfDone("e1")).toBe(false);
         Object.assign(state, { completed: 3, event: { name: "Feira", status: "closed" } });
         expect(await recordAllEvaluationsCompletedIfDone("e1")).toBe(false);

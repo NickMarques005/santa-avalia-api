@@ -113,6 +113,12 @@ export const findProjectsByEventId = async (eventId: string) => {
   return ProjectModel.find({ eventId, isDeleted: false }).exec();
 };
 
+/** Só os ids dos projetos não excluídos do evento (painel do live — sem carregar os documentos). */
+export const findActiveProjectIdsByEventId = async (eventId: string): Promise<Set<string>> => {
+  const ids = await ProjectModel.distinct("_id", { eventId, isDeleted: false }).exec();
+  return new Set(ids.map((id) => String(id)));
+};
+
 /** Busca por líder (groupMembers.id) */
 export const findProjectsByLeader = async (memberId: string) => {
   return ProjectModel.find({

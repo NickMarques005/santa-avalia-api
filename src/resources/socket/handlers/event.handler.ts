@@ -24,7 +24,21 @@ export const broadcastPresence = async (io: Server, eventId: string) => {
  * Esse mesmo gate cobre a presença: quem não passa por ele nunca entra na
  * room, então nunca vê nome/avatar de quem está no evento.
  */
-export const subscribeEvent = async (
+export const subscribeEvent = (io: Server, socket: Socket, eventId: string) => {
+  // Guarda a inscrição em andamento: o join só acontece depois de consultar o banco, e os anúncios de
+  // colaboração enviados logo em seguida pelo cliente esperam por ela em vez de serem descartados.
+  const pending: Map<string, Promise<void>> = (socket.data.pendingEventSubscriptions ??= new Map());
+  const subscription = joinEventRoom(io, socket, eventId).finally(() => {
+    if (pending.get(eventId) === subscription) pending.delete(eventId);
+  });
+  pending.set(eventId, subscription);
+  return subscription;
+};
+
+export const waitForEventSubscription = (socket: Socket, eventId: string): Promise<void> | undefined =>
+  socket.data.pendingEventSubscriptions?.get(eventId);
+
+const joinEventRoom = async (
   io: Server,
   socket: Socket,
   eventId: string,

@@ -93,7 +93,8 @@ export const buildGeneralProjects = (input: GeneralProjectsInput): EventGeneralP
     const state = resolveLiveProjectState(tally);
     if (state !== "unassigned") covered += 1;
 
-    let status: EventGeneralProjectStatus = state;
+    // A Geral não tem fatia própria para "aberto": vaga sem ninguém é avaliação pendente.
+    let status: EventGeneralProjectStatus = state === "open" ? "pending" : state;
     if (!project.isPublished) status = "draft";
     else if (eventClosed) {
       const outcome = resolveProjectStatus(tally, true);

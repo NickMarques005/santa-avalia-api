@@ -5,6 +5,7 @@ import { EventSession } from "@app-types/features/eventSession/eventSession.type
 import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
 import { SessionWindow, deriveEvaluationStatus, evaluateAvailability } from "@domains/evaluations/utils/evaluationAvailability.helper";
 import { checkEventPermission } from "./checkEventPermission.helper";
+import { countSlotsLeft } from "@domains/evaluations/utils/openAssignmentClaim.helper";
 import {
   EventLiveDashboardStats,
   EventLiveMember,
@@ -42,6 +43,7 @@ export const buildLivePermissions = (event: AcademicEvent, uid: string): EventLi
     canViewResults: can("canManageEvaluations"),
     canManageEvaluations: can("canManageEvaluations"),
     canEditEvent: can("canEditEvent"),
+    canManageSessions: can("canManageSessions"),
   };
 };
 
@@ -68,25 +70,116 @@ export const countOverdueEvaluations = (
   }, 0);
 
 /**
+ * Vínculo ainda sem nenhuma avaliação: aberto sem ninguém que pegou a vaga ("open") ou designado sem avaliador
+ * ("unassigned"). Cada um vale 1 avaliação prevista e pendente — no modo aberto a avaliação só nasce quando alguém
+ * pega a vaga, mas o projeto continua esperando ser avaliado.
+ */
+export interface AwaitingAssignmentRow {
+  projectId: string;
+  kind: "open" | "unassigned";
+}
+
+/** Vínculos de projetos ativos do evento sem nenhuma avaliação (não descartada). Aberto com vagas encerradas não aguarda ninguém. */
+export const findAwaitingAssignments = (
+  assignments: {
+    _id: unknown;
+    projectId: unknown;
+    accessMode?: string | null;
+    gradedEvaluators?: unknown[] | null;
+    openClosedAt?: Date | string | null;
+  }[],
+  activeProjectIds: Set<string>,
+  assignmentIdsWithEvaluations: Set<string>,
+): AwaitingAssignmentRow[] =>
+  assignments.flatMap((a): AwaitingAssignmentRow[] => {
+    const projectId = String(a.projectId);
+    if (!activeProjectIds.has(projectId) || assignmentIdsWithEvaluations.has(String(a._id))) return [];
+    if (a.accessMode === "open") return a.openClosedAt ? [] : [{ projectId, kind: "open" as const }];
+    return (a.gradedEvaluators?.length ?? 0) === 0 ? [{ projectId, kind: "unassigned" as const }] : [];
+  });
+
+type OpenAssignmentLike = {
+  _id: unknown;
+  projectId: unknown;
+  accessMode?: string | null;
+  gradedEvaluators?: unknown[] | null;
+  openEvaluatorsLimit?: number | null;
+  openClosedAt?: Date | string | null;
+};
+
+/** Vínculo aberto ainda aceitando avaliador novo — `closable` = já tem avaliação concluída e pode ter as vagas encerradas. */
+export interface AcceptingOpenAssignmentRow {
+  projectId: string;
+  closable: boolean;
+}
+
+/** Vínculo aberto que ainda recebe gente nova: vagas não encerradas e sem lotar. */
+export const isOpenAssignmentAccepting = (
+  assignment: Pick<OpenAssignmentLike, "accessMode" | "gradedEvaluators" | "openEvaluatorsLimit" | "openClosedAt">,
+): boolean =>
+  assignment.accessMode === "open" &&
+  !assignment.openClosedAt &&
+  countSlotsLeft(assignment.openEvaluatorsLimit, assignment.gradedEvaluators?.length ?? 0) > 0;
+
+/**
+ * Vínculos abertos (projetos ativos) que já têm avaliação mas seguem aceitando avaliador novo. Sem nenhuma avaliação o
+ * vínculo é "aguardando" (`findAwaitingAssignments`), não entra aqui.
+ */
+export const findAcceptingOpenAssignments = (
+  assignments: OpenAssignmentLike[],
+  activeProjectIds: Set<string>,
+  assignmentIdsWithEvaluations: Set<string>,
+  assignmentIdsWithCompleted: Set<string>,
+): AcceptingOpenAssignmentRow[] =>
+  assignments.flatMap((a) => {
+    const id = String(a._id);
+    const projectId = String(a.projectId);
+    if (!activeProjectIds.has(projectId) || !assignmentIdsWithEvaluations.has(id) || !isOpenAssignmentAccepting(a)) return [];
+    return [{ projectId, closable: assignmentIdsWithCompleted.has(id) }];
+  });
+
+/**
+ * "Todas as avaliações do evento foram concluídas" de verdade: nada por fazer (não iniciada, atrasada, em andamento),
+ * nenhum vínculo aguardando avaliador, nenhum vínculo aberto ainda aceitando gente nova e ao menos uma concluída.
+ */
+export const isAllEvaluationWorkDone = (stats: EventLiveDashboardStats): boolean =>
+  stats.completedCount > 0 &&
+  stats.pendingCount + stats.overdueCount + stats.inProgressCount === 0 &&
+  stats.openAwaitingCount + stats.unassignedAssignmentCount + stats.openAcceptingCount === 0;
+
+const OPEN_WORK_STATUSES: EvaluationStatus[] = ["scheduled", "available", "in_progress"];
+
+/**
  * Contadores do painel. Mesma semântica do `computeLiveDashboardStats` do front: pending = scheduled+available,
- * inProgress = in_progress, e projeto "avaliado" = TODAS as avaliações dele concluídas (qualquer sessão).
+ * inProgress = in_progress. Vínculo aguardando (`awaiting`) entra no total como 1 avaliação prevista. Projeto
+ * "avaliado" = nada pendente e ao menos uma nota; no_show/not_evaluated são resolvidas (não pendentes), mas sem
+ * nota — projeto só com ausências fica de fora.
  */
 export const computeLiveDashboard = (
   rows: EvaluationStatusByProjectRow[],
   evaluatorCount: number,
   overdueCount = 0,
+  awaiting: AwaitingAssignmentRow[] = [],
+  accepting: AcceptingOpenAssignmentRow[] = [],
 ): EventLiveDashboardStats => {
   const byStatus = (...statuses: EvaluationStatus[]) =>
     rows.filter((row) => statuses.includes(row.status)).reduce((sum, row) => sum + row.count, 0);
 
-  const projects = new Map<string, boolean>(); // projectId -> todas concluídas até agora
+  const gradedProjects = new Set<string>();
+  const pendingProjects = new Set(awaiting.map((a) => a.projectId));
   for (const row of rows) {
     if (row.count <= 0) continue;
-    projects.set(row.projectId, (projects.get(row.projectId) ?? true) && row.status === "completed");
+    if (row.status === "completed") gradedProjects.add(row.projectId);
+    if (OPEN_WORK_STATUSES.includes(row.status)) pendingProjects.add(row.projectId);
   }
 
   return {
-    totalScheduledEvaluations: rows.reduce((sum, row) => sum + row.count, 0),
+    totalScheduledEvaluations: rows.reduce((sum, row) => sum + row.count, 0) + awaiting.length,
+    openAwaitingCount: awaiting.filter((a) => a.kind === "open").length,
+    unassignedAssignmentCount: awaiting.filter((a) => a.kind === "unassigned").length,
+    openAcceptingCount: accepting.length,
+    openClosableCount: accepting.filter((a) => a.closable).length,
+    pendingProjectCount: pendingProjects.size,
     completedCount: byStatus("completed"),
     // As atrasadas são um subconjunto das não iniciadas (gravadas scheduled/available): saem de "pendentes".
     pendingCount: Math.max(0, byStatus("scheduled", "available") - overdueCount),
@@ -94,7 +187,7 @@ export const computeLiveDashboard = (
     inProgressCount: byStatus("in_progress"),
     notEvaluatedCount: byStatus("not_evaluated"),
     noShowCount: byStatus("no_show"),
-    evaluatedProjectCount: Array.from(projects.values()).filter(Boolean).length,
+    evaluatedProjectCount: [...gradedProjects].filter((id) => !pendingProjects.has(id)).length,
     evaluatorCount,
   };
 };

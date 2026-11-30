@@ -10,6 +10,7 @@ import {
   filterLiveProjects,
   normalizeLiveSearchText,
   paginateLiveProjects,
+  resolveLiveFilterTargets,
   resolveLiveProjectState,
   sortLiveProjects,
   summarizeLiveProjects,
@@ -188,6 +189,33 @@ describe("buildLiveProjectItems — visão restrita (não gerencia)", () => {
   });
 });
 
+describe("buildLiveProjectItems — vínculo aberto que ninguém pegou", () => {
+  const open = { ...assignment("A9", "P3", []), accessMode: "open" as const };
+
+  it("conta 1 avaliação prevista e o projeto fica `open`, também para quem não gerencia", () => {
+    const managed = buildLiveProjectItems(baseInput({ formAssignments: [open] }));
+    expect(byId(managed, "P3")).toMatchObject({ totalEvaluations: 1, completedEvaluations: 0, evaluationState: "open" });
+
+    const scoped = buildLiveProjectItems(baseInput({ formAssignments: [open], scoped: true, currentEvaluatorId: "u1" }));
+    expect(byId(scoped, "P3")).toMatchObject({ totalEvaluations: 1, evaluationState: "open", isAssignedToMe: false });
+  });
+
+  it("depois que alguém pega a vaga, quem não está nele ainda vê o projeto como aberto enquanto houver vaga", () => {
+    const taken = { ...open, gradedEvaluators: [{ userId: "u2", name: "u2", avatarUrl: null, role: "evaluator", scheduledAt: null }], openEvaluatorsLimit: 3 };
+    const other = buildLiveProjectItems(baseInput({ formAssignments: [taken], scoped: true, currentEvaluatorId: "u1" }));
+    expect(byId(other, "P3")).toMatchObject({ totalEvaluations: 1, evaluationState: "open" });
+
+    const full = { ...taken, openEvaluatorsLimit: 1 };
+    const noRoom = buildLiveProjectItems(baseInput({ formAssignments: [full], scoped: true, currentEvaluatorId: "u1" }));
+    expect(byId(noRoom, "P3")).toMatchObject({ totalEvaluations: 0, evaluationState: null });
+  });
+
+  it("junto de um vínculo designado o projeto segue a regra normal", () => {
+    const items = buildLiveProjectItems(baseInput({ formAssignments: [open, assignment("A8", "P3", ["u1"])] }));
+    expect(byId(items, "P3")).toMatchObject({ totalEvaluations: 2, evaluationState: "pending" });
+  });
+});
+
 describe("filterLiveProjects", () => {
   const items = buildLiveProjectItems(
     baseInput({
@@ -214,9 +242,31 @@ describe("filterLiveProjects", () => {
 
   it("filtra por disciplina, sessão e estado, combinando", () => {
     expect(filterLiveProjects(items, { disciplineId: "d-bio" }).map((p) => p.id)).toEqual(["P2"]);
-    expect(filterLiveProjects(items, { sessionId: "S1" }).map((p) => p.id)).toEqual(["P1"]);
+    expect(filterLiveProjects(items, { sessionIds: ["S1"] }).map((p) => p.id)).toEqual(["P1"]);
     expect(filterLiveProjects(items, { state: "unassigned" }).map((p) => p.id)).toEqual(["P3"]);
-    expect(filterLiveProjects(items, { sessionId: "S2", state: "in_progress" })).toHaveLength(0);
+    expect(filterLiveProjects(items, { sessionIds: ["S2"], state: "in_progress" })).toHaveLength(0);
+  });
+
+  it("vários ids na mesma chave somam (OU); chaves diferentes cruzam (E)", () => {
+    expect(filterLiveProjects(items, { projectIds: ["P1", "P3"] }).map((p) => p.id)).toEqual(["P1", "P3"]);
+    expect(filterLiveProjects(items, { projectIds: ["P1", "P3"], sessionIds: ["S1"] }).map((p) => p.id)).toEqual(["P1"]);
+  });
+});
+
+describe("resolveLiveFilterTargets", () => {
+  it("dá nome aos ids pedidos, na ordem pedida, sem repetir e sem os inexistentes", () => {
+    const targets = resolveLiveFilterTargets(
+      { sessionIds: ["S2", "x", "S2"], projectIds: ["P1"] },
+      [{ id: "S1", title: "Manhã" }, { id: "S2", title: "Tarde" }],
+      [{ id: "P1", name: "Robô" }],
+    );
+    expect(targets).toEqual({ sessions: [{ id: "S2", title: "Tarde" }], projects: [{ id: "P1", name: "Robô" }] });
+  });
+
+  it("aceita ?sessionId= único ou repetido", () => {
+    expect(LiveProjectsQueryDto.parse({ sessionId: "a" }).sessionId).toEqual(["a"]);
+    expect(LiveProjectsQueryDto.parse({ sessionId: ["a", "b"] }).sessionId).toEqual(["a", "b"]);
+    expect(LiveProjectsQueryDto.parse({}).sessionId).toBeUndefined();
   });
 });
 
@@ -260,8 +310,8 @@ describe("summarizeLiveProjects / buildLiveProjectFacets / paginateLiveProjects"
   );
 
   it("resumo conta por estado", () => {
-    expect(summarizeLiveProjects(items)).toEqual({ total: 3, completed: 0, inProgress: 1, pending: 1, unassigned: 1 });
-    expect(summarizeLiveProjects([])).toEqual({ total: 0, completed: 0, inProgress: 0, pending: 0, unassigned: 0 });
+    expect(summarizeLiveProjects(items)).toEqual({ total: 3, completed: 0, inProgress: 1, pending: 1, open: 0, unassigned: 1 });
+    expect(summarizeLiveProjects([])).toEqual({ total: 0, completed: 0, inProgress: 0, pending: 0, open: 0, unassigned: 0 });
   });
 
   it("facets: disciplinas únicas em A→Z e só as sessões usadas, na ordem cronológica recebida", () => {

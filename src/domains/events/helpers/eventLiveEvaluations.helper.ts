@@ -1,5 +1,6 @@
 import { EventPeriod } from "@app-types/features/period/period.types";
 import { EXTERNAL_KEY_PREFIX } from "@domains/evaluations/utils/evaluatorIdentity.helper";
+import { isOpenAssignmentAccepting } from "./eventLive.helper";
 import { EventSession } from "@app-types/features/eventSession/eventSession.types";
 import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
 import { getEventSessionStatus } from "@domains/eventSessions/helpers/sessionStatus.helper";
@@ -36,6 +37,8 @@ export interface LiveRawFormAssignment {
     consolidationWeight?: number | null;
   }[];
   accessMode: "restricted" | "open";
+  openEvaluatorsLimit?: number | null;
+  openClosedAt?: string | null;
   restrictedToSessionPeriod: boolean;
   relativeWeight?: number | null;
   createdAt?: string | null;
@@ -99,10 +102,20 @@ export interface LiveGroupsInput {
   unassignedWindow: { startsAt: string; endsAt: string };
   /** Mostra só as linhas deste avaliador (“minhas avaliações” e visão de quem não gerencia). */
   evaluatorId?: string | null;
+  /**
+   * Com `evaluatorId`: mantém também os vínculos abertos que ainda aceitam avaliador novo, mesmo sem linha deste
+   * avaliador — no aberto qualquer um com `canGrade` pode pegar vaga enquanto houver. "Minhas" não liga (tem seção própria).
+   */
+  includeAcceptingOpen?: boolean;
   /** Restringe a um projeto (detalhe do projeto). */
   projectId?: string | null;
   /** Visão restrita: sem pesos de consolidação/relativo (configuração) e sem a lista dos demais avaliadores. */
   scoped: boolean;
+  /**
+   * Com `evaluatorId`: os vínculos continuam sendo só os do avaliador (+ abertos com vaga), mas dentro deles vêm as
+   * linhas dos colegas também ("Avaliações anônimas" desligado). Exige `evaluations` sem filtro por avaliador.
+   */
+  showPeers?: boolean;
 }
 
 const toAssignedEvaluator = (
@@ -135,8 +148,10 @@ export const buildLiveEvaluationGroups = (input: LiveGroupsInput): LiveEvaluatio
   };
 
   const buildAssignmentGroup = (assignment: LiveRawFormAssignment): LiveFormAssignmentGroup | null => {
-    const visible = assignment.gradedEvaluators.filter((evaluator) => !evaluatorId || evaluator.userId === evaluatorId);
-    if (evaluatorId && visible.length === 0) return null;
+    const mine = assignment.gradedEvaluators.filter((evaluator) => !evaluatorId || evaluator.userId === evaluatorId);
+    if (evaluatorId && mine.length === 0 && !(input.includeAcceptingOpen && isOpenAssignmentAccepting(assignment))) return null;
+    const showAll = !evaluatorId || input.showPeers === true;
+    const visible = showAll ? assignment.gradedEvaluators : mine;
 
     const window = windowOf(assignment.id);
     const memberRows: LiveEvaluatorRow[] = visible.map((evaluator) => {
@@ -150,7 +165,7 @@ export const buildLiveEvaluationGroups = (input: LiveGroupsInput): LiveEvaluatio
     // linha extra, só na visão completa e sem janela de sessão (sem horário — nunca ficam "atrasados"). Convidado que
     // depois virou designado do vínculo já aparece na linha dele (a avaliação é a mesma).
     const listed = new Set(assignment.gradedEvaluators.map((evaluator) => evaluator.userId));
-    const externalRows: LiveEvaluatorRow[] = evaluatorId
+    const externalRows: LiveEvaluatorRow[] = !showAll
       ? []
       : input.evaluations
           .filter(
@@ -173,6 +188,9 @@ export const buildLiveEvaluationGroups = (input: LiveGroupsInput): LiveEvaluatio
       eventId: assignment.eventId,
       gradedEvaluators: memberRows.map((row) => row.evaluator),
       accessMode: assignment.accessMode,
+      openEvaluatorsLimit: assignment.accessMode === "open" ? (assignment.openEvaluatorsLimit ?? null) : null,
+      openClosedAt: assignment.accessMode === "open" ? (assignment.openClosedAt ?? null) : null,
+      openTakenCount: assignment.accessMode === "open" ? assignment.gradedEvaluators.length : null,
       restrictedToSessionPeriod: assignment.restrictedToSessionPeriod,
       relativeWeight: scoped ? null : (assignment.relativeWeight ?? null),
       createdAt: assignment.createdAt ?? null,
@@ -229,7 +247,10 @@ export const buildLiveEvaluationGroups = (input: LiveGroupsInput): LiveEvaluatio
       .map((link) => assignmentsById.get(link.formAssignmentId))
       .filter((assignment): assignment is LiveRawFormAssignment => Boolean(assignment));
     const projects = buildProjectGroups(assignments);
-    if (filtering && projects.length === 0) continue;
+    // Sessão sem nenhum vínculo no live é de visualização: aparece para todos, inclusive filtrando por avaliador.
+    // Só a agenda de um projeto (projectId) continua mostrando apenas as sessões dele.
+    const isViewOnly = !assignments.some((assignment) => input.projects.has(assignment.projectId));
+    if (filtering && projects.length === 0 && (projectId || !isViewOnly)) continue;
 
     const occurrence = toLiveOccurrence(session, input.period);
     groups.push({
@@ -253,7 +274,7 @@ export const buildLiveEvaluationGroups = (input: LiveGroupsInput): LiveEvaluatio
             startsAt: input.unassignedWindow.startsAt,
             endsAt: input.unassignedWindow.endsAt,
             status: "scheduled",
-            meta: { title: "Sem sessão" },
+            meta: { title: "Horário livre" },
           },
           temporalState: toTemporalState(input.unassignedWindow.startsAt, input.unassignedWindow.endsAt, now),
           projects: unassignedProjects,

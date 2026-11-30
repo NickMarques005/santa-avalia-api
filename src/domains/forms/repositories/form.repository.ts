@@ -2,6 +2,8 @@ import { FormDocument, IForm } from "@app-types/models/form.model.types";
 import { FormModel } from "../models/form.model";
 import { FilterQuery, Types } from "mongoose";
 import { mapFormSortToDatabase } from "../helpers/mapFormSortToDatabase";
+import { buildFormAttentionClause } from "../helpers/formAttention.helper";
+import { FORM_TRASH_RETENTION_MS } from "../constants/formTrash.constants";
 
 export const createForm = async (
   payload: Partial<IForm> & { createdBy?: Types.ObjectId | null },
@@ -26,7 +28,8 @@ type FormQueryOpts = {
   ownerId?: string | null;
   status?: string | null;
   visibility?: string | null;
-  needsAttention?: boolean | null;
+  /** "Em atenção": `linkedFormIds` = forms com vínculo a projeto no evento (resolvido pelo service). */
+  needsAttention?: { linkedFormIds: string[] } | null;
   ids?: string[] | null;
   /** Forms onde este usuário já participou de pelo menos uma edição (RDN Fase O, §3). */
   editorId?: string | null;
@@ -91,11 +94,9 @@ const buildFormQuery = ({
   // Igualdade contra campo array = "contém" no Mongo — sem precisar de $elemMatch.
   if (editorId) query.editorIds = editorId;
 
-  // "Em atenção" = publicado sem nenhuma seção — define status sozinho, ignora
-  // um `status` explícito incompatível (o filtro é auto-suficiente).
+  // "Em atenção" (ver formAttention.helper) — compõe com os outros filtros, inclusive `status`
   if (needsAttention) {
-    query.status = "published";
-    query.sections = { $size: 0 };
+    andClauses.push(buildFormAttentionClause(needsAttention.linkedFormIds) as FilterQuery<FormDocument>);
   }
 
   if (publicOnly) {
@@ -271,6 +272,7 @@ export const updateFormById = (
   updates: Partial<IForm> & { updatedBy?: Types.ObjectId | null },
 ) => FormModel.findByIdAndUpdate(id, { $set: updates }, { new: true });
 
+// Mover para a lixeira: a purga diária apaga de vez em `trashExpiresAt`.
 export const softDeleteFormById = (id: string, deletedBy?: Types.ObjectId | null) =>
   FormModel.findByIdAndUpdate(
     id,
@@ -279,12 +281,11 @@ export const softDeleteFormById = (id: string, deletedBy?: Types.ObjectId | null
         isDeleted: true,
         deletedAt: new Date(),
         deletedBy: deletedBy ?? null,
+        trashExpiresAt: new Date(Date.now() + FORM_TRASH_RETENTION_MS),
       },
     },
     { new: true },
   );
-
-export const hardDeleteFormById = (id: string) => FormModel.findByIdAndDelete(id);
 
 // Remove o campo por completo (em vez de $set: null) — o índice esparso de
 // viewToken só ignora documentos onde o campo está ausente, não onde é null.
@@ -394,6 +395,5 @@ export const FormRepository = {
   addEditors: addFormEditors,
   updateById: updateFormById,
   softDeleteById: softDeleteFormById,
-  hardDeleteById: hardDeleteFormById,
   unsetViewToken: unsetFormViewToken,
 };

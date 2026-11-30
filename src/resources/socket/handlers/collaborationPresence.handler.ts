@@ -1,6 +1,7 @@
 import { Server, Socket } from "socket.io";
 import * as userRepo from "@domains/users/repositories/user.repository";
 import * as collaborationPresenceStore from "../presence/collaborationPresence.store";
+import { waitForEventSubscription } from "./event.handler";
 import {
   CollaborationPresencePayload,
   CollaborationAnnouncePayload,
@@ -25,6 +26,8 @@ export const announceEntry = async (io: Server, socket: Socket, payload: Collabo
   try {
     const uid = socket.data.user?.uid;
     if (!uid || !payload?.eventId || !payload?.domain || !payload?.objectId || !payload?.targetType) return;
+    // O anúncio da página costuma chegar enquanto o subscribeEvent ainda consulta o banco
+    await waitForEventSubscription(socket, payload.eventId);
     if (!socket.rooms.has(eventRoom(payload.eventId))) return;
 
     const user = await userRepo.findUserByUid(uid);

@@ -32,6 +32,8 @@ export interface LiveEvaluationSummary {
   lockReason: "manual" | "form_revision" | "project_unpublished" | null;
   /** Iniciada depois do fim da sessão do vínculo (respondida com atraso). */
   startedLate: boolean;
+  /** Descartada da consolidação (o motivo fica nos resultados). Continua `completed`. */
+  discarded: boolean;
   /** Cronômetro do avaliador ("Tempo por avaliação"), já calculado. */
   timer: EvaluationTimerView | null;
   createdAt: string | null;
@@ -59,6 +61,11 @@ export interface LiveFormAssignmentInfo {
   eventId: string;
   gradedEvaluators: LiveAssignedEvaluator[];
   accessMode: "restricted" | "open";
+  /** Só `open`: teto de avaliadores e quando as vagas foram encerradas (`null` = ainda aceitando). */
+  openEvaluatorsLimit: number | null;
+  openClosedAt: string | null;
+  /** Só `open`: vagas já ocupadas — na visão restrita as linhas dos outros avaliadores não vêm, mas a lotação precisa vir. */
+  openTakenCount: number | null;
   restrictedToSessionPeriod: boolean;
   relativeWeight: number | null;
   createdAt: string | null;

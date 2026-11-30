@@ -84,6 +84,8 @@ export const projectController = {
         limit: result.limit,
         total: result.total,
         totalPages: result.totalPages,
+        // Total do evento, independente dos filtros (mesmo padrão de meta.counts das outras listagens)
+        ...(result.attentionTotal !== undefined && { counts: { attention: result.attentionTotal } }),
       },
       type: "projects",
     });

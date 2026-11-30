@@ -270,9 +270,10 @@ const GAP_SCAN_LIMIT = 100;
 /**
  * Payload único pros cards da sidebar + stats grid da Visão Geral. Reaproveita
  * sinais que já existem nos domínios (nenhum critério novo é inventado):
- * - "projeto em atenção" = `needsAttention` de Project (não publicado + sem
- *   FormAssignment) — o mesmo critério que bloqueia a publicação.
- * - "form em atenção" = `needsAttention` de Form (publicado + 0 seções).
+ * - "projeto em atenção" = `needsAttention` de Project (sem vínculo, form vinculado não publicado ou
+ *   vínculo restrito sem avaliador — ver getProjectAttentionReasons); vínculo incompleto = só "sem vínculo".
+ * - "form em atenção" = `needsAttention` de Form (publicado sem seção ou rascunho sem projeto — ver
+ *   getFormAttentionReasons).
  * - "disciplina sem projeto" = `linkage: "unlinked"` de Discipline (já
  *   existe como filtro real da listagem de disciplinas).
  * - "form sem projeto" = não há filtro pronto pra isso — aproximação: busca
@@ -312,7 +313,7 @@ export const getResourceOverviewSummaryService = async (eventId: string, access:
     DisciplineModel.countDocuments({ ...baseFilter, updatedAt: { $gte: cutoff } }),
     FormModel.countDocuments({ ...baseFilter, updatedAt: { $gte: cutoff } }),
     ProjectService.listProjectsService({ eventId, needsAttention: true, page: 1, limit: GAP_SCAN_LIMIT }),
-    FormService.listFormsService({ eventId, needsAttention: true, page: 1, limit: GAP_SCAN_LIMIT }),
+    FormService.listFormsService({ eventId, type: "event", needsAttention: true, page: 1, limit: GAP_SCAN_LIMIT }),
     DisciplineService.listDisciplinesService({ eventId, linkage: "unlinked", page: 1, limit: GAP_SCAN_LIMIT }),
     FormService.listFormsService({ eventId, page: 1, limit: GAP_SCAN_LIMIT }),
     access.evaluations ? EvaluationModel.countDocuments(evaluationFilter) : zero,
@@ -331,12 +332,14 @@ export const getResourceOverviewSummaryService = async (eventId: string, access:
       name: d.name,
       reason: "Nenhum projeto vinculado a esta disciplina.",
     })),
-    ...attentionProjects.items.map((p: Project) => ({
-      id: p.id,
-      kind: "project" as const,
-      name: p.name,
-      reason: "Nenhum formulário de avaliação vinculado.",
-    })),
+    ...attentionProjects.items
+      .filter((p: Project) => p.attentionReasons?.some((r) => r.code === "no-form"))
+      .map((p: Project) => ({
+        id: p.id,
+        kind: "project" as const,
+        name: p.name,
+        reason: "Nenhum formulário de avaliação vinculado.",
+      })),
     ...unlinkedForms.map((f: any) => ({
       id: f.id,
       kind: "form" as const,
@@ -350,7 +353,7 @@ export const getResourceOverviewSummaryService = async (eventId: string, access:
       id: p.id,
       kind: "project" as const,
       title: p.name,
-      description: "Não publicado e sem formulário de avaliação vinculado.",
+      description: p.attentionReasons?.[0]?.message ?? "Projeto com pendências.",
       severity: "warning" as const,
       avatarUrl: (p as any).image?.url ?? null,
     })),
@@ -358,8 +361,11 @@ export const getResourceOverviewSummaryService = async (eventId: string, access:
       id: f.id,
       kind: "form" as const,
       title: f.title,
-      description: "Publicado sem nenhuma seção.",
-      severity: "danger" as const,
+      description: f.attentionReasons?.[0]?.message ?? "Formulário com pendências.",
+      // Publicado sem seção quebra a avaliação; rascunho solto é só aviso
+      severity: f.attentionReasons?.some((r: { code: string }) => r.code === "no-sections")
+        ? ("danger" as const)
+        : ("warning" as const),
       avatarUrl: null,
     })),
     // Avaliação atrasada = o prazo da sessão passou sem o avaliador iniciar (status derivado `overdue`, fora as descartadas).

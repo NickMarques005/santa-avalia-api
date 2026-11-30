@@ -86,6 +86,14 @@ export interface ProjectBase {
    * (só arquivado) e despublicar exige o override de emergência — o front usa pra bloquear com motivo.
    */
   hasStartedEvaluations?: boolean;
+
+  /** Computado na leitura (listagem por evento): por que o projeto está "Em atenção". Vazio = sem pendência. */
+  attentionReasons?: ProjectAttentionReason[];
+}
+
+export interface ProjectAttentionReason {
+  code: "no-form" | "unpublished-form" | "restricted-no-evaluator";
+  message: string;
 }
 
 /** Projeto com audit (createdAt/updatedAt) */

@@ -154,7 +154,7 @@ describe("getLiveProjects — quem gerencia", () => {
       avatarUrl: "https://img/robo.png",
     });
     expect(page.items.find((p) => p.id === P_SOLO)).toMatchObject({ evaluationState: "unassigned", totalEvaluations: 0 });
-    expect(page.summary).toEqual({ total: 3, completed: 0, inProgress: 1, pending: 1, unassigned: 1 });
+    expect(page.summary).toEqual({ total: 3, completed: 0, inProgress: 1, pending: 1, open: 0, unassigned: 1 });
   });
 
   it("carrega as avaliações de TODOS (sem filtrar por avaliador)", async () => {

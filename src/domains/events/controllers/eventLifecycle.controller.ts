@@ -206,6 +206,17 @@ export const eventLifecycleController = {
     });
   }),
 
+  // POST /:id/reopen — retira o cancelamento: volta a rascunho descartando o que a execução criou.
+  reopenEvent: asyncHandler(async (req: Request, res: Response) => {
+    const updated = await EventTransitionService.reopenCancelledEvent(req.event!.id, { actorUid: req.user!.uid });
+    return handleSuccess({
+      res,
+      message: "Cancelamento retirado",
+      data: updated,
+      type: "event",
+    });
+  }),
+
   // Soft delete do evento. req.event e permissao já verificados pelos middlewares.
   deleteEvent: asyncHandler(async (req: Request, res: Response) => {
     const eventId = req.event!.id;

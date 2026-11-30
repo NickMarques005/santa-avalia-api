@@ -5,6 +5,7 @@ import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
 import { isAuthenticatedMiddleware } from "@middlewares/authenticateUser.middleware";
 import { requireActiveAccountMiddleware } from "@middlewares/requireActiveAccount.middleware";
 import formVersionFormRouter from "@domains/formVersions/routes/formVersion.form.routes";
+import { formLibraryBinRouter } from "./formBin.routes";
 
 /**
  * Forms `single` — biblioteca pessoal do usuário, fora de contexto de evento.
@@ -37,6 +38,9 @@ router.get("/builder-stats", formController.retrieveBuilderStats);
 router.get("/presence", formController.retrieveFormsPresence);
 router.get("/presence/editing-now", formController.retrieveFormsEditingNow);
 router.get("/view/:viewToken", formController.retrieveFormByViewToken);
+router.post("/restore", formController.restoreManyForms);
+// Lixeira da biblioteca (forms individuais do próprio usuário)
+router.use("/bin", formLibraryBinRouter);
 
 router.get("/:id", formController.retrieveFormById);
 router.get("/:id/videos/:videoFile/url", formController.getVideoUrl);

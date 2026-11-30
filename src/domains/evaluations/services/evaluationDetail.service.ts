@@ -15,6 +15,7 @@ import { PresentationProjectModel } from "@domains/presentations/models/presenta
 import {
     canRevisePresentationEvaluation,
     getPresentationEvaluationBlock,
+    isPresentationParticipant,
     loadPresentationEvaluationContext,
 } from "@domains/presentations/helpers/presentationEvaluationAccess.helper";
 import { loadPresentationForActor } from "@domains/presentations/helpers/presentationAccess.helper";
@@ -24,7 +25,7 @@ import { EvaluationModel } from "../models/evaluation.model";
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import { deriveEvaluationStatus, evaluateAvailability, type SessionWindow } from "../utils/evaluationAvailability.helper";
 import { resolveEvaluationEditBlock } from "../utils/evaluationEditAccess.helper";
-import { resolveNoShowUndoBlock } from "../utils/noShowUndo.helper";
+import { resolveNoShowUndoBlock, resolvePresentationNoShowUndoBlock } from "../utils/noShowUndo.helper";
 import { resolveProjectResultAccess, toEvaluatorView } from "../utils/evaluationVisibility.helper";
 import {
     buildAssignmentView,
@@ -149,7 +150,17 @@ const getPresentationEvaluationDetail = async (found: FoundEvaluation, requester
             canManage,
             canViewProjectResult: projectResultAccess === "released",
             projectResultAccess,
-            canUndoNoShow: false,
+            // Quem marcou (ou a gestão) desfaz enquanto a apresentação estiver em andamento
+            canUndoNoShow:
+                found.status === "no_show" &&
+                resolvePresentationNoShowUndoBlock({
+                    status: found.status,
+                    noShowById: found.noShowById,
+                    selfId: viewerId,
+                    presentationStatus: presentation.status,
+                    isParticipant: !!viewerId && isPresentationParticipant(presentation, viewerId),
+                    canManage,
+                }) === null,
         },
     };
 };

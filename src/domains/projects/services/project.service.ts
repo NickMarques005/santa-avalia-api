@@ -7,6 +7,7 @@ import { loadProjectStatusResolver } from "./projectStatus.service";
 import { CreateProjectInput, ImportProjectsInput, UpdateProjectInput } from "../dtos/project.dto";
 import { ProjectModel } from "../models/project.model";
 import { ImportProjectsResult, runProjectImport } from "../helpers/importProjects.helper";
+import { getProjectAttentionReasons, getProjectIdsWithoutAttention } from "../helpers/projectAttention.helper";
 import { buildAccentInsensitivePattern } from "@utils/helpers/search/accentInsensitiveRegex.helper";
 import * as userRepo from "@domains/users/repositories/user.repository";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
@@ -293,17 +294,27 @@ export const listProjectsService = async (opts: {
   limit?: number;
   includeCompactDisciplines?: boolean;
   ids?: string[] | null;
-}): Promise<{ items: Project[]; total: number; page: number; limit: number; totalPages: number }> => {
+}): Promise<{
+  items: Project[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  /** Projetos do evento em atenção, independente dos outros filtros (só com eventId). */
+  attentionTotal?: number;
+}> => {
   const page = Math.max(1, opts.page ?? 1);
   const limit = Math.min(100, opts.limit ?? 10);
 
-  // "Em atenção" = não publicado e sem nenhum FormAssignment vinculado. O 2º
-  // critério cruza outra collection, então resolvemos os ids a excluir aqui
-  // (fora do escopo de ProjectRepository) e passamos como $nin.
-  const needsAttention = Boolean(opts.needsAttention) && !!opts.eventId;
-  const excludeIds: string[] = needsAttention
-    ? await FormAssignmentRepository.findProjectIdsWithAssignmentByEvent(opts.eventId!)
-    : [];
+  // "Em atenção" (ver getProjectAttentionReasons): sem vínculo, form vinculado não publicado ou vínculo
+  // restrito sem avaliador. Pendências do evento inteiro numa agregação; quem tem vínculo e nenhuma
+  // pendência vira $nin — o resto (inclusive sem vínculo) é o "Em atenção", paginado no banco.
+  const issuesByProject = opts.eventId
+    ? await FormAssignmentRepository.findAssignmentIssuesByEvent(opts.eventId)
+    : null;
+  const okProjectIds = issuesByProject ? getProjectIdsWithoutAttention(issuesByProject) : [];
+  const needsAttention = Boolean(opts.needsAttention) && !!issuesByProject;
+  const excludeIds: string[] = needsAttention ? [...okProjectIds] : [];
 
   // Calculado 1x pro evento inteiro (mesmo custo já aceito pra
   // needsAttention acima) — serve tanto pro filtro `scheduled` quanto pra
@@ -328,23 +339,33 @@ export const listProjectsService = async (opts: {
     excludeIds.push(...Array.from(scheduledProjectIds));
   }
 
-  const result = await ProjectRepository.findPaged({
-    eventId: opts.eventId ?? undefined,
-    search: opts.search,
-    disciplineId: opts.disciplineId,
-    sort: opts.sort,
-    isPublished: needsAttention ? false : opts.isPublished,
-    excludeIds: excludeIds.length > 0 ? excludeIds : null,
-    ids: includeIds,
-    page,
-    limit,
-  });
+  const [result, attentionTotal] = await Promise.all([
+    ProjectRepository.findPaged({
+      eventId: opts.eventId ?? undefined,
+      search: opts.search,
+      disciplineId: opts.disciplineId,
+      sort: opts.sort,
+      isPublished: opts.isPublished,
+      excludeIds: excludeIds.length > 0 ? excludeIds : null,
+      ids: includeIds,
+      page,
+      limit,
+    }),
+    opts.eventId
+      ? ProjectModel.countDocuments({
+          eventId: opts.eventId,
+          isDeleted: false,
+          _id: { $nin: okProjectIds.map((id) => new Types.ObjectId(id)) },
+        })
+      : Promise.resolve(undefined),
+  ]);
   let items = result.items.map((p) => fmt<Project>(p));
   items = items.map((p) => ({
     ...p,
     isScheduled: Boolean(p.isPublished && scheduledProjectIds?.has(p.id)),
     status: resolveStatus?.(p.id),
     hasStartedEvaluations: Boolean(startedProjectIds?.has(p.id)),
+    attentionReasons: issuesByProject ? getProjectAttentionReasons(issuesByProject.get(p.id)) : undefined,
   }));
   if (opts.includeCompactDisciplines) {
     items = await attachCompactDisciplines(items, opts.eventId);
@@ -352,6 +373,7 @@ export const listProjectsService = async (opts: {
   return {
     ...result,
     items,
+    attentionTotal,
   };
 };
 

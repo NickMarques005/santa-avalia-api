@@ -290,7 +290,7 @@ export const classifyFormRevision = (
     if (resolveGradeMode(published.settings) !== resolveGradeMode(draft.settings)) {
         blocks.push({
             code: "GRADE_MODE_CHANGED",
-            message: "O modo da nota final (calculada, manual ou sem nota) não pode mudar com o evento em andamento.",
+            message: "O modo da nota final (calculada, manual ou sem nota) não pode mudar com o evento em andamento — volte ao modo da versão publicada.",
         });
     }
     if (resolveMaxScore(published) !== resolveMaxScore(draft)) {
@@ -426,7 +426,7 @@ export const classifyFormRevision = (
 
         if (answeredCount > 0) {
             if (old.questionType !== next.questionType) {
-                block("QUESTION_TYPE_CHANGED", `${bold(title)} já tem respostas: o tipo da pergunta não pode mudar.`);
+                block("QUESTION_TYPE_CHANGED", `${bold(title)} já tem respostas: o tipo da pergunta não pode mudar — volte ao tipo original ou crie uma pergunta nova e remova esta.`);
             }
             if (CHOICE_TYPES.has(old.questionType) && used) {
                 const nextOptionIds = new Set((next.options ?? []).map((o) => o.id));
@@ -435,7 +435,7 @@ export const classifyFormRevision = (
                     block("OPTION_IN_USE_REMOVED", `${bold(title)}: uma opção já marcada por avaliadores foi removida — edite o texto dela em vez de removê-la.`);
                 }
                 if (used.optionIds.has(OTHER_OPTION_ID) && !next.optionsConfig?.allowOther) {
-                    block("OTHER_OPTION_IN_USE_REMOVED", `${bold(title)}: a opção "Outro" já foi usada e não pode ser desativada.`);
+                    block("OTHER_OPTION_IN_USE_REMOVED", `${bold(title)}: a opção "Outro" já foi usada e não pode ser desativada — ative-a de novo.`);
                 }
             }
             if (GRID_TYPES.has(old.questionType) && used) {
@@ -449,14 +449,14 @@ export const classifyFormRevision = (
                 }
             }
             if (SCALE_TYPES.has(old.questionType) && old.questionType === next.questionType && !same(scaleBounds(old), scaleBounds(next))) {
-                block("SCALE_CHANGED_WITH_ANSWERS", `${bold(title)} já tem respostas: o mínimo/máximo da escala não pode mudar.`);
+                block("SCALE_CHANGED_WITH_ANSWERS", `${bold(title)} já tem respostas: o mínimo/máximo da escala não pode mudar — volte aos valores originais ou crie uma pergunta nova e remova esta.`);
             }
             if (isManualScored(next) && !same(manualSignature(old), manualSignature(next))) {
                 block(
                     "MANUAL_SCORING_CHANGED_WITH_ANSWERS",
                     isManualScored(old)
-                        ? `${bold(title)} é pontuada manualmente e já tem respostas: os pontos e a rubrica não podem mudar.`
-                        : `${bold(title)} já tem respostas: ela não pode passar a ser pontuada manualmente (ninguém lhe deu pontos).`,
+                        ? `${bold(title)} é pontuada manualmente e já tem respostas: os pontos e a rubrica não podem mudar — volte à pontuação original ou crie uma pergunta nova e remova esta.`
+                        : `${bold(title)} já tem respostas: ela não pode passar a ser pontuada manualmente (ninguém lhe deu pontos) — crie uma pergunta nova com pontuação manual.`,
                 );
             }
         }

@@ -16,7 +16,7 @@ export const POPUP_TRIGGERS = [
   "presentation_finished",
   "results_published",
   "account_role_changed",
-  // Evento encerrado: no horário (event_completed) ou antes (event_schedule_changed com metadata.popup).
+  // Evento encerrado: no horário (event_completed) ou antes (event_schedule_changed com metadata.popup); cancelado idem.
   "event_completed",
   "event_schedule_changed",
 ] as const satisfies readonly NotificationTrigger[];
@@ -78,6 +78,8 @@ export const listUnseenPopups = async (userId: Types.ObjectId) => {
       case "event_completed":
         return isFinishedEvent(content.eventId);
       case "event_schedule_changed":
+        // Encerrado antes do previsto ou cancelado: só enquanto o evento segue nesse estado (retirar o cancelamento apaga o popup).
+        if (content.metadata?.popup === "event_cancelled") return eventStatus.get(content.eventId ?? "") === "cancelled";
         return content.metadata?.popup === "event_closed" && isFinishedEvent(content.eventId);
       case "account_role_changed":
         return doc === lastRoleChange && content.newRole === user?.role;

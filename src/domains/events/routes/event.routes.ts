@@ -134,6 +134,7 @@ eventRouter.get("/:id/close-preview", loadEvent, requireEventPermission("canPubl
 eventRouter.post("/:id/complete", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.completeEvent);
 eventRouter.post("/:id/extend", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.extendEvent);
 eventRouter.post("/:id/cancel", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.cancelEvent);
+eventRouter.post("/:id/reopen", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.reopenEvent);
 // Pós-evento (Fase 6): liberar/retirar os resultados do público. Retirar vale mesmo arquivado (é desfazer).
 eventRouter.post("/:id/results/publish", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.publishResults);
 eventRouter.post("/:id/results/unpublish", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.unpublishResults);

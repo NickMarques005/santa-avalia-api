@@ -85,7 +85,7 @@ describe("EventSettingsSchema com chaves legadas", () => {
 
   it("formBuilder: rejeita valor fora do intervalo", () => {
     expect(EventSettingsSchema.safeParse({ formBuilder: { defaultMaxScore: 0 } }).success).toBe(false);
-    expect(EventSettingsSchema.safeParse({ formBuilder: { defaultSubmissionMode: "x" } }).success).toBe(false);
+    expect(EventSettingsSchema.safeParse({ formBuilder: { defaultScoringMode: "x" } }).success).toBe(false);
   });
 
   it("inscrição: vagas só inteiras >= 1 e prazo só data válida", () => {

@@ -15,7 +15,13 @@ import { z } from "zod";
 
 const EvaluationTimerDto = z.object({ action: z.enum(["start", "pause", "reset"]) });
 import { getMyEvaluationsSectionService } from "../services/myEvaluationsSection.service";
-import { claimEvaluationService, listOpenAssignmentsService, releaseClaimService } from "../services/openAssignment.service";
+import {
+    claimEvaluationService,
+    listOpenAssignmentsService,
+    releaseClaimService,
+    setOpenAssignmentsClosedService,
+} from "../services/openAssignment.service";
+import { openAssignmentClosureSchema } from "../dtos/openAssignment.dto";
 import { parseEvaluationStatuses } from "../utils/parseEvaluationStatuses.helper";
 import {
     DiscardEvaluationDto,
@@ -32,6 +38,7 @@ import {
     listMyEvaluationsService,
     lockEvaluationService,
     markNoShowService,
+    markProjectNoShowService,
     undoNoShowService,
     restoreDiscardedEvaluationService,
     setPublicFeedbackHiddenService,
@@ -186,6 +193,12 @@ export const evaluationController = {
  * /evaluations (flat, `evaluationController` acima).
  */
 export const evaluationEventController = {
+    /** PATCH /events/:eventId/evaluations/projects/:projectId/no-show — "grupo não compareceu" no projeto inteiro (gestão). */
+    markProjectNoShow: asyncHandler(async (req: Request, res: Response) => {
+        const data = await markProjectNoShowService({ event: req.event!, projectId: req.params.projectId, actingUid: req.user!.uid });
+        return handleSuccess({ res, message: "Projeto marcado como não compareceu.", data, type: "evaluation" });
+    }),
+
     /** PATCH /events/:eventId/evaluations/:evaluationId/timer { action } — cronômetro (avaliador; zerar: gestão). */
     controlTimer: asyncHandler(async (req: Request, res: Response) => {
         const { action } = EvaluationTimerDto.parse(req.body);
@@ -231,6 +244,12 @@ export const openAssignmentController = {
             data: result,
             type: "evaluation",
         });
+    }),
+
+    setClosed: asyncHandler(async (req: Request, res: Response) => {
+        const { closed, formAssignmentIds } = openAssignmentClosureSchema.parse(req.body);
+        const result = await setOpenAssignmentsClosedService({ event: req.event!, uid: req.user!.uid, closed, formAssignmentIds });
+        return handleSuccess({ res, message: closed ? "Vagas encerradas" : "Vagas reabertas", data: result, type: "evaluation" });
     }),
 
     release: asyncHandler(async (req: Request, res: Response) => {

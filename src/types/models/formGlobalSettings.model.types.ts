@@ -11,8 +11,6 @@ export type FormGlobalSettingsThemeColor =
 
 export type FormGlobalSettingsScoringMode = "none" | "enabled";
 
-export type FormGlobalSettingsSubmissionMode = "single" | "singleWithRevision" | "multiple";
-
 export type FormSessionOnExit = "ask" | "keep" | "close";
 
 export interface IFormGlobalSettings {
@@ -33,12 +31,7 @@ export interface IFormGlobalSettings {
   defaultScoringMode: FormGlobalSettingsScoringMode;
   /** Seed de `settings.evaluation.maxScore` em formulários novos. */
   defaultMaxScore: number;
-  /** Seed de `settings.submission.mode` em formulários novos. */
-  defaultSubmissionMode: FormGlobalSettingsSubmissionMode;
-  /** Seed de `settings.submission.confirmationMessage` em formulários novos. */
-  defaultConfirmationMessage: string;
-  /** Seed de `settings.notifications.notifyOnSubmission` em formulários novos. */
-  defaultNotifyOnSubmission: boolean;
+
   /** O que acontece com o form aberto ao sair do builder: perguntar no pill, manter o atalho ou fechar (após salvar). */
   formSessionOnExit: FormSessionOnExit;
 }

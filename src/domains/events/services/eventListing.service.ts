@@ -149,7 +149,11 @@ export const getUserEventsPaginated = async (
   const userObjectId = user._id as Types.ObjectId;
   const userRole = (user as any).role as string | undefined;
 
-  const { isPublished: _p, status: _s, ...baseOpts } = opts ?? {};
+  const { isPublished: _p, status: _s, canEdit, ...baseOpts } = opts ?? {};
+  // `canEdit` só recorta a página; os counts das abas continuam os do usuário inteiro.
+  const listOpts: MyEventsQueryOpts | undefined = canEdit
+    ? { ...opts, editableBy: { userId: userObjectId, role: userRole } }
+    : opts;
 
   const [
     result,
@@ -166,7 +170,7 @@ export const getUserEventsPaginated = async (
       [userObjectId],
       page,
       limit,
-      opts,
+      listOpts,
     ),
     eventListingRepo.countEventsByUserIdentifiers([userObjectId], baseOpts),
     eventListingRepo.countEventsByUserIdentifiers([userObjectId], {

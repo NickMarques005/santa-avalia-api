@@ -86,7 +86,7 @@ export const GoogleFormsIntegrationService = {
           message: err.message,
         });
         if (createdId) {
-          await FormService.deleteFormService(createdId, uid, true).catch((cleanupErr) =>
+          await FormService.hardDeleteFormService(createdId, uid).catch((cleanupErr) =>
             console.error("[GoogleFormsIntegration] Falha ao remover rascunho incompleto", { formId: createdId, cleanupErr }),
           );
         }

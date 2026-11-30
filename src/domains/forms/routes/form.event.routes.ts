@@ -7,8 +7,12 @@ import { requireEventPermission } from "@middlewares/requireEventPermission.midd
 import formAssignmentFormRouter from "@domains/formAssignments/routes/formAssignment.form.routes";
 import formVersionEventRouter from "@domains/formVersions/routes/formVersion.event.routes";
 import { formRevisionController } from "../controllers/formRevision.controller";
+import { formEventBinRouter } from "./formBin.routes";
 
 const formEventRouter = Router({ mergeParams: true });
+
+// Lixeira — antes de "/:id"
+formEventRouter.use("/bin", formEventBinRouter);
 
 // Leitura: qualquer membro autenticado
 formEventRouter.get("/", formEventController.retrieveAllForms);
@@ -131,6 +135,15 @@ formEventRouter.post(
   requireEventOpen,
   requireEventPermission("canManageResources"),
   formEventController.archiveManyForms,
+);
+
+// Desarquivar em lote: mesmo nível de permissão do restore singular
+formEventRouter.post(
+  "/restore",
+  loadEvent,
+  requireEventOpen,
+  requireEventPermission("canManageResources"),
+  formEventController.restoreManyForms,
 );
 
 formEventRouter.post(

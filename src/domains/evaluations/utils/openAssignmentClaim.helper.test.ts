@@ -71,4 +71,9 @@ describe("resolveClaimBlock", () => {
         expect(resolveClaimBlock(base({ openEvaluatorsLimit: 2, evaluatorCount: 2 }))).toMatchObject({ code: "OPEN_ASSIGNMENT_FULL" });
         expect(resolveClaimBlock(base({ openEvaluatorsLimit: 2, evaluatorCount: 1 }))).toBeNull();
     });
+
+    it("vagas encerradas bloqueiam quem é novo; quem já está no vínculo segue", () => {
+        expect(resolveClaimBlock(base({ openClosed: true }))).toMatchObject({ code: "OPEN_ASSIGNMENT_CLOSED", status: 409 });
+        expect(resolveClaimBlock(base({ openClosed: true, alreadyListed: true, evaluatorCount: 1 }))).toBeNull();
+    });
 });

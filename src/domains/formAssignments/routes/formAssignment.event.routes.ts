@@ -20,6 +20,15 @@ formAssignmentEventRouter.patch(
   formAssignmentEventController.updateFormAssignment,
 );
 
+// Modo de acesso (aberto/restrito) de vários vínculos de uma vez — regras em resolveAccessModeChange.
+formAssignmentEventRouter.patch(
+  "/batch/access-mode",
+  loadEvent,
+  requireEventPermission("canManageResources"),
+  requireEventNotFinished("alterar os vínculos"),
+  formAssignmentEventController.bulkUpdateAccessMode,
+);
+
 // Bulk-delete/bulk-create: registrados antes de "/:id" pra não serem
 // capturados como :id="batch".
 formAssignmentEventRouter.delete(

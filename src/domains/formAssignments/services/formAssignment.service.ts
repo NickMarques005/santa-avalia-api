@@ -28,6 +28,8 @@ import {
   describeAssignmentChanges,
   diffAssignedEvaluators,
   getPublishedAssignmentEventBlock,
+  resolveAccessModeChange,
+  type AccessMode,
 } from "../helpers/assignmentEdit.helper";
 import { assertEvaluatorsCanGrade, type GradeCheckEventLike } from "../helpers/evaluatorGrade.helper";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
@@ -651,6 +653,87 @@ export const deleteFormAssignmentService = async (
   await refreshEventResultScale(eventId);
 };
 
+export interface BulkUpdateAccessModeResult {
+  updatedIds: string[];
+  /** Já estavam no modo pedido. */
+  unchangedIds: string[];
+  /** Recusados pela mesma regra da edição individual (ver resolveAccessModeChange). */
+  skipped: { id: string; reason: string }[];
+  notFoundIds: string[];
+}
+
+/**
+ * Troca o modo de acesso (aberto/restrito) de vários vínculos de uma vez. Cada vínculo segue a regra da edição
+ * individual (resolveAccessModeChange); os recusados não abortam o lote. Avaliações não mudam: quem já está no
+ * vínculo continua nele nos dois sentidos.
+ */
+export const bulkUpdateAccessModeService = async (
+  assignmentIds: string[],
+  accessMode: AccessMode,
+  eventId: string,
+  updatedBy?: string | null,
+  event?: AssignmentEditEvent | null,
+): Promise<BulkUpdateAccessModeResult> => {
+  const found = await FormAssignmentRepository.findByIdsForEvent(assignmentIds, eventId);
+  const foundIds = new Set(found.map((a) => String(a._id)));
+  const publishedProjectIds = await FormAssignmentRepository.findPublishedProjectIds(found.map((a) => a.projectId));
+
+  const result: BulkUpdateAccessModeResult = {
+    updatedIds: [],
+    unchangedIds: [],
+    skipped: [],
+    notFoundIds: assignmentIds.filter((id) => !foundIds.has(id)),
+  };
+  const toUpdate: { assignment: (typeof found)[number]; payload: { accessMode: AccessMode; openEvaluatorsLimit?: number } }[] = [];
+
+  for (const assignment of found) {
+    const id = String(assignment._id);
+    const change = resolveAccessModeChange(assignment, accessMode, {
+      projectPublished: publishedProjectIds.has(String(assignment.projectId)),
+      event,
+    });
+    if (change.kind === "unchanged") result.unchangedIds.push(id);
+    else if (change.kind === "skip") result.skipped.push({ id, reason: change.reason });
+    else {
+      const { kind: _kind, ...payload } = change;
+      toUpdate.push({ assignment, payload });
+    }
+  }
+  if (toUpdate.length === 0) return result;
+
+  const updatedByOid = await resolveUserObjectId(updatedBy);
+  await Promise.all(
+    toUpdate.map(({ assignment, payload }) =>
+      FormAssignmentRepository.updateById(String(assignment._id), { ...payload, updatedBy: updatedByOid }),
+    ),
+  );
+  result.updatedIds = toUpdate.map(({ assignment }) => String(assignment._id));
+
+  const [forms, projects] = await Promise.all([
+    FormModel.find({ _id: { $in: [...new Set(toUpdate.map(({ assignment }) => String(assignment.formId)))] } }).select("title").lean(),
+    ProjectModel.find({ _id: { $in: [...new Set(toUpdate.map(({ assignment }) => String(assignment.projectId)))] } }).select("name").lean(),
+  ]);
+  const formTitleById = new Map(forms.map((f) => [String(f._id), f.title]));
+  const projectNameById = new Map(projects.map((p) => [String(p._id), p.name]));
+
+  for (const { assignment, payload } of toUpdate) {
+    const changes = describeAssignmentChanges({
+      diff: { added: [], removed: [], rescheduled: [] },
+      accessMode: { from: assignment.accessMode, to: accessMode },
+    });
+    notifyFormAssignmentChange(
+      fmt<FormAssignment>({ ...assignment, ...payload }),
+      formTitleById.get(String(assignment.formId)) ?? "",
+      projectNameById.get(String(assignment.projectId)) ?? "",
+      updatedBy,
+      "form_assignment_updated",
+      "form-assignment-updated",
+      changes.join("; "),
+    );
+  }
+  return result;
+};
+
 export interface BulkDeleteFormAssignmentsResult {
   deletedCount: number;
   deletedIds: string[];
@@ -791,6 +874,7 @@ export const FormAssignmentService = {
   updateFormAssignmentService,
   deleteFormAssignmentService,
   bulkDeleteFormAssignmentsService,
+  bulkUpdateAccessModeService,
   cascadeUnlinkFormAssignmentsByProject,
   cascadeUnlinkFormAssignmentsByForm,
 };

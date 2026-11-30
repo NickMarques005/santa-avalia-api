@@ -52,7 +52,7 @@ export const EvaluationAnswerDto = z.object({
     notes: z.string().optional(),
 });
 
-export const GENERAL_FEEDBACK_MAX_LENGTH = 2000;
+export const GENERAL_FEEDBACK_MAX_LENGTH = 500;
 const generalFeedbackField = z
     .string()
     .max(GENERAL_FEEDBACK_MAX_LENGTH, `O comentário geral deve ter no máximo ${GENERAL_FEEDBACK_MAX_LENGTH} caracteres.`);

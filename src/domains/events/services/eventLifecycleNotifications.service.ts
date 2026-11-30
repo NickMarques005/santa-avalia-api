@@ -301,6 +301,8 @@ export const notifyEventCancelled = async (
       title: "Evento cancelado",
       message: `O evento ${bold(event.name)} foi cancelado. Motivo: ${opts.reason}`,
       dedupeKey: `event-cancelled:${event.id}:${ms(event.lifecycle?.cancelledAt)}`,
+      // Popup "Evento cancelado" no front (motivo + imagem do evento).
+      metadata: { popup: "event_cancelled", imageUrl: event.image?.url ?? null, reason: opts.reason },
     },
     opts,
   );

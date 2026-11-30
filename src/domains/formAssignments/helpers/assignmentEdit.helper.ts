@@ -89,3 +89,42 @@ export const describeAssignmentChanges = (opts: {
   }
   return parts;
 };
+
+export type AccessMode = "restricted" | "open";
+
+export type AccessModeChange =
+  | { kind: "unchanged" }
+  | { kind: "skip"; reason: string }
+  | { kind: "update"; accessMode: AccessMode; openEvaluatorsLimit?: number };
+
+/**
+ * Troca de modo de acesso de UM vínculo dentro do lote (`bulkUpdateAccessModeService`) — mesmas travas da edição
+ * individual: projeto publicado com evento fechado não muda, e restrito sem avaliador só é barrado em projeto publicado
+ * (em rascunho vira pendência "Em atenção"). Indo pra aberto acima do limite de vagas, o limite sobe até os avaliadores
+ * atuais em vez de tirar alguém.
+ */
+export const resolveAccessModeChange = (
+  assignment: { accessMode?: string | null; gradedEvaluators?: unknown[] | null; openEvaluatorsLimit?: number | null },
+  target: AccessMode,
+  ctx: { projectPublished: boolean; event?: AssignmentEditEvent | null },
+): AccessModeChange => {
+  if ((assignment.accessMode ?? "restricted") === target) return { kind: "unchanged" };
+
+  if (ctx.projectPublished) {
+    const eventBlock = getPublishedAssignmentEventBlock(ctx.event);
+    if (eventBlock) return { kind: "skip", reason: eventBlock };
+  }
+
+  const evaluatorCount = assignment.gradedEvaluators?.length ?? 0;
+  if (target === "restricted") {
+    if (ctx.projectPublished && evaluatorCount === 0) {
+      return { kind: "skip", reason: "Projeto publicado: vínculo restrito precisa de ao menos um avaliador." };
+    }
+    return { kind: "update", accessMode: target };
+  }
+
+  const limit = assignment.openEvaluatorsLimit ?? 10;
+  return evaluatorCount > limit
+    ? { kind: "update", accessMode: target, openEvaluatorsLimit: evaluatorCount }
+    : { kind: "update", accessMode: target };
+};

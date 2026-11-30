@@ -55,7 +55,7 @@ import {
 } from "../utils/evaluationAvailability.helper";
 import { evaluatorSocketRoom, toEvaluationProgressSummary } from "../utils/evaluationSocketPayload.helper";
 import { EvaluationEventState, getEvaluationDiscardEventBlock, getEvaluationEventBlock } from "../utils/evaluationEventGuard.helper";
-import { resolveNoShowUndoBlock } from "../utils/noShowUndo.helper";
+import { resolveNoShowUndoBlock, resolvePresentationNoShowUndoBlock } from "../utils/noShowUndo.helper";
 import { EditAccessInput, resolveEvaluationEditBlock } from "../utils/evaluationEditAccess.helper";
 import { toEvaluatorView } from "../utils/evaluationVisibility.helper";
 import { conflictKey } from "../utils/evaluatorConflict.helper";
@@ -89,9 +89,11 @@ import { externalEvaluatorNameOf, isExternalEvaluation, isInvitedAccountEvaluati
 import { notifyExternalEvaluationReopened } from "@domains/externalEvaluators/services/externalEvaluatorMail.service";
 import { notifyLiveEvent } from "@domains/events/services/eventLiveNotifications.service";
 import {
+    canManagePresentation,
     canRevisePresentationEvaluation,
     getPresentationEvaluationBlock,
     getPresentationTurnBlock,
+    isPresentationParticipant,
     loadPresentationEvaluationContext,
 } from "@domains/presentations/helpers/presentationEvaluationAccess.helper";
 export { loadAvailabilityContext, type AvailabilityContext };
@@ -1048,13 +1050,17 @@ export const markNoShowService = async (id: string, actingUid: string): Promise<
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
     const selfId = await resolveUserObjectId(actingUid);
     const isSelf = !!selfId && !!found.evaluatorId && String(found.evaluatorId) === String(selfId);
-    const managerEvent =
-        isSelf && found.contextType === "event" && found.eventId ? await getEventWithMembers(String(found.eventId)) : null;
-    const actsAsSelf = isSelf && found.contextType === "event" && !(managerEvent && checkEventPermission(managerEvent, actingUid, "canManageEvaluations"));
-    if (actsAsSelf) {
-        await assertEvaluationEditable(found, { external: false });
+    if (found.contextType === "presentation") {
+        await assertCanMarkPresentationNoShow(found, selfId ? String(selfId) : "", isSelf);
     } else {
-        throwIfEventBlocksEvaluations(await assertCanManageEvaluation(found, actingUid));
+        const managerEvent =
+            isSelf && found.contextType === "event" && found.eventId ? await getEventWithMembers(String(found.eventId)) : null;
+        const actsAsSelf = isSelf && found.contextType === "event" && !(managerEvent && checkEventPermission(managerEvent, actingUid, "canManageEvaluations"));
+        if (actsAsSelf) {
+            await assertEvaluationEditable(found, { external: false });
+        } else {
+            throwIfEventBlocksEvaluations(await assertCanManageEvaluation(found, actingUid));
+        }
     }
     throwIfBlocked(decideNoShow(found), found.status);
 
@@ -1062,6 +1068,13 @@ export const markNoShowService = async (id: string, actingUid: string): Promise<
     if (!updated) throw new NotFoundError("Avaliação não encontrada.");
 
     const out = fmt(updated);
+    if (found.presentationId) {
+        // Encerrada: o cronômetro da avaliação para (melhor esforço) e a tela ao vivo da apresentação atualiza
+        await pauseRunningPresentationTimers(String(found.presentationId), { evaluationIds: [id] }).catch((err) => {
+            console.error("(presentation timer) Falha ao pausar no não compareceu:", err);
+        });
+        emitPresentationChanged(String(found.presentationId), "evaluation");
+    }
     notifyEvaluationChange({
         eventId: found.eventId ? String(found.eventId) : null,
         evaluationId: id,
@@ -1075,10 +1088,140 @@ export const markNoShowService = async (id: string, actingUid: string): Promise<
     return out;
 };
 
-/** O próprio avaliador desfaz o "não compareceu" que marcou (regra em `resolveNoShowUndoBlock`): volta a disponível, respostas mantidas. */
+/**
+ * "Grupo não compareceu" no projeto inteiro (gestão, evento em andamento): toda avaliação ainda não terminal do
+ * projeto vira `no_show` e as vagas abertas dele são encerradas (ninguém novo pega). Só vale se ninguém respondeu nada —
+ * com avaliação concluída ou em andamento o grupo esteve lá, e a ausência é decidida por vínculo/avaliação.
+ * Um aviso só no live (não um por avaliação).
+ */
+export const markProjectNoShowService = async (opts: {
+    event: Parameters<typeof getEvaluationEventBlock>[0] & { id: string };
+    projectId: string;
+    actingUid: string;
+}): Promise<{ updated: number; closedAssignments: number }> => {
+    const { event, projectId, actingUid } = opts;
+    const eventBlock = getEvaluationEventBlock(event);
+    if (eventBlock) throw new ConflictError(eventBlock.message, eventBlock.code);
+
+    const [project, assignments, evaluations] = await Promise.all([
+        ProjectModel.findOne({ _id: projectId, eventId: event.id, isDeleted: false }).select("name").lean(),
+        FormAssignmentRepository.findRawByEvent(event.id).then((all) => all.filter((a) => String(a.projectId) === projectId)),
+        EvaluationModel.find({ eventId: event.id, projectId, contextType: "event" }).select("status").lean(),
+    ]);
+    if (!project) throw new NotFoundError("Projeto não encontrado neste evento.");
+    if (evaluations.some((e) => e.status === "completed" || e.status === "in_progress")) {
+        throw new ConflictError(
+            "Este projeto já tem avaliação respondida — marque a ausência por vínculo ou por avaliação.",
+            "PROJECT_HAS_ANSWERS",
+        );
+    }
+
+    const targetIds = evaluations.filter((e) => !EVALUATION_TERMINAL_STATUSES.includes(e.status)).map((e) => String(e._id));
+    const openToClose = assignments.filter((a) => a.accessMode === "open" && !a.openClosedAt).map((a) => String(a._id));
+    if (targetIds.length === 0 && openToClose.length === 0) {
+        throw new ConflictError("Não há avaliações pendentes neste projeto.", "PROJECT_NOTHING_PENDING");
+    }
+
+    const actingUser = await userRepo.findUserByUid(actingUid);
+    const now = new Date();
+    await Promise.all([
+        targetIds.length
+            ? EvaluationModel.updateMany(
+                  { _id: { $in: targetIds }, status: { $nin: EVALUATION_TERMINAL_STATUSES } },
+                  { $set: { status: "no_show" as EvaluationStatus, noShowById: actingUser?._id ?? null, noShowAt: now } },
+              )
+            : null,
+        openToClose.length ? FormAssignmentRepository.setOpenClosed(openToClose, { at: now, by: actingUser?._id ?? null }) : null,
+    ]);
+
+    try {
+        const actor = actingUser ? buildActivityActor(actingUser) : undefined;
+        const message = `${bold(project.name ?? "")} foi marcado como não compareceu em todas as avaliações${actor ? ` por ${actor.name}` : ""}.`;
+        await recordEventActivity({
+            eventId: event.id,
+            kind: "evaluation-no-show",
+            scope: "evaluation",
+            message,
+            entity: { type: "evaluation", label: project.name ?? "" },
+            actor,
+            resources: { projectId },
+        });
+        const updated = targetIds.length ? (await EvaluationModel.find({ _id: { $in: targetIds } }).lean()).map(fmt) : [];
+        if (updated.length) emitEvaluationUpdate(event.id, "evaluation_no_show", updated[0].id, actor?.id ?? actingUid, updated);
+        for (const id of openToClose) emitResourceSocket(event.id, "form_assignment", "form_assignment_updated", id, actor?.id ?? actingUid);
+        await notifyLiveEvent(
+            event.id,
+            { subType: "evaluation_no_show", title: "Projeto não compareceu", message },
+            { excludeUserId: actor?.id },
+        );
+        scheduleEventProgress(event.id);
+        await recordAllEvaluationsCompletedIfDone(event.id);
+    } catch (err) {
+        console.error("(markProjectNoShow) Falha ao registrar activity/emitir socket:", err);
+    }
+    return { updated: targetIds.length, closedAssignments: openToClose.length };
+};
+
+/**
+ * Apresentação: o próprio avaliador marca a dele enquanto pode respondê-la (guarda de `assertEvaluationEditable`); quem
+ * gerencia a apresentação marca qualquer uma com ela em andamento.
+ */
+const assertCanMarkPresentationNoShow = async (found: EvaluationDoc, selfId: string, isSelf: boolean) => {
+    const presentation = await loadPresentationEvaluationContext(found.presentationId);
+    if (!presentation || presentation.isDeleted) throw new NotFoundError("Apresentação não encontrada.");
+    if (selfId && canManagePresentation(presentation, selfId)) {
+        if (presentation.status !== "in_progress") {
+            throw new ConflictError("A apresentação não está em andamento.", "PRESENTATION_NOT_IN_PROGRESS");
+        }
+        return;
+    }
+    if (!isSelf) throw new ForbiddenError("Sem permissão para gerenciar esta avaliação.");
+    await assertEvaluationEditable(found, { external: false });
+};
+
+/** Apresentação: regra em `resolvePresentationNoShowUndoBlock` (sem sessão — vale enquanto a apresentação estiver em andamento). */
+const undoPresentationNoShow = async (id: string, found: EvaluationDoc, actingUid: string): Promise<Evaluation> => {
+    const [selfId, presentation] = await Promise.all([
+        resolveUserObjectId(actingUid),
+        loadPresentationEvaluationContext(found.presentationId),
+    ]);
+    if (!presentation || presentation.isDeleted) throw new NotFoundError("Apresentação não encontrada.");
+    const viewerId = selfId ? String(selfId) : "";
+    const block = resolvePresentationNoShowUndoBlock({
+        status: found.status,
+        noShowById: found.noShowById,
+        selfId: viewerId,
+        presentationStatus: presentation.status,
+        isParticipant: !!viewerId && isPresentationParticipant(presentation, viewerId),
+        canManage: !!viewerId && canManagePresentation(presentation, viewerId),
+    });
+    if (block) throw block.httpStatus === 403 ? new ForbiddenError(block.message, block.code) : new ConflictError(block.message, block.code);
+
+    const updated = await EvaluationsRepository.unlockEvaluation(id, "available");
+    if (!updated) throw new NotFoundError("Avaliação não encontrada.");
+    const out = fmt(updated);
+    notifyEvaluationChange({
+        eventId: null,
+        evaluationId: id,
+        projectId: String(found.projectId),
+        formId: String(found.formId),
+        actingUid,
+        kind: "evaluation-no-show-undone",
+        subType: "evaluation_no_show_undone",
+        data: out,
+    });
+    emitPresentationChanged(String(found.presentationId), "evaluation");
+    return out;
+};
+
+/**
+ * Desfaz o "não compareceu": volta a disponível, respostas mantidas. Evento: só o próprio avaliador, pela regra de
+ * `resolveNoShowUndoBlock` (a gestão usa "Voltar a disponível"). Apresentação: ver `undoPresentationNoShow`.
+ */
 export const undoNoShowService = async (id: string, actingUid: string): Promise<Evaluation> => {
     const found = await EvaluationModel.findById(id);
     if (!found) throw new NotFoundError("Avaliação não encontrada.");
+    if (found.contextType === "presentation" && found.presentationId) return undoPresentationNoShow(id, found, actingUid);
     if (found.contextType !== "event" || !found.eventId) throw new BadRequestError("Só avaliações de evento podem ser retomadas.");
     const [selfId, event] = await Promise.all([resolveUserObjectId(actingUid), getEventWithMembers(String(found.eventId))]);
     if (!event) throw new NotFoundError("Evento não encontrado.");

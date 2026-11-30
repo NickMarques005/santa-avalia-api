@@ -3,6 +3,7 @@ import {
   LiveDisciplineItem,
   LiveEvaluationGroup,
   LiveEvaluationGroupsResponse,
+  LiveEvaluationSummary,
   LiveEvaluatorRow,
   LiveFormAssignmentGroup,
   LiveProjectGroup,
@@ -31,24 +32,34 @@ export interface LiveBoardFilters {
   search?: string;
   status?: LiveEvaluationStatusFilter;
   disciplineId?: string;
-  sessionId?: string;
-  projectId?: string;
+  /** Qualquer uma delas (OU); `unassigned` = horário livre. */
+  sessionIds?: string[];
+  /** Qualquer um deles (OU). */
+  projectIds?: string[];
   /** Uma avaliação específica: sobra só a linha do avaliador dono dela (link de atividades). */
   evaluationId?: string;
 }
 
-const STATUS_MATCHERS: Record<LiveEvaluationStatusFilter, (status: EvaluationStatus) => boolean> = {
-  open: (status) => status === "scheduled" || status === "available" || status === "overdue" || status === "in_progress",
-  overdue: (status) => status === "overdue",
-  completed: (status) => status === "completed",
-  notDone: (status) => status === "not_evaluated" || status === "no_show",
+const STATUS_MATCHERS: Record<LiveEvaluationStatusFilter, (evaluation: LiveEvaluationSummary) => boolean> = {
+  open: ({ status }) => status === "scheduled" || status === "available" || status === "overdue" || status === "in_progress",
+  overdue: ({ status }) => status === "overdue",
+  completed: ({ status, discarded }) => status === "completed" && !discarded,
+  discarded: ({ discarded }) => discarded,
+  notDone: ({ status }) => status === "not_evaluated" || status === "no_show",
 };
 
 const byText = (a: string, b: string) => a.localeCompare(b, "pt-BR");
 
+// Vínculo sem avaliador (aberto que ninguém pegou ou designado vazio) = 1 avaliação prevista, como no painel do live.
 const countOf = (rows: LiveEvaluatorRow[]): LiveEvaluationCounts => {
   const count = (status: EvaluationStatus) => rows.filter((row) => row.evaluation?.status === status).length;
-  return { total: rows.length, completed: count("completed"), overdue: count("overdue"), inProgress: count("in_progress") };
+  return {
+    total: Math.max(rows.length, 1),
+    completed: count("completed"),
+    noGrade: count("no_show") + count("not_evaluated"),
+    overdue: count("overdue"),
+    inProgress: count("in_progress"),
+  };
 };
 
 const sumCounts = (parts: LiveEvaluationCounts[]): LiveEvaluationCounts =>
@@ -56,10 +67,11 @@ const sumCounts = (parts: LiveEvaluationCounts[]): LiveEvaluationCounts =>
     (acc, part) => ({
       total: acc.total + part.total,
       completed: acc.completed + part.completed,
+      noGrade: acc.noGrade + part.noGrade,
       overdue: acc.overdue + part.overdue,
       inProgress: acc.inProgress + part.inProgress,
     }),
-    { total: 0, completed: 0, overdue: 0, inProgress: 0 },
+    { total: 0, completed: 0, noGrade: 0, overdue: 0, inProgress: 0 },
   );
 
 // ─── Filtro ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -72,7 +84,7 @@ const assignmentMatches = (
 ): boolean => {
   if (filters.status) {
     const matches = STATUS_MATCHERS[filters.status];
-    if (!assignment.evaluators.some((row) => row.evaluation && matches(row.evaluation.status))) return false;
+    if (!assignment.evaluators.some((row) => row.evaluation && matches(row.evaluation))) return false;
   }
   const term = filters.search ? normalizeLiveSearchText(filters.search.trim()) : "";
   if (!term) return true;
@@ -84,14 +96,14 @@ const assignmentMatches = (
 /** Mantém só o que casa; projeto/sessão que ficam sem vínculo somem. Não muta a entrada. */
 export const filterLiveBoardGroups = (groups: LiveEvaluationGroup[], filters: LiveBoardFilters): LiveEvaluationGroup[] =>
   groups.flatMap((group) => {
-    if (filters.sessionId) {
-      const wanted = group.isUnassigned ? LIVE_BOARD_UNASSIGNED_SESSION_ID : group.occurrence.id;
-      if (wanted !== filters.sessionId) return [];
+    if (filters.sessionIds?.length) {
+      const id = group.isUnassigned ? LIVE_BOARD_UNASSIGNED_SESSION_ID : group.occurrence.id;
+      if (!filters.sessionIds.includes(id)) return [];
     }
-    const sessionTitle = group.isUnassigned ? "Sem sessão" : (group.occurrence.meta?.title ?? "");
+    const sessionTitle = group.isUnassigned ? "Horário livre" : (group.occurrence.meta?.title ?? "");
 
     const projects = group.projects.flatMap((project) => {
-      if (filters.projectId && project.projectId !== filters.projectId) return [];
+      if (filters.projectIds?.length && !filters.projectIds.includes(project.projectId)) return [];
       if (filters.disciplineId && !project.disciplines.some((discipline) => discipline.id === filters.disciplineId)) return [];
       const formAssignments = project.formAssignments
         .map((assignment) => {
@@ -157,7 +169,7 @@ export const toLiveBoardGroups = (groups: LiveEvaluationGroup[]): LiveBoardGroup
 
 // ─── Fatia ───────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Um vínculo sem avaliador ainda ocupa 1 posição (aparece como "0/0") — não pode sumir da paginação. */
+/** Um vínculo sem avaliador ainda ocupa 1 posição (conta como 1 prevista: "0/1") — não pode sumir da paginação. */
 const slotsOf = (assignment: LiveBoardFormAssignment): number => Math.max(1, assignment.evaluators.length);
 
 export const countLiveBoardSlots = (groups: LiveBoardGroup[]): number =>
@@ -195,7 +207,7 @@ export const paginateLiveBoardGroups = (groups: LiveBoardGroup[], page: number, 
 
 // ─── Facets ──────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Disciplinas dos projetos (A→Z) e sessões com projetos (cronológicas; "Sem sessão" por último). */
+/** Disciplinas dos projetos (A→Z) e sessões com projetos (cronológicas; "Horário livre" por último). */
 export const buildLiveBoardFacets = (groups: LiveEvaluationGroup[]): LiveProjectFacets => {
   const disciplines = new Map<string, LiveDisciplineItem>();
   groups.forEach((group) =>
@@ -208,7 +220,7 @@ export const buildLiveBoardFacets = (groups: LiveEvaluationGroup[]): LiveProject
     .sort((a, b) => Date.parse(a.occurrence.startsAt) - Date.parse(b.occurrence.startsAt))
     .map((group) => ({ id: group.occurrence.id, title: group.occurrence.meta?.title ?? "Sessão" }));
   if (withProjects.some((group) => group.isUnassigned)) {
-    sessions.push({ id: LIVE_BOARD_UNASSIGNED_SESSION_ID, title: "Sem sessão" });
+    sessions.push({ id: LIVE_BOARD_UNASSIGNED_SESSION_ID, title: "Horário livre" });
   }
 
   return { disciplines: [...disciplines.values()].sort((a, b) => byText(a.name, b.name)), sessions };
@@ -226,7 +238,7 @@ export interface LiveEvaluationsPageInput {
   canViewAll: boolean;
 }
 
-export const buildLiveEvaluationsPage = (input: LiveEvaluationsPageInput): LiveEvaluationsPage => {
+export const buildLiveEvaluationsPage = (input: LiveEvaluationsPageInput): Omit<LiveEvaluationsPage, "targets"> => {
   const scopeGroups = [...input.response.groups, ...(input.response.unassigned ? [input.response.unassigned] : [])];
   const ordered = toLiveBoardGroups(filterLiveBoardGroups(scopeGroups, input.filters));
 

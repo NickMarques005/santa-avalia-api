@@ -33,6 +33,8 @@ export interface PublicEventListRow {
   extendedEndAt?: Date | null;
   location?: { name?: string | null } | null;
   memberCount: number;
+  /** Primeiros membros (3 na listagem; 8 no detalhe) — só ids, as pessoas saem de `findPublicPeople`. */
+  memberPreviewIds?: Types.ObjectId[];
   display?: EventDisplaySettings | null;
 }
 
@@ -85,6 +87,7 @@ const LIST_PROJECTION = {
   extendedEndAt: 1,
   "location.name": 1,
   memberCount: memberCountExpr,
+  memberPreviewIds: { $slice: [{ $ifNull: ["$memberIds", []] }, 3] },
   display: "$settings.display",
 };
 

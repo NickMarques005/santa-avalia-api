@@ -11,7 +11,8 @@ import type { IPresentationSettings } from "@app-types/models/presentation.model
  *    apresentação (form sem nota sai e os pesos dos demais se renormalizam; sem peso definido = peso 0; se nenhum
  *    form com nota tem peso, volta à média simples);
  *  - formulário sem nota (modo "sem nota") ou sem nenhuma avaliação enviada não entra na média;
- *  - empate = mesma posição no ranking; projeto sem nota fica no fim, sem posição.
+ *  - empate = mesma posição no ranking; projeto sem nota fica no fim, sem posição;
+ *  - "não compareceu" não conta como avaliação esperada; projeto em que todas foram "não compareceu" = `noShow`.
  */
 
 export interface ResultProjectInput {
@@ -46,6 +47,8 @@ export interface ProjectResult {
   submittedCount: number;
   totalCount: number;
   forms: ProjectFormResult[];
+  /** Todas as avaliações do projeto foram "não compareceu" (Não apresentou). */
+  noShow: boolean;
 }
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -86,8 +89,9 @@ export const computePresentationResults = (
   maxGrade = 10,
 ): ProjectResult[] => {
   const results = projects.map((project) => {
+    const noShowCount = evaluations.filter((e) => e.projectId === project.id && e.status === "no_show").length;
     const forms = project.formIds.map((formId) => {
-      const rows = evaluations.filter((e) => e.projectId === project.id && e.formId === formId);
+      const rows = evaluations.filter((e) => e.projectId === project.id && e.formId === formId && e.status !== "no_show");
       const submitted = rows.filter((e) => e.status === "completed");
       const graded = submitted.filter((e) => typeof e.finalPercentage === "number").map((e) => e.finalPercentage as number);
       const avg = mean(graded);
@@ -98,14 +102,16 @@ export const computePresentationResults = (
         totalCount: rows.length,
       };
     });
+    const totalCount = forms.reduce((sum, f) => sum + f.totalCount, 0);
     return {
       projectId: project.id,
       name: project.name,
       grade: projectGrade(forms, formWeights),
       position: null as number | null,
       submittedCount: forms.reduce((sum, f) => sum + f.submittedCount, 0),
-      totalCount: forms.reduce((sum, f) => sum + f.totalCount, 0),
+      totalCount,
       forms,
+      noShow: totalCount === 0 && noShowCount > 0,
     };
   });
 

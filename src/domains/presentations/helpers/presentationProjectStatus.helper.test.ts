@@ -41,3 +41,20 @@ describe("resolvePresentationProjectStatus", () => {
     expect(resolvePresentationProjectStatus("p", tally(0, 0), done)).toBe("not_evaluated");
   });
 });
+
+describe("resolvePresentationProjectStatus — não compareceu", () => {
+  it("todas não compareceu → no_show (mesmo encerrada ou na vez)", () => {
+    const allNoShow = { total: 0, completed: 0, hasOngoing: false, noShow: 2 };
+    expect(resolvePresentationProjectStatus("p", allNoShow, ctx())).toBe("no_show");
+    expect(resolvePresentationProjectStatus("p", allNoShow, ctx({ status: "finished" }))).toBe("no_show");
+    expect(resolvePresentationProjectStatus("p", allNoShow, ctx({ sequential: true, currentProjectId: "p" }))).toBe("no_show");
+  });
+
+  it("parte não compareceu: o resto decide", () => {
+    expect(resolvePresentationProjectStatus("p", { total: 1, completed: 1, hasOngoing: false, noShow: 1 }, ctx())).toBe("evaluated");
+  });
+
+  it("rascunho continua agendado", () => {
+    expect(resolvePresentationProjectStatus("p", { total: 0, completed: 0, hasOngoing: false, noShow: 1 }, ctx({ status: "draft" }))).toBe("scheduled");
+  });
+});

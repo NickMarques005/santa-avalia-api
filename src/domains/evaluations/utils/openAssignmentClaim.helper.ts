@@ -14,6 +14,8 @@ export const resolveOpenEvaluatorsLimit = (limit: number | null | undefined): nu
 export const countSlotsLeft = (limit: number | null | undefined, evaluatorCount: number): number =>
     Math.max(0, resolveOpenEvaluatorsLimit(limit) - evaluatorCount);
 
+export const OPEN_ASSIGNMENT_CLOSED_MESSAGE = "As vagas deste vínculo foram encerradas — não dá mais para começar uma avaliação nele.";
+
 export type ClaimBlockCode =
     | "INSUFFICIENT_EVENT_PERMISSION"
     | "EVENT_ALREADY_FINISHED"
@@ -22,7 +24,8 @@ export type ClaimBlockCode =
     | "ASSIGNMENT_NOT_OPEN"
     | "PROJECT_NOT_PUBLISHED"
     | "FORM_NOT_PUBLISHED"
-    | "OPEN_ASSIGNMENT_FULL";
+    | "OPEN_ASSIGNMENT_FULL"
+    | "OPEN_ASSIGNMENT_CLOSED";
 
 export interface ClaimBlock {
     code: ClaimBlockCode;
@@ -41,6 +44,8 @@ export interface ClaimInput {
     alreadyListed: boolean;
     evaluatorCount: number;
     openEvaluatorsLimit?: number | null;
+    /** Vagas encerradas pela gestão: só quem já consta no vínculo ainda cria a avaliação. */
+    openClosed?: boolean;
 }
 
 /** Primeiro motivo que impede o claim, ou `null` se pode criar a avaliação. */
@@ -59,6 +64,9 @@ export const resolveClaimBlock = (input: ClaimInput): ClaimBlock | null => {
     }
     if (!input.formPublished) {
         return { code: "FORM_NOT_PUBLISHED", message: "O formulário deste vínculo não está publicado.", status: 409 };
+    }
+    if (!input.alreadyListed && input.openClosed) {
+        return { code: "OPEN_ASSIGNMENT_CLOSED", message: OPEN_ASSIGNMENT_CLOSED_MESSAGE, status: 409 };
     }
     if (!input.alreadyListed && countSlotsLeft(input.openEvaluatorsLimit, input.evaluatorCount) === 0) {
         return {
