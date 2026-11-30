@@ -2,7 +2,7 @@ import { Schema, Types } from "mongoose";
 
 /**
  * Campos base compartilhados por todo template (TemplateDiscipline,
- * FormTemplate) — RDN de Templates, seção 4.1. isArchived/archivedAt/
+ * FormTemplate). isArchived/archivedAt/
  * archivedBy continuam vindo de lifecyclePlugin (já aplicado nos schemas que
  * usam este plugin); createdAt/updatedAt de timestamps:true;
  * createdBy/updatedBy de auditPlugin.

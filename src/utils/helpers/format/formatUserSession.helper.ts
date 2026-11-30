@@ -1,5 +1,5 @@
 
-import { FormattedUserSession, StoredUserSession, UserSessionData } from "@app-types/user/session.types";
+import { FormattedUserSession, StoredUserSession } from "@app-types/user/session.types";
 import { parseSessionDevice } from "../../session/parseUserAgent"; // vamos criar já
 
 export function formatUserSession(

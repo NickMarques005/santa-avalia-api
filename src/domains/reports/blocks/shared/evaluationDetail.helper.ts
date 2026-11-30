@@ -1,5 +1,5 @@
-import type { IFormSection } from "@app-types/models/form.model.types";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
 import { calculateFormScore, isFormQuestion, type QuestionScoreResult } from "@domains/evaluations/utils/scoring/scoreCalculator";
 import { resolveFormFlow, toAnswersByQuestionId } from "@domains/evaluations/utils/formFlow.helper";
 import type { GradeMode } from "@domains/evaluations/utils/scoring/gradeMode.helper";

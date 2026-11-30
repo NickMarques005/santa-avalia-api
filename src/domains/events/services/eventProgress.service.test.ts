@@ -40,7 +40,7 @@ vi.mock("./eventLifecycleNotifications.service", () => ({
   })),
 }));
 
-import { PROGRESS_THROTTLE_MS, buildEventProgressPayload, cancelPendingEventProgress, scheduleEventProgress } from "./eventProgress.service";
+import { EVENT_UPDATE_THROTTLE_MS, buildEventProgressPayload, cancelPendingEventProgress, scheduleEventProgress } from "./eventProgress.service";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -84,7 +84,7 @@ describe("scheduleEventProgress", () => {
       scheduleEventProgress("ev1");
       await vi.advanceTimersByTimeAsync(100);
     }
-    await vi.advanceTimersByTimeAsync(PROGRESS_THROTTLE_MS);
+    await vi.advanceTimersByTimeAsync(EVENT_UPDATE_THROTTLE_MS);
 
     expect(state.emits.length).toBeLessThanOrEqual(7);
     expect(state.emits.length).toBeGreaterThanOrEqual(5);

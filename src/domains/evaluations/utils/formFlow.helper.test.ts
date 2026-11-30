@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { IFormSection } from "@app-types/models/form.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
 import { evaluateCondition, normalizeVisibilityRule, resolveFormFlow } from "./formFlow.helper";
 
 const question = (id: string, extra: Record<string, unknown> = {}) =>

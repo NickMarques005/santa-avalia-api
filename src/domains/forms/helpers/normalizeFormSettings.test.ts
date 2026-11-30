@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeFormSettings } from "./normalizeFormSettings";
 import { DEFAULT_FORM_SETTINGS } from "./defaultFormSettings";
-import type { IFormSettings } from "@app-types/models/form.model.types";
+import type { IFormSettings } from "@domains/forms/models/form.model.types";
 
 const withEvaluation = (evaluation: Partial<NonNullable<IFormSettings["evaluation"]>>): IFormSettings => ({
   ...DEFAULT_FORM_SETTINGS,

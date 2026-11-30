@@ -1,7 +1,8 @@
 import { Types } from "mongoose";
 import { ReportModel } from "../models/report.model";
-import { IReport, ReportContext, ReportStatus } from "@app-types/models/report.model.types";
+import { IReport, ReportContext, ReportStatus } from "@domains/reports/models/report.model.types";
 import { REPORT_TRASHABLE_STATUSES } from "../constants/reportTrash.constants";
+import type { ReportListOrigin, ReportListSort } from "../constants/reportList.constants";
 
 export const createReport = (payload: Partial<IReport> & { createdBy?: Types.ObjectId | null }) =>
     ReportModel.create(payload);
@@ -14,8 +15,6 @@ export const NOT_TRASHED = { isDeleted: { $ne: true } } as const;
 /** Igual a `findReportById`, mas 404 para quem está na lixeira (status/prévia/download/links). */
 export const findActiveReportById = (id: string) => ReportModel.findOne({ _id: id, ...NOT_TRASHED });
 
-export const REPORT_LIST_SORTS = ["date_desc", "date_asc", "name_asc", "name_desc", "size_desc", "size_asc"] as const;
-export type ReportListSort = (typeof REPORT_LIST_SORTS)[number];
 
 export const REPORT_SORT_QUERY: Record<ReportListSort, Record<string, 1 | -1>> = {
     date_desc: { createdAt: -1 },
@@ -27,8 +26,6 @@ export const REPORT_SORT_QUERY: Record<ReportListSort, Record<string, 1 | -1>> =
 };
 
 /** Como o relatório nasceu: gerado ao encerrar o evento (`auto`), por agendamento (`scheduled`) ou sob demanda (`manual`). */
-export const REPORT_LIST_ORIGINS = ["manual", "scheduled", "auto"] as const;
-export type ReportListOrigin = (typeof REPORT_LIST_ORIGINS)[number];
 
 /** Filtro por contexto: os relatórios sem `context` gravado são de evento. */
 export const REPORT_CONTEXT_QUERY: Record<ReportContext, Record<string, unknown>> = {
@@ -58,7 +55,7 @@ export interface FindReportsPagedOpts {
     limit: number;
 }
 
-/** Lista `persisted` do usuário/eventos que ele tem acesso (RDN §12 — GET /reports). */
+/** Lista `persisted` do usuário/eventos que ele tem acesso. */
 export const findReportsPaged = async (opts: FindReportsPagedOpts) => {
     const query: Record<string, unknown> = { ...NOT_TRASHED };
     if (opts.eventId) query.eventId = opts.eventId;
@@ -152,11 +149,11 @@ export const trashReportById = (id: string, deletedBy: string | null) =>
 export const existsGeneratedReportByEvent = async (eventId: string): Promise<boolean> =>
     !!(await ReportModel.exists({ eventId: new Types.ObjectId(eventId), status: { $in: ["ready", "persisted", "expired"] }, ...NOT_TRASHED }).exec());
 
-/** `cleanup-ephemeral-reports` — efêmeros com TTL de 1h vencido (RDN §13). */
+/** `cleanup-ephemeral-reports` — efêmeros com TTL de 1h vencido. */
 export const findExpiredEphemeralReports = (now: Date) =>
     ReportModel.find({ status: "ready", expiresAt: { $lte: now } }).exec();
 
-/** `cleanup-expired-report-records` — registros `expired` há mais de N dias (RDN §13). */
+/** `cleanup-expired-report-records` — registros `expired` há mais de N dias. */
 export const findStaleExpiredReports = (olderThan: Date) =>
     ReportModel.find({ status: "expired", updatedAt: { $lte: olderThan } }).lean().exec();
 

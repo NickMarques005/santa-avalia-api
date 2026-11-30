@@ -1,6 +1,6 @@
 import { Model, Schema, model } from "mongoose";
-import { ReportScheduleDocument, SCHEDULE_FREQUENCIES } from "@app-types/models/reportSchedule.model.types";
-import { REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES } from "@app-types/models/report.model.types";
+import { ReportScheduleDocument, SCHEDULE_FREQUENCIES } from "@domains/reports/models/reportSchedule.model.types";
+import { REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES } from "@domains/reports/models/report.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 
 const reportScheduleConfigSchema = new Schema(

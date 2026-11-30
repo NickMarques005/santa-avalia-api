@@ -14,14 +14,13 @@ import {
 import { EVENT_MAIN_TASK_KEYS, EVENT_MAIN_TASK_PHASE } from "../constants/eventMainTasks.constants";
 import { getEventWithMembers } from "../helpers/loadEventWithMembers.helper";
 import { emitEventMainTaskSocket } from "../helpers/emitEventMainTaskSocket.helper";
-import { AcademicEventModel } from "../models/event.model";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { notifyEventProgress, type EventProgressItem } from "./eventProgressNotifications.service";
+import { existsEventForCheckMainTaskProgressIfPending, updateEventForCheckAndNotifyMainTaskProgress, updateEventForCheckAndNotifyMainTaskProgress2 } from "../repositories/eventMainTasks.repository";
 
 /**
  * Calcula o `done` das 9 chaves fixas de EventMainTask ao vivo, a partir do
- * estado atual do evento — nunca lido de um campo persistido (ver RDN
- * EventMainTask: "sempre calculado, nunca armazenado").
+ * estado atual do evento — nunca lido de um campo persistido.
  */
 export const computeEventMainTaskStatuses = async (
   event: AcademicEvent,
@@ -96,10 +95,7 @@ export const checkAndNotifyMainTaskProgress = async (
     const newlyCompletedKeys: EventMainTaskKey[] = [];
     for (const key of EVENT_MAIN_TASK_KEYS) {
       if (!taskStatuses[key]) continue;
-      const updated = await AcademicEventModel.findOneAndUpdate(
-        { _id: eventId, completedMainTasks: { $ne: key } },
-        { $addToSet: { completedMainTasks: key } },
-      );
+      const updated = await updateEventForCheckAndNotifyMainTaskProgress(eventId, key);
       if (updated) newlyCompletedKeys.push(key);
     }
     if (newlyCompletedKeys.length === 0) {
@@ -129,10 +125,7 @@ export const checkAndNotifyMainTaskProgress = async (
       const phaseComplete = keysInPhase.every((key) => taskStatuses[key]);
       if (!phaseComplete) continue;
 
-      const updatedEvent = await AcademicEventModel.findOneAndUpdate(
-        { _id: eventId, completedMainPhases: { $ne: phase } },
-        { $addToSet: { completedMainPhases: phase } },
-      );
+      const updatedEvent = await updateEventForCheckAndNotifyMainTaskProgress2(eventId, phase);
       if (!updatedEvent) continue; // fase já celebrada antes
 
       const nextPhase = phase < 4 ? phase + 1 : null;
@@ -160,7 +153,7 @@ export const checkMainTaskProgressIfPending = async (
 ): Promise<void> => {
   if (!eventId) return;
   try {
-    if (await AcademicEventModel.exists({ _id: eventId, completedMainTasks: key })) return;
+    if (await existsEventForCheckMainTaskProgressIfPending(eventId, key)) return;
   } catch (err) {
     console.error("(checkMainTaskProgressIfPending) Falha ao consultar a conquista:", err);
     return;

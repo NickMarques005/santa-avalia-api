@@ -108,7 +108,7 @@ export interface PublicEventDetails extends PublicEventItem {
   tags: string[];
   /** O front esconde as abas conforme estes flags. */
   display: PublicDisplayFlags;
-  /** Resultados do evento (Fase 6): `published` só com o evento encerrado e os resultados liberados pelo organizador. */
+  /** Resultados do evento: `published` só com o evento encerrado e os resultados liberados pelo organizador. */
   results: PublicEventResults;
 }
 

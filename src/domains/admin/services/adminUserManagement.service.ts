@@ -7,19 +7,7 @@ import { addNotificationJob } from "@resources/queues/workers/notifications/noti
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 
-import {
-  findAdminUsers,
-  countAdminUsers,
-  findAdminUserById,
-  findAdminUsersByIds,
-  findAdminUserByEmail,
-  findAdminUserByUsername,
-  createAdminUser,
-  updateAdminUserById,
-  softDeleteAdminUserById,
-  softDeleteAdminUsersByIds,
-  getUserManagementStats as getUserManagementStatsRepo,
-} from "../repositories/adminUserManagement.repository";
+import { findAdminUsers, countAdminUsers, findAdminUserById, findAdminUsersByIds, findAdminUserByEmail, createAdminUser, updateAdminUserById, softDeleteAdminUserById, softDeleteAdminUsersByIds, getUserManagementStats as getUserManagementStatsRepo } from "../repositories/adminUserManagement.repository";
 
 import { generateUniqueUsername } from "@domains/users/repositories/user.repository";
 
@@ -39,7 +27,7 @@ import {
   mapToAdminUserDto,
   calcSkip,
   clampLimit,
-} from "../helpers/adminUser.helpers";
+} from "../helpers/adminUser.helper";
 
 import {
   ADMIN_USER_DEFAULT_PAGE_LIMIT,

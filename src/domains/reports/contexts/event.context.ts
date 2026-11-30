@@ -3,7 +3,7 @@ import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMember
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { DisciplineModel } from "@domains/discipline/models/discipline.model";
+import { DisciplineModel } from "@domains/disciplines/models/discipline.model";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { ForbiddenError, HttpError, NotFoundError } from "@utils/errors";
 import { Types } from "mongoose";
@@ -33,7 +33,7 @@ export const eventReportContext: ReportContextAdapter = {
 
     /**
      * Gestão com `canGenerateReports` (ou admin) gera qualquer tipo. Sem a permissão, só a geração restrita do
-     * avaliador (RDN §5.1): a própria avaliação, sempre efêmera. Manual exige o evento encerrado (§5.2); o agendado
+     * avaliador: a própria avaliação, sempre efêmera. Manual exige o evento encerrado; o agendado
      * ("ao encerrar") roda por dentro e é isento.
      */
     authorize: async ({ origin, input, requesterUid, isAdmin, trigger }) => {

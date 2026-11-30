@@ -1,4 +1,4 @@
-import { IFormSection } from "@app-types/models/form.model.types";
+import { IFormSection } from "@domains/forms/models/form.model.types";
 import { TEMP_FOLDER, UploadContext, VideoContext } from "@app-types/storage/storagePaths.types";
 
 export interface ExtractedImageRef {

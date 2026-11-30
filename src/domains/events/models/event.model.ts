@@ -1,7 +1,7 @@
 import mongoose, { Schema, Model } from "mongoose";
 import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
-import { AcademicEventDocument } from "@app-types/models/event.model.types";
+import { AcademicEventDocument } from "@domains/events/models/event.model.types";
 
 // SUB-SCHEMAS
 
@@ -56,7 +56,7 @@ const SlotSchema = new Schema(
 
 // validação por documento de slot (executa antes do save)
 SlotSchema.pre("validate", function (next) {
-  const doc: any = this;
+  const doc = this as any;
   if (doc.recurrence === "single" && !doc.date) {
     return next(
       new Error(
@@ -115,7 +115,7 @@ const EventImageSchema = new Schema(
   { _id: false }
 );
 
-// LIFECYCLE (Fase 2) — estado operacional do agendador/transições
+// LIFECYCLE — estado operacional do agendador/transições
 const EventLifecycleSchema = new Schema(
   {
     startEffectsDoneAt: { type: Date, default: null },
@@ -168,7 +168,7 @@ const AcademicEventSchema = new Schema<AcademicEventDocument>(
     // (ver effectiveEventDates.helper.ts). Nunca setados manualmente.
     effectiveStartAt: { type: Date, default: null },
     effectiveEndAt: { type: Date, default: null },
-    // Ciclo de vida (Fase 2) — ver IAcademicEvent. Zerados ao despublicar.
+    // Ciclo de vida — ver IAcademicEvent. Zerados ao despublicar.
     extendedEndAt: { type: Date, default: null },
     actualStartAt: { type: Date, default: null },
     actualEndAt: { type: Date, default: null },
@@ -211,7 +211,7 @@ AcademicEventSchema.index({ isPublished: 1 });
 AcademicEventSchema.index({ isFeatured: 1 });
 AcademicEventSchema.index({ status: 1 });
 AcademicEventSchema.index({ effectiveStartAt: 1 });
-// Reconciliador do ciclo de vida (Fase 2): "upcoming com início vencido" / "in_progress com fim vencido".
+// Reconciliador do ciclo de vida: "upcoming com início vencido" / "in_progress com fim vencido".
 // Parciais por isPublished — as queries do reconciliador SEMPRE filtram isPublished:true para usá-los.
 AcademicEventSchema.index(
   { status: 1, effectiveStartAt: 1 },

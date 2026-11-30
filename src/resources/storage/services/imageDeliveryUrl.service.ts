@@ -3,8 +3,7 @@ import { CONTEXT_MAX_DIMENSIONS, UploadContext } from "@app-types/storage/storag
 const DEFAULT_TRANSFORM = "f-auto,q-auto";
 
 /**
- * Mapeamento de crop mode confirmado contra a doc oficial do ImageKit
- * (docs/rdns/cloudflare-r2-imagekit-storage-migration.md §5): "fill" do
+ * Mapeamento de crop mode confirmado contra a doc oficial do ImageKit: "fill" do
  * Cloudinary vira o comportamento default do ImageKit (w+h sem parâmetro
  * extra, crop pro aspect ratio exato); "limit" vira `c-at_max` (encolhe sem
  * cortar nem ampliar).

@@ -1,6 +1,6 @@
-import { ReportModel } from "../models/report.model";
 import { emitReportUpdate } from "../helpers/emitReportUpdate.helper";
 import { enqueueGenerateReportJob } from "@resources/queues/workers/reports/generateReport/generateReport.job";
+import { findReportsForReconcileStuckReports, findReportsForReconcileStuckReports2, updateReportForMarkFailed, updateReportForReconcileStuckReports, updateReportForReconcileStuckReports2 } from "../repositories/reportRecovery.repository";
 
 /**
  * Recuperação de relatórios presos (plano "Redis descartável"): o documento `Report` no Mongo é a fonte da verdade
@@ -24,11 +24,7 @@ export interface StuckReportsReport {
 }
 
 const markFailed = async (reportId: unknown, errorMessage: string, fromStatus: "requested" | "generating") => {
-    const failed = await ReportModel.findOneAndUpdate(
-        { _id: reportId, status: fromStatus },
-        { $set: { status: "failed", errorMessage } },
-        { new: true },
-    ).exec();
+    const failed = await updateReportForMarkFailed(reportId, fromStatus, errorMessage);
     if (failed) emitReportUpdate(failed);
     return !!failed;
 };
@@ -37,14 +33,7 @@ export const reconcileStuckReports = async (now: Date = new Date()): Promise<Stu
     const report: StuckReportsReport = { requeued: 0, failed: 0 };
 
     // 1) `requested` parado: o job nunca foi pego (Redis perdeu / enqueue falhou no agendamento).
-    const requested = await ReportModel.find({
-        status: "requested",
-        updatedAt: { $lt: new Date(now.getTime() - REQUESTED_STUCK_AFTER_MS) },
-    })
-        .select("_id persistRequested generationAttempts")
-        .limit(SWEEP_LIMIT)
-        .lean()
-        .exec();
+    const requested = await findReportsForReconcileStuckReports(now, REQUESTED_STUCK_AFTER_MS, SWEEP_LIMIT);
 
     for (const stuck of requested) {
         try {
@@ -54,7 +43,7 @@ export const reconcileStuckReports = async (now: Date = new Date()): Promise<Stu
             }
             await enqueueGenerateReportJob(String(stuck._id), stuck.persistRequested ?? false);
             // Reenfileirado: bump em `updatedAt` (timestamps do Mongoose) para a próxima passada não repetir já.
-            await ReportModel.updateOne({ _id: stuck._id, status: "requested" }, { $set: { errorMessage: null } }).exec();
+            await updateReportForReconcileStuckReports(stuck._id);
             report.requeued++;
         } catch (err) {
             console.error(`❌ (reportRecovery) Falha ao reenfileirar o relatório ${String(stuck._id)}:`, err);
@@ -63,14 +52,7 @@ export const reconcileStuckReports = async (now: Date = new Date()): Promise<Stu
 
     // 2) `generating` parado: o worker morreu no meio. Reabre como `requested` (claim atômico) e reenfileira,
     //    ou desiste depois de MAX_GENERATION_ATTEMPTS tentativas.
-    const generating = await ReportModel.find({
-        status: "generating",
-        updatedAt: { $lt: new Date(now.getTime() - GENERATING_STUCK_AFTER_MS) },
-    })
-        .select("_id persistRequested generationAttempts")
-        .limit(SWEEP_LIMIT)
-        .lean()
-        .exec();
+    const generating = await findReportsForReconcileStuckReports2(now, GENERATING_STUCK_AFTER_MS, SWEEP_LIMIT);
 
     for (const stuck of generating) {
         try {
@@ -78,11 +60,7 @@ export const reconcileStuckReports = async (now: Date = new Date()): Promise<Stu
                 if (await markFailed(stuck._id, "Tempo esgotado na geração do relatório. Tente gerar novamente.", "generating")) report.failed++;
                 continue;
             }
-            const reopened = await ReportModel.findOneAndUpdate(
-                { _id: stuck._id, status: "generating", updatedAt: { $lt: new Date(now.getTime() - GENERATING_STUCK_AFTER_MS) } },
-                { $set: { status: "requested", errorMessage: null } },
-                { new: true },
-            ).exec();
+            const reopened = await updateReportForReconcileStuckReports2(stuck._id, now, GENERATING_STUCK_AFTER_MS);
             if (!reopened) continue; // outra instância já reabriu
             emitReportUpdate(reopened);
             await enqueueGenerateReportJob(String(stuck._id), stuck.persistRequested ?? false);

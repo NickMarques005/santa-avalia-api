@@ -7,7 +7,7 @@ import {
   formatUserLean,
   mapToAppUser,
   mapToCompactAppUser,
-} from "../helpers/format.helpers";
+} from "../helpers/format.helper";
 import { ProfileAbout } from "@app-types/profile/profile.types";
 
 /* ==============================
@@ -236,6 +236,14 @@ export const findSuggestedCollaboratorsLean = async ({
  */
 
 // Criação
+/** Leitura enxuta para outros domínios (a projeção vem de quem chama). */
+export const findUsersByIdsSelect = (ids: string[], select: string) =>
+  UserModel.find({ _id: { $in: ids } }).select(select).lean().exec();
+
+/** Ids de usuários pelo nome (busca). */
+export const findUserIdsByName = (regex: RegExp, limit: number) =>
+  UserModel.find({ name: regex }).select("_id").limit(limit).lean().exec();
+
 export const createUser = async (userData: UserData) => {
   const user = new UserModel(userData);
   return await user.save();
@@ -374,3 +382,9 @@ export const hardDeleteUserById = (id: string) =>
  */
 export const findAllUsersForSyncCheck = () =>
   UserModel.find({}).select("_id uid email isAnonymized").lean();
+
+export const updateUserForExecuteApprovalSideEffects = (requesterId: any) =>
+    UserModel.findByIdAndUpdate(requesterId, { $set: { status: "active" } });
+
+export const updateUserForExecuteApprovalSideEffects2 = (requesterId: any, requestedRole: any) =>
+    UserModel.findByIdAndUpdate(requesterId, { $set: { role: requestedRole } });

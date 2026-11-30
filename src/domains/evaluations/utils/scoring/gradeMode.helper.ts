@@ -1,11 +1,11 @@
 /**
- * Nota final da avaliação (Fase 4a-2) — `finalGrade` tem 3 estados, derivados de 2 settings do formulário:
+ * Nota final da avaliação — `finalGrade` tem 3 estados, derivados de 2 settings do formulário:
  *  - `calculated`: `scoringMode = "enabled"` — o servidor calcula pelo scoring;
  *  - `manual`: `scoringMode = "none"` + `requireManualFinalGrade` — o avaliador digita (0..maxScore) no envio;
  *  - `none` (padrão): ninguém produz nota ⇒ `finalGrade = null` (nunca 0 por ausência).
  * `requireManualFinalGrade` só vale com `scoringMode = "none"`: calculada e manual nunca coexistem no mesmo form.
  */
-import type { IFormSettings } from "@app-types/models/form.model.types";
+import type { IFormSettings } from "@domains/forms/models/form.model.types";
 
 export type GradeMode = "calculated" | "manual" | "none";
 
@@ -39,5 +39,5 @@ export const resolveMaxScore = (form: { settings?: GradeSettingsLike; scoring?: 
 
 export const roundGrade = (value: number): number => Math.round(value * 100) / 100;
 
-/** Percentual (0–100, 2 casas) de uma nota na escala dada — snapshot gravado no envio para a consolidação (R6). */
+/** Percentual (0–100, 2 casas) de uma nota na escala dada — snapshot gravado no envio para a consolidação. */
 export const gradeToPercentage = (grade: number, maxScore: number): number => roundGrade((grade / maxScore) * 100);

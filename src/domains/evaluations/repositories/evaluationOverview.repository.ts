@@ -1,5 +1,5 @@
 import { FilterQuery, Types } from "mongoose";
-import { EvaluationDocument } from "@app-types/models/evaluation.model.types";
+import { EvaluationDocument } from "@domains/evaluations/models/evaluation.model.types";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { FormAssignmentModel } from "@domains/formAssignments/models/formAssignment.model";
 import { EvaluationModel } from "../models/evaluation.model";

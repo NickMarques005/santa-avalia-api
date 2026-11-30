@@ -4,7 +4,7 @@ import { NotificationService } from "@domains/notifications/services/notificatio
 import { NotificationRepository } from "@domains/notifications/repositories/notification.repository";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
 import type { EventMainTaskKey } from "@app-types/features/event/eventMainTask.types";
-import { AcademicEventModel } from "../models/event.model";
+import { findEventsForUnseenEventProgress } from "../repositories/eventProgressNotifications.repository";
 
 /**
  * Marcos/fases do checklist do evento (EventMainTask) como notificação persistente: quem estava online vê o toast
@@ -67,13 +67,7 @@ export const listUnseenEventProgress = async (userId: Types.ObjectId) => {
   if (docs.length === 0) return [];
 
   const eventIds = Array.from(new Set(docs.map((doc) => String((doc.content as { eventId: string }).eventId))));
-  const eligible = await AcademicEventModel.find({
-    _id: { $in: eventIds },
-    status: { $in: CATCH_UP_EVENT_STATUSES },
-    $or: [{ memberIds: userId }, { organizerIds: userId }],
-  })
-    .select("_id")
-    .lean();
+  const eligible = await findEventsForUnseenEventProgress(eventIds, CATCH_UP_EVENT_STATUSES, userId);
   const eligibleIds = new Set(eligible.map((event) => String(event._id)));
 
   return docs

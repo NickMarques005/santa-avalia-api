@@ -1,15 +1,15 @@
-import type { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import type { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 
 /**
  * Disponibilidade de uma avaliação com `restrictedToSessionPeriod` (plano 2.D). O status PERSISTIDO
  * (`scheduled`/`available`) só é decidido na criação; aqui ele é recalculado a cada leitura e a cada tentativa
- * de começar a avaliação, porque o relógio anda e nenhum job muda status por sessão (D2).
+ * de começar a avaliação, porque o relógio anda e nenhum job muda status por sessão.
  *
  * Políticas:
  * - A janela só impede COMEÇAR ANTES de abrir (`before_session`). Depois que ela fecha (`after_session`) a avaliação
  *   não iniciada fica `overdue` (atrasada) mas segue respondível — quem iniciar aí é marcado `startedLate`; quem iniciou
  *   dentro da janela (`in_progress`) termina normalmente. O prazo final é o fim do evento, que as guardas de evento
- *   (Fase 4) e o encerramento (`not_evaluated`) cobrem.
+ * e o encerramento (`not_evaluated`) cobrem.
  * - Sem sessão vinculada NÃO há o que restringir: o `sessionMode` padrão do evento é "free" (nenhuma sessão
  *   atribuída) e `restrictedToSessionPeriod` é `true` por padrão — tratar "sem sessão" como fechado bloquearia
  *   todo evento comum. Em "assigned" a prontidão de publicação já exige sessão em todos os vínculos.

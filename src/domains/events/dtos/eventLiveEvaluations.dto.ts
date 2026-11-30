@@ -1,5 +1,5 @@
 import type { EvaluationTimerView } from "@domains/evaluations/utils/evaluationTimer.helper";
-import { EvaluationContextType, EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationContextType, EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { EventLiveOccurrence } from "./eventLive.dto";
 import type { LiveProjectGroupMember } from "./eventLiveProjects.dto";
 

@@ -1,6 +1,6 @@
 import { firebaseAuthService } from "@resources/firebase";
 import { findUserByUid } from "@domains/users/repositories/user.repository";
-import { NotFoundError, UnauthorizedError } from "@utils/errors";
+import { NotFoundError } from "@utils/errors";
 import { handleFirebaseError } from "@utils/handlers/response/errors/firebaseErrorHandler";
 import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
 import { recordUserActivity } from "@domains/activities/services/userActivity.service";

@@ -65,8 +65,7 @@ export interface ProjectBase {
   /**
    * Trava de edição — enquanto false, disciplinas/formulários (via
    * FormAssignment)/avaliadores podem ser livremente reestruturados. Quando
-   * true, a configuração vira snapshot (RDN 3.3/3.6). Lógica de publicação
-   * só é implementada na Fase 5 — aqui é só o campo.
+   * true, a configuração vira snapshot.
    */
   isPublished: boolean;
   publishedAt?: string | null;

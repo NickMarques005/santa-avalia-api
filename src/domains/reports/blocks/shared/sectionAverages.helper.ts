@@ -1,5 +1,5 @@
-import type { IFormSection } from "@app-types/models/form.model.types";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
 import { calculateFormScore } from "@domains/evaluations/utils/scoring/scoreCalculator";
 import { roundTo } from "../../helpers/reportStats.helper";
 

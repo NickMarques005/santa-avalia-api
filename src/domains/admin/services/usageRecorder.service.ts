@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { UsageHourlyModel } from "../models/usageHourly.model";
+import { updateUsageHourlyForBump } from "../repositories/usageRecorder.repository";
 
 const startOfHour = (at: Date) => {
     const hour = new Date(at);
@@ -9,9 +9,7 @@ const startOfHour = (at: Date) => {
 
 // Nunca lança: métrica de uso não pode derrubar login, requisição nem salvamento de formulário.
 const bump = (update: Record<string, unknown>) => {
-    UsageHourlyModel.updateOne({ hour: startOfHour(new Date()) }, update, { upsert: true })
-        .exec()
-        .catch((err) => console.error("Erro ao registrar uso:", err));
+    updateUsageHourlyForBump(startOfHour(new Date()), update);
 };
 
 export const recordLogin = (uid: string) => bump({ $inc: { logins: 1 }, $addToSet: { activeUids: uid } });

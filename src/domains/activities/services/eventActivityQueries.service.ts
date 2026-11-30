@@ -140,7 +140,7 @@ export const getEventActivityStatsService = async (actorUid: string, eventId: st
 // Linha do tempo de atividade de recursos (EditOverviewResourcePage).
 // Reaproveita EventActivity (scopes de recurso), reshapeado para o
 // contrato ResourceActivityEvent — best-effort: a ação é derivada do
-// sufixo do `kind`, sem uma tabela kind→action dedicada no RDN.
+// sufixo do `kind`, sem uma tabela kind→action dedicada.
 // =====================================================================
 
 const RESOURCE_TIMELINE_SCOPES: EventActivityScope[] = ["project", "form", "discipline", "evaluation", "report"];

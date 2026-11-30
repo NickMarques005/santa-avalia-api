@@ -1,14 +1,12 @@
 import { randomUUID } from "crypto";
 import { BadRequestError, NotFoundError, UnprocessableEntityError } from "@utils/errors";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
-import { FormModel } from "@domains/forms/models/form.model";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { attachmentStorageService } from "@resources/storage/services/attachmentStorage.service";
 import { fileScannerService } from "@resources/storage/services/fileScanner.service";
-import { EvaluationModel } from "../models/evaluation.model";
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import { assertCanViewEvaluation, assertEditable } from "./evaluation.service";
 import { EvaluationAttachment } from "@app-types/features/evaluation/evaluation.types";
-import { IEvaluationAttachment } from "@app-types/models/evaluation.model.types";
+import { IEvaluationAttachment } from "@domains/evaluations/models/evaluation.model.types";
 import {
     MAX_ATTACHMENTS_PER_EVALUATION,
     evaluationAttachmentKey,
@@ -19,6 +17,7 @@ import {
     resolveAttachmentMaxFiles,
     sanitizeAttachmentName,
 } from "../utils/attachments/evaluationAttachment.helper";
+import { findFormForUploadEvaluationAttachment, updateEvaluationForDeleteEvaluationAttachment, updateEvaluationForUploadEvaluationAttachment } from "../repositories/evaluationAttachment.repository";
 
 const toView = (attachment: IEvaluationAttachment): EvaluationAttachment =>
     formatEntityId(attachment, { removeV: true, dateToIso: true, deep: true }) as EvaluationAttachment;
@@ -46,7 +45,7 @@ export const uploadEvaluationAttachmentService = async (
     // Na revisão (apresentação), anexo novo pode entrar: só vale se o novo envio o referenciar (o resto é podado).
     const { found } = await assertEditable(evaluationId, requesterUid, { revision: true });
 
-    const form = await FormModel.findById(found.formId).select("sections").lean();
+    const form = await findFormForUploadEvaluationAttachment(found.formId);
     const question = form ? findFileUploadQuestion(form.sections as { content?: unknown[] }[], input.questionId) : null;
     if (!question) throw new BadRequestError("Questão de envio de arquivo não encontrada neste formulário.");
 
@@ -90,7 +89,7 @@ export const uploadEvaluationAttachmentService = async (
 
     await attachmentStorageService.upload(key, buffer, mimetype);
     try {
-        await EvaluationModel.updateOne({ _id: evaluationId }, { $push: { attachments: attachment } });
+        await updateEvaluationForUploadEvaluationAttachment(evaluationId, attachment);
     } catch (err) {
         await attachmentStorageService.delete(key).catch(() => undefined);
         throw err;
@@ -104,11 +103,7 @@ export const deleteEvaluationAttachmentService = async (evaluationId: string, re
     if (!attachment) throw new NotFoundError("Arquivo não encontrado.");
 
     // Tira do registro e da resposta no mesmo update: nenhuma resposta fica apontando para um arquivo que sumiu.
-    await EvaluationModel.updateOne(
-        { _id: evaluationId },
-        { $pull: { attachments: { id: attachmentId }, "answers.$[a].answer": attachmentId } },
-        { arrayFilters: [{ "a.questionId": attachment.questionId }] },
-    );
+    await updateEvaluationForDeleteEvaluationAttachment(evaluationId, attachmentId, attachment.questionId);
     await attachmentStorageService.delete(evaluationAttachmentKey(evaluationId, attachment)).catch((err) => {
         console.error("(attachments) Falha ao apagar arquivo do storage:", err);
     });

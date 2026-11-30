@@ -2,7 +2,7 @@ import { ReportColorSchema, ReportLogoImageIdSchema } from "./reportAppearanceFi
 import { z } from "zod";
 import { Types } from "mongoose";
 import { REPORT_TABLE_THEME_IDS } from "../constants/reportTableThemes.constants";
-import { REPORT_CONTEXTS, REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES, ReportContext } from "@app-types/models/report.model.types";
+import { REPORT_CONTEXTS, REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES, ReportContext } from "@domains/reports/models/report.model.types";
 import { getReportTypeDefinition } from "../constants/reportCatalog.constants";
 
 const objectIdField = z.string().refine((v) => Types.ObjectId.isValid(v), {
@@ -32,7 +32,7 @@ export const ReportAppearanceDto = z.object({
 });
 
 /**
- * Combinações que o relatório NÃO sabe honrar são recusadas (400) em vez de ignoradas em silêncio (D7.6):
+ * Combinações que o relatório NÃO sabe honrar são recusadas (400) em vez de ignoradas em silêncio:
  *  - tipo que o contexto não oferece (ex.: comparativo de apresentação);
  *  - `dateRange`: recortar avaliações por data quebraria a identidade com o ranking oficial;
  *  - `disciplineId` / `groupBy`: só fazem sentido onde há ranking de vários projetos (catálogo: `hasRanking`).
@@ -79,7 +79,7 @@ export const GenerateReportDto = z
     })
     .superRefine((data, ctx) => {
         refineReportScope(data, ctx);
-        // Filtro mínimo do tipo (RDN Relatórios §2): o projeto, a avaliação ou a origem inteira.
+        // Filtro mínimo do tipo: o projeto, a avaliação ou a origem inteira.
         const requiredKey = getReportTypeDefinition(data.context ?? "event", data.type)?.requiredFilter;
         if (requiredKey && !data.filters[requiredKey]) {
             ctx.addIssue({

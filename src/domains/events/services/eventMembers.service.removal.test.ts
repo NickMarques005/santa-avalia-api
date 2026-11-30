@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * `removeMember`/`leaveEvent` liberam as avaliações de quem saiu (Fase 4a-5) DEPOIS de persistir a saída — com
+ * `removeMember`/`leaveEvent` liberam as avaliações de quem saiu DEPOIS de persistir a saída — com
  * repositórios e efeitos colaterais SUBSTITUÍDOS. A limpeza em si está em evaluatorRemoval.service.test.ts.
  */
 

@@ -4,12 +4,12 @@ import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { GenerateReportDto } from "../dtos/generateReport.dto";
 import { CreateReportShareDto } from "../dtos/reportShare.dto";
 import { generateReportService } from "../services/generateReport.service";
-import { ReportTemplateService } from "@domains/templates/report/services/report-template.service";
+import { ReportTemplateService } from "@domains/templates/report/services/reportTemplate.service";
 import { getReportStatusService, getReportPreviewService, getReportDownloadService, listReportsService, getReportCountsService, deleteReportService } from "../services/reportStatus.service";
 import { createReportShareService, listReportSharesService, revokeReportShareService } from "../services/reportShare.service";
-import { REPORT_LIST_ORIGINS, REPORT_LIST_SORTS, ReportListOrigin, ReportListSort } from "../repositories/report.repository";
+import { REPORT_LIST_ORIGINS, REPORT_LIST_SORTS, ReportListOrigin, ReportListSort } from "../constants/reportList.constants";
 import { REPORT_CATALOG } from "../constants/reportCatalog.constants";
-import { REPORT_FORMATS, REPORT_TYPES, ReportFormatType, ReportType } from "@app-types/models/report.model.types";
+import { REPORT_FORMATS, REPORT_TYPES, ReportFormatType, ReportType } from "@domains/reports/models/report.model.types";
 
 const parsePageLimit = (req: Request) => {
     const page = Math.max(1, Number(req.query.page ?? 1) || 1);
@@ -29,7 +29,7 @@ const isReportListOrigin = (value: unknown): value is ReportListOrigin =>
 const isReportListSort = (value: unknown): value is ReportListSort =>
     typeof value === "string" && (REPORT_LIST_SORTS as readonly string[]).includes(value);
 
-/** Mounted em /reports (flat) — RDN Relatórios §12. */
+/** Mounted em /reports (flat). */
 export const reportController = {
     generate: asyncHandler(async (req: Request, res: Response) => {
         const dto = GenerateReportDto.parse(req.body);

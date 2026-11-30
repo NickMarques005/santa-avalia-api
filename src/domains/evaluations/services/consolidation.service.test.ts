@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Consolidação (Fase 4b) com o repositório SUBSTITUÍDO: prova o que o serviço faz com os dados — montagem do cálculo,
+ * Consolidação com o repositório SUBSTITUÍDO: prova o que o serviço faz com os dados — montagem do cálculo,
  * cache `project_results` (defasado ⇒ recalcula; `expectedStaleAt`), varredura do loop de manutenção e as 3 leituras.
  * O motor em si (médias, outliers, pesos, ranking) é testado à parte em `consolidation.helper.test.ts`.
  */

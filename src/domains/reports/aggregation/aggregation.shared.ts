@@ -4,12 +4,12 @@ import type { FilterQuery } from "mongoose";
 import { evaluatorKeyOf } from "@domains/evaluations/utils/evaluatorIdentity.helper";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { FormModel } from "@domains/forms/models/form.model";
-import { DisciplineModel } from "@domains/discipline/models/discipline.model";
+import { DisciplineModel } from "@domains/disciplines/models/discipline.model";
 import { findEvaluatorNames } from "@domains/evaluations/repositories/projectResult.repository";
 import { resolveGradeMode, resolveMaxScore } from "@domains/evaluations/utils/scoring/gradeMode.helper";
-import type { IFormSection } from "@app-types/models/form.model.types";
-import type { IEvaluation, IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
-import { ReportContext, ReportDocument } from "@app-types/models/report.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
+import type { IEvaluation, IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
+import { ReportContext, ReportDocument } from "@domains/reports/models/report.model.types";
 import { NotFoundError } from "@utils/errors";
 import { ReportSection } from "../documents/reportDocument.types";
 import { DisciplineRef, FormReference, makeEvaluatorLabeler, mean, resolveFormReference } from "../helpers/reportStats.helper";
@@ -18,7 +18,7 @@ import { EffectiveEvaluationRow, validEvaluationsByProject } from "../blocks/sha
 import { CriteriaForm } from "../blocks/shared/projectsScope.blocks";
 import { averageSectionScores } from "../blocks/shared/sectionAverages.helper";
 import { toEvaluationTimerView } from "@domains/evaluations/utils/evaluationTimer.helper";
-import type { IEvaluationTimer } from "@app-types/models/evaluation.model.types";
+import type { IEvaluationTimer } from "@domains/evaluations/models/evaluation.model.types";
 
 export const oid = (id: unknown) => new Types.ObjectId(String(id));
 

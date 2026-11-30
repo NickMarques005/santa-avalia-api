@@ -1,11 +1,10 @@
 /**
- * Revisão do formulário PUBLICADO (PLANO_REVISAO_FORM_EM_ANDAMENTO, R1/R3). O form continua `published` o tempo todo
+ * Revisão do formulário PUBLICADO. O form continua `published` o tempo todo
  * (a regra "form publicado → projeto publicado" fica intacta); a edição acontece num rascunho paralelo
  * (`revisionDraft`, editado pelo Yjs + PATCH de pontuação/configurações) e só vai ao ar em `publish`, numa troca
  * atômica. Os avaliadores seguem na versão publicada até lá (ou ficam pausados, se a organização escolher).
  */
 import { Types } from "mongoose";
-import { FormModel } from "../models/form.model";
 import { normalizeFormSettings } from "../helpers/normalizeFormSettings";
 import { referenceSectionImages, syncSectionImages } from "../helpers/syncSectionImages.helper";
 import {
@@ -15,8 +14,8 @@ import {
     type FormRevisionClassification,
     type RevisionFormSide,
 } from "../helpers/formRevisionClassifier.helper";
-import { assertFormPublishable, fmt, notifyFormChange } from "./form.services";
-import { releaseFormRevision } from "./formRevisionRelease";
+import { assertFormPublishable, fmt, notifyFormChange } from "./form.service";
+import { releaseFormRevision } from "./formRevisionRelease.service";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import {
     emitEvaluationUpdate,
@@ -34,8 +33,9 @@ import { DEFAULT_FORM_SETTINGS } from "../helpers/defaultFormSettings";
 import { normalizeFormSections } from "../helpers/normalizeFormContent.helper";
 import { canEditForm } from "../helpers/canEditForm.helper";
 import type { Form } from "@app-types/features/form/form.types";
-import type { IFormScoringConfig, IFormSection, IFormSettings } from "@app-types/models/form.model.types";
+import type { IFormScoringConfig, IFormSection, IFormSettings } from "@domains/forms/models/form.model.types";
 import type { EventResourceSubType } from "@app-types/features/event/event.socket.types";
+import { findFormForForm, updateFormForOpenFormRevision, updateFormForPublishFormRevision, updateFormForUpdateFormRevisionDraft } from "../repositories/formRevision.repository";
 
 export type NewQuestionsPolicy = "not_applicable" | "reopen";
 
@@ -55,7 +55,7 @@ type LoadedForm = Awaited<ReturnType<typeof loadForm>>;
 /** Form com o rascunho (que é `select: false`). 404 se não for deste evento, ou da biblioteca de quem não o edita. */
 const loadForm = async (formId: string, scope: FormRevisionScope) => {
     if (!Types.ObjectId.isValid(formId)) throw new NotFoundError("Formulário não encontrado.");
-    const form = await FormModel.findById(formId).select("+revisionDraft").lean();
+    const form = await findFormForForm(formId);
     if (!form || form.isDeleted || form.type !== scope.kind) throw new NotFoundError("Formulário não encontrado.");
     if (scope.kind === "event" && String(form.eventId) !== String(scope.eventId)) {
         throw new NotFoundError("Formulário não encontrado.");
@@ -181,16 +181,7 @@ export const openFormRevisionService = async (
     // Pausa só existe no evento (form da biblioteca não tem avaliações).
     const pauseResponses = scope.kind === "event" && input.pauseResponses === true;
 
-    const opened = await FormModel.findOneAndUpdate(
-        { _id: formId, status: "published", revisionState: null },
-        {
-            $set: {
-                revisionState: { startedAt: new Date(), startedById, pauseResponses },
-                revisionDraft: { sections: draftSections, scoring: form.scoring ?? undefined, settings: form.settings ?? undefined },
-            },
-        },
-        { new: true },
-    ).lean();
+    const opened = await updateFormForOpenFormRevision(formId, startedById, pauseResponses, draftSections, form.scoring, form.settings);
     if (!opened) {
         await syncSectionImages([], draftSections); // perdeu a corrida: devolve as referências que acabou de criar
         throw new ConflictError("Já existe uma revisão aberta deste formulário.", "FORM_REVISION_ALREADY_OPEN");
@@ -255,9 +246,7 @@ export const updateFormRevisionDraftService = async (
     }
     if (Object.keys(set).length === 0) throw new BadRequestError("Nada para atualizar no rascunho.");
 
-    const updated = await FormModel.findOneAndUpdate({ _id: formId, revisionState: { $ne: null } }, { $set: set }, { new: true })
-        .select("+revisionDraft")
-        .lean();
+    const updated = await updateFormForUpdateFormRevisionDraft(formId, set);
     if (!updated?.revisionDraft) throw new ConflictError("Não há revisão aberta deste formulário.", "FORM_REVISION_NOT_OPEN");
     // Os outros editores da revisão buscam o rascunho de novo (GET …/revision) e aplicam o que mudou.
     emitForm(formOut(updated), uid, "form_revision_draft_updated");
@@ -348,21 +337,7 @@ export const publishFormRevisionService = async (
 
     // 2) Troca atômica: só quem ainda encontra a revisão aberta publica.
     const updatedBy = await resolveUserObjectId(uid);
-    const switched = await FormModel.findOneAndUpdate(
-        { _id: formId, revisionState: { $ne: null } },
-        {
-            $set: {
-                sections: draftSide(form, draft).sections,
-                scoring: draft.scoring,
-                settings: draft.settings,
-                revisionState: null,
-                revisionDraft: null,
-                updatedBy,
-            },
-            $inc: { revision: 1 },
-        },
-        { new: true },
-    ).lean();
+    const switched = await updateFormForPublishFormRevision(formId, draftSide(form, draft), draft.scoring, draft.settings, updatedBy);
     if (!switched) {
         setFormDocReadOnly(formId, false);
         throw new ConflictError("A revisão foi fechada por outra pessoa enquanto era publicada.", "FORM_REVISION_NOT_OPEN");

@@ -1,4 +1,4 @@
-import { ITask, TaskDocument } from "@app-types/models/task.model";
+import { ITask, TaskDocument } from "@domains/tasks/models/task.model.types";
 import { TaskPriorityFilterValue, TaskSortValue, TaskStatusFilterValue } from "@app-types/features/task/task.query.types";
 import { FilterQuery, Query, Types } from "mongoose";
 import { TaskModel } from "../models/task.model";
@@ -170,7 +170,7 @@ export const countAssignedTasks = (opts: AssignedListOpts) =>
   TaskModel.countDocuments(buildAssignedQuery(opts)).exec();
 
 /**
- * Conjunto-base "tarefas do usuário" (RDN §0.7): pessoais criadas por ele OU
+ * Conjunto-base "tarefas do usuário": pessoais criadas por ele OU
  * de evento/projeto onde ele é assignee. Usado por /tasks/urgent e
  * /tasks/overview-summary. Cap de 300 candidatas ativas — generoso para a
  * escala desta aplicação (ferramenta acadêmica, não SaaS de larga escala).
@@ -208,7 +208,7 @@ export type TasksOverviewCounts = {
   totalPrevPeriodCount: number;
 };
 
-/** Contagens cruas para TasksOverviewSummary — cálculo de taxas/heurísticas fica no service (RDN §0.7-0.9, "primeira versão"). */
+/** Contagens cruas para TasksOverviewSummary — cálculo de taxas/heurísticas fica no service. */
 export const getTasksOverviewCounts = async (actorObjectId: string): Promise<TasksOverviewCounts> => {
   const base = userTasksBaseFilter(actorObjectId);
   const now = new Date();

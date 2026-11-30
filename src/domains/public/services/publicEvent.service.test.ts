@@ -28,7 +28,7 @@ vi.mock("../repositories/publicProject.repository", () => ({
   findEventIdsWithPublicProjects: mocks.findEventIdsWithPublicProjects,
   findPublicProjectPreviewsByEventIds: mocks.findPublicProjectPreviewsByEventIds,
 }));
-vi.mock("@domains/discipline/repositories/discipline.repository", () => ({
+vi.mock("@domains/disciplines/repositories/discipline.repository", () => ({
   countDisciplines: mocks.countDisciplines,
   findDisciplines: mocks.findDisciplines,
 }));

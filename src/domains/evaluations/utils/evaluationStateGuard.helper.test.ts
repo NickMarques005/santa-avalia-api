@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EVALUATION_STATUSES, EVALUATION_TERMINAL_STATUSES } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_STATUSES, EVALUATION_TERMINAL_STATUSES } from "@domains/evaluations/models/evaluation.model.types";
 import { getEvaluationEditBlock } from "./evaluationStateGuard.helper";
 
 describe("getEvaluationEditBlock", () => {

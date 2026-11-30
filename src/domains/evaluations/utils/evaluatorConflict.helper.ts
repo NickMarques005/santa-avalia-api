@@ -1,5 +1,5 @@
 /**
- * Conflito de interesse (Fase 4a-5): o avaliador é integrante do grupo do projeto que avaliaria. `groupMembers`
+ * Conflito de interesse: o avaliador é integrante do grupo do projeto que avaliaria. `groupMembers`
  * guarda e-mail/RA, não `userId` — o casamento é pelo e-mail (sem distinção de caixa nem de espaços nas pontas).
  * Funções PURAS; as consultas ao Mongo ficam em `services/evaluatorConflict.service.ts`.
  */

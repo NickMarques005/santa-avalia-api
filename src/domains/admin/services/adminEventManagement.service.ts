@@ -10,8 +10,8 @@ import {
   softDeleteAdminEventsByIds,
   getEventManagementStats as getEventManagementStatsRepo,
 } from "../repositories/adminEventManagement.repository";
-import { mapToAdminEventItems } from "../helpers/adminEvent.helpers";
-import { calcSkip, clampLimit } from "../helpers/adminUser.helpers";
+import { mapToAdminEventItems } from "../helpers/adminEvent.helper";
+import { calcSkip, clampLimit } from "../helpers/adminUser.helper";
 import {
   ADMIN_EVENT_DEFAULT_PAGE_LIMIT,
   ADMIN_EVENT_MAX_PAGE_LIMIT,

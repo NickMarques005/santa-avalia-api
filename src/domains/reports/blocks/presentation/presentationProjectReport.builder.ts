@@ -25,7 +25,7 @@ export interface PresentationProjectReportInput {
     disciplineNames: string[];
     /** Projetos com nota na apresentação — o "de N" da posição. */
     rankedCount: number;
-    /** Formulários com avaliações enviadas, por avaliador (nomes sempre visíveis — D4). */
+    /** Formulários com avaliações enviadas, por avaliador (nomes sempre visíveis). */
     forms: ProjectFormsView;
     /** Médias da apresentação e das disciplinas do projeto, em percentual. */
     averages: AverageReference[];

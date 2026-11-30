@@ -5,7 +5,7 @@ import { requireEventNotArchived } from "@middlewares/requireEventNotArchived.mi
 import { externalInviteController } from "../controllers/externalInvite.controller";
 
 /**
- * Convites de avaliador externo (magic link) — gestão. Ver docs/plans/PLANO_AVALIADOR_EXTERNO.md (X2).
+ * Convites de avaliador externo (magic link) — gestão.
  *  - `eventExternalInviteRouter`        mounted em /events/:eventId/external-invites (gestão de avaliações)
  *  - `presentationExternalInviteRouter` mounted em /presentations/:id/external-invites (acesso "manage" checado no serviço)
  * O bloqueio pós-encerramento fica no serviço (vale igual para os dois contextos).

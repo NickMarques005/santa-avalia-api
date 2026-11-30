@@ -3,13 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { listEvaluations, listReports } = vi.hoisted(() => ({ listEvaluations: vi.fn(), listReports: vi.fn() }));
 
 vi.mock("@domains/projects/models/project.model", () => ({ ProjectModel: {} }));
-vi.mock("@domains/discipline/models/discipline.model", () => ({ DisciplineModel: {} }));
+vi.mock("@domains/disciplines/models/discipline.model", () => ({ DisciplineModel: {} }));
 vi.mock("@domains/forms/models/form.model", () => ({ FormModel: {} }));
 vi.mock("@domains/evaluations/models/evaluation.model", () => ({ EvaluationModel: {} }));
 vi.mock("@domains/reports/models/report.model", () => ({ ReportModel: {} }));
 vi.mock("@domains/projects/services/project.service", () => ({ ProjectService: { listProjectsService: vi.fn().mockResolvedValue({ items: [], total: 0 }) } }));
-vi.mock("@domains/discipline/services/discipline.services", () => ({ DisciplineService: { listDisciplinesService: vi.fn().mockResolvedValue({ items: [], total: 0 }) } }));
-vi.mock("@domains/forms/services/form.services", () => ({ FormService: { listFormsService: vi.fn().mockResolvedValue({ items: [], total: 0 }) } }));
+vi.mock("@domains/disciplines/services/discipline.service", () => ({ DisciplineService: { listDisciplinesService: vi.fn().mockResolvedValue({ items: [], total: 0 }) } }));
+vi.mock("@domains/forms/services/form.service", () => ({ FormService: { listFormsService: vi.fn().mockResolvedValue({ items: [], total: 0 }) } }));
 vi.mock("@domains/evaluations/services/evaluation.service", () => ({ listEventEvaluationsForManagementService: listEvaluations }));
 vi.mock("@domains/reports/services/reportStatus.service", () => ({ listEventReportsForOverviewService: listReports }));
 

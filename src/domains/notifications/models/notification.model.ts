@@ -1,8 +1,5 @@
-import {
-  INotification,
-  NotificationDocument,
-} from "@app-types/models/notification.model.types";
-import { Schema, model, Types, Model } from "mongoose";
+import { NotificationDocument } from "@domains/notifications/models/notification.model.types";
+import { Schema, model, Model } from "mongoose";
 
 const BaseNotificationContentSchema = {
   redirectTo: { type: String },
@@ -142,8 +139,7 @@ const ContentSchemaMap = {
   event_entry_request: EventEntryRequestContentSchema,
   // "task" existe em NotificationType/NotificationContentMap desde a etapa de
   // Tasks, mas faltava aqui — sem isso, `type:"task"` falha a validação de
-  // enum do schema e a notificação de designação de tarefa nunca persistia
-  // (bug pré-existente, corrigido de passagem ao ligar Activity em notificações).
+  // enum do schema e a notificação de designação de tarefa nunca persistia.
   task: TaskContentSchema,
   presentation: PresentationContentSchema,
 };

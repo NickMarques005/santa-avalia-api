@@ -1,5 +1,5 @@
 import { Job } from "bullmq";
-import { deleteExpiredInvitations } from "@domains/event-invitations/repositories/eventInvitation.repository";
+import { deleteExpiredInvitations } from "@domains/eventInvitations/repositories/eventInvitation.repository";
 
 export const cleanupExpiredEventInvitationsProcessor = async (_job: Job) => {
   const result = await deleteExpiredInvitations();

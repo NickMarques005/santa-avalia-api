@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Tarefas principais do evento (checklist) com as fontes SUBSTITUÍDAS. Fase 5: `responses` (≥1 avaliação enviada) e
- * `report` (≥1 relatório gerado) deixaram de ser `false` fixo; `closed` ganha a conquista ao encerrar; o guard barato
+ * Tarefas principais do evento (checklist) com as fontes SUBSTITUÍDAS: `responses` (≥1 avaliação enviada) e
+ * `report` (≥1 relatório gerado) vêm das fontes reais; `closed` ganha a conquista ao encerrar; o guard barato
  * evita recalcular tudo a cada avaliação enviada.
  */
 

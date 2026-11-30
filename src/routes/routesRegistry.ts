@@ -15,8 +15,8 @@ import userRoutes from "@domains/users/routes/public/user.routes";
 import evaluationRoutes from "@domains/evaluations/routes/evaluation.routes";
 import eventRoutes from "@domains/events/routes/event.routes";
 import formRoutes from "@domains/forms/routes/form.routes";
-import storageRoutes from "@domains/storage/storage.routes";
-import templateRoutes from "@domains/templates/template.routes";
+import storageRoutes from "@domains/storage/routes/storage.routes";
+import templateRoutes from "@domains/templates/routes/template.routes";
 import reportRoutes from "@domains/reports/routes/report.routes";
 import reportPublicRoutes from "../routes/public/report.public.routes";
 import eventPublicRoutes from "../routes/public/event.public.routes";
@@ -46,7 +46,7 @@ import taskRoutes from "@domains/tasks/routes/task.routes";
 import activityRoutes from "@domains/activities/routes/activity.routes";
 
 // Dev tools
-import mailPreviewRoutes from "@domains/mail/mail-preview/routes/mailPreview.route";
+import mailPreviewRoutes from "@domains/mail/mailPreview/routes/mailPreview.routes";
 
 // Exporta um array com objetos de rota
 export const routesRegistry: {
@@ -76,7 +76,7 @@ export const routesRegistry: {
   { path: "/activities", router: activityRoutes, label: "Atividades" },
   { path: "/search", router: searchRoutes, label: "Busca global (logado)" },
   { path: "/home", router: homeRoutes, label: "Home do usuário" },
-  // Sem auth — magic link público (RDN Relatórios §10). TEM que vir ANTES de
+  // Sem auth — magic link público. TEM que vir ANTES de
   // "/reports": esse router aplica `isAuthenticatedMiddleware` em tudo que
   // casa com o prefixo, então montado depois ele devolveria 401 pra qualquer
   // visitante anônimo antes de chegar aqui.

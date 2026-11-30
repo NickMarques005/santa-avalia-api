@@ -33,7 +33,7 @@ export interface EventRegistrationSettings {
 export interface EventEvaluationSettings {
   anonymous?: boolean; // avaliações anônimas
   feedbackVisibleToPublic?: boolean; // se usuários veem feedback
-  // RDN Sessões do Evento §7 — default "free". Só editável em draft.
+  // Default "free". Só editável em draft.
   sessionMode?: "assigned" | "free";
   // Método de consolidação entre avaliadores — vale para todos os formulários do evento.
   consolidationMethod?: "simpleMean" | "weightedMean";
@@ -95,10 +95,10 @@ export interface EventCollaborationSettings {
   };
 }
 
-/** relatórios — RDN Relatórios §5.1/§7 (tema mínimo, sem ReportTheme próprio) */
+/** Relatórios (tema mínimo, sem ReportTheme próprio). */
 export interface EventReportsSettings {
   // avaliador sem canGenerateReports ainda pode gerar relatório "evaluation"
-  // da própria avaliação, sempre efêmero (RDN §5.1).
+  // da própria avaliação, sempre efêmero.
   allowEvaluatorSelfReports?: boolean;
   appearance?: {
     primaryColor?: string | null;

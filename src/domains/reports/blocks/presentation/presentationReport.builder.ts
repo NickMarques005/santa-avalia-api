@@ -42,7 +42,7 @@ export interface PresentationReportInput {
     /** Avaliações enviadas, com a nota na escala da apresentação. */
     evaluationRecords: ScopeEvaluationRecord[];
     evaluationRows: EvaluationCountRow[];
-    /** Nomes sempre visíveis: a apresentação não tem anonimato (D4). */
+    /** Nomes sempre visíveis: a apresentação não tem anonimato. */
     evaluatorNames: Map<string, string | null>;
     topN: number;
     /** Só é carregado quando o bloco `evaluation_time` foi pedido. */

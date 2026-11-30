@@ -1,5 +1,5 @@
 import { FormModel } from "@domains/forms/models/form.model";
-import type { IPresentationSettings } from "@app-types/models/presentation.model.types";
+import type { IPresentationSettings } from "@domains/presentations/models/presentation.model.types";
 
 export const DEFAULT_PRESENTATION_MAX_GRADE = 10;
 

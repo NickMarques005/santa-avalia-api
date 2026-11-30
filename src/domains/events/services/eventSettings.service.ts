@@ -4,7 +4,7 @@ import * as userRepo from "../../users/repositories/user.repository";
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
 import { AcademicEvent } from "@app-types/features/event/event.types";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { EVENT_ROLE_PERMISSIONS } from "@app-types/features/event/event.permissions.types";
 import { expandPermissionPreset } from "../helpers/defaultEventPermissions";
 import { UpdateEventSettingsInput } from "../dtos/eventSettings.dto";
@@ -70,7 +70,7 @@ export const updateEventSettings = async (
     }
   }
 
-  // RDN Sessões do Evento §7 — sessionMode trava junto com isPublished
+  // `sessionMode` trava junto com isPublished
   // (mesma regra do período). Só esse campo é travado, o resto de
   // `evaluation` continua livre mesmo publicado.
   if (dto.evaluation?.sessionMode !== undefined && (event as any).isPublished === true) {
@@ -79,7 +79,7 @@ export const updateEventSettings = async (
     );
   }
 
-  // Fase 1.D — o método de consolidação e o limite de outlier definem COMO a nota final é calculada:
+  // O método de consolidação e o limite de outlier definem COMO a nota final é calculada:
   // mudar depois de publicado (com avaliações a caminho) alteraria o resultado de quem já foi avaliado.
   // Só bloqueia quando o valor realmente muda (reenviar o mesmo valor é inofensivo).
   if ((event as any).isPublished === true) {

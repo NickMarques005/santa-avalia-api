@@ -3,7 +3,7 @@ import * as userRepo from "../../users/repositories/user.repository";
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
 import { AcademicEvent } from "@app-types/features/event/event.types";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { NotificationService } from "@domains/notifications/services/notification.service";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 import { countDistinctActiveActors } from "@domains/activities/repositories/eventActivity.repository";

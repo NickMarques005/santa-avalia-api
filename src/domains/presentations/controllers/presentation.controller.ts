@@ -27,9 +27,9 @@ import {
   setPresentationDisciplineProjectsService,
   updatePresentationDisciplineService,
 } from "../services/presentationDisciplines.service";
-import { CreateManyDisciplinesDto, UpdateDisciplineDto } from "@domains/discipline/dtos/discipline.dto";
-import { LinkPresentationFormsDto, SetPresentationDisciplineProjectsDto, SyncPresentationFormsDto } from "../dtos/presentation-project.dto";
-import { linkFormToPresentationProjectsService, syncPresentationFormsService } from "../services/presentation-project.service";
+import { CreateManyDisciplinesDto, UpdateDisciplineDto } from "@domains/disciplines/dtos/discipline.dto";
+import { LinkPresentationFormsDto, SetPresentationDisciplineProjectsDto, SyncPresentationFormsDto } from "../dtos/presentationProject.dto";
+import { linkFormToPresentationProjectsService, syncPresentationFormsService } from "../services/presentationProject.service";
 import {
   AddParticipantDto,
   CreatePresentationDto,

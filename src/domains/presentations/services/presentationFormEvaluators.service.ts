@@ -1,12 +1,12 @@
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { PresentationProjectModel } from "../models/presentation-project.model";
 import { loadPresentationForActor } from "../helpers/presentationAccess.helper";
 import { listOpenFormPairs } from "../helpers/presentationOpenForms.helper";
 import { emitPresentationChanged } from "../helpers/presentationSocket.helper";
 import { materializePresentationEvaluations } from "./presentationEvaluations.service";
-import type { IPresentation } from "@app-types/models/presentation.model.types";
+import type { IPresentation } from "@domains/presentations/models/presentation.model.types";
+import { existsEvaluationForClaimPresentationForm, findEvaluationForClaimPresentationForm, findEvaluationForReleasePresentationClaim, findEvaluationsForOpenPresentationForms, findEvaluationsForSetPresentationFormEvaluators, findPresentationProjectForPair, findPresentationProjectsForOpenPresentationForms, updatePresentationProjectForClaimPresentationForm, updatePresentationProjectForReleasePresentationClaim, updatePresentationProjectForSetPresentationFormEvaluators, updatePresentationProjectForSetPresentationFormEvaluators2 } from "../repositories/presentationFormEvaluators.repository";
+import { deleteEvaluationForReleasePresentationClaim, deleteEvaluationsForSetPresentationFormEvaluators } from "../../evaluations/repositories/evaluation.repository";
 
 /**
  * Quem avalia cada formulário do projeto. Regra da apresentação: o vínculo projeto×form normalmente é de UMA pessoa.
@@ -24,13 +24,7 @@ const participantIdsOf = (doc: IPresentation) =>
 
 const loadPair = async (presentationId: string, projectId: string, formId: string) => {
   if (!Types.ObjectId.isValid(projectId) || !Types.ObjectId.isValid(formId)) throw new BadRequestError("ID inválido.");
-  const project = await PresentationProjectModel.findOne({
-    _id: new Types.ObjectId(projectId),
-    presentationId: new Types.ObjectId(presentationId),
-  })
-    .select("formIds formEvaluators")
-    .lean()
-    .exec();
+  const project = await findPresentationProjectForPair(projectId, presentationId);
   if (!project) throw new NotFoundError("Projeto não encontrado.");
   if (!(project.formIds ?? []).some((id) => String(id) === formId)) {
     throw new NotFoundError("Formulário não vinculado a este projeto.");
@@ -66,25 +60,19 @@ export const setPresentationFormEvaluatorsService = async (
 
   if (isLive) {
     // Quem sai da lista perde a avaliação — só se ainda não começou (nada de apagar respostas).
-    const existing = await EvaluationModel.find({ ...pairFilter(presentationId, projectId, formId), evaluatorId: { $ne: null } })
-      .select("evaluatorId status answers submittedAt")
-      .lean()
-      .exec();
+    const existing = await findEvaluationsForSetPresentationFormEvaluators(pairFilter(presentationId, projectId, formId));
     const removed = existing.filter((row) => !ids.includes(String(row.evaluatorId)));
     if (removed.some((row) => !isUntouched(row))) {
       throw new ConflictError("Quem já começou ou enviou a avaliação não pode ser tirado deste formulário.");
     }
-    if (removed.length) await EvaluationModel.deleteMany({ _id: { $in: removed.map((row) => row._id) } }).exec();
+    if (removed.length) await deleteEvaluationsForSetPresentationFormEvaluators(removed);
   }
 
   const projectOid = new Types.ObjectId(projectId);
   const formOid = new Types.ObjectId(formId);
-  await PresentationProjectModel.updateOne({ _id: projectOid }, { $pull: { formEvaluators: { formId: formOid } } }).exec();
+  await updatePresentationProjectForSetPresentationFormEvaluators(projectOid, formOid);
   if (ids.length) {
-    await PresentationProjectModel.updateOne(
-      { _id: projectOid },
-      { $push: { formEvaluators: { formId: formOid, evaluatorIds: ids.map((id) => new Types.ObjectId(id)), claimed: false } } },
-    ).exec();
+    await updatePresentationProjectForSetPresentationFormEvaluators2(projectOid, formOid, ids);
   }
 
   if (isLive) {
@@ -110,21 +98,15 @@ export const claimPresentationFormService = async (uid: string, presentationId: 
   if (sequential && !released) throw new ConflictError("Ainda não é a vez deste projeto.");
 
   const { entry } = await loadPair(presentationId, projectId, formId);
-  const occupied = entry || (await EvaluationModel.exists(pairFilter(presentationId, projectId, formId)));
+  const occupied = entry || (await existsEvaluationForClaimPresentationForm(pairFilter(presentationId, projectId, formId)));
   if (occupied) throw new ConflictError("Este formulário já tem avaliador.");
 
   const formOid = new Types.ObjectId(formId);
-  const { modifiedCount } = await PresentationProjectModel.updateOne(
-    { _id: new Types.ObjectId(projectId), "formEvaluators.formId": { $ne: formOid } },
-    { $push: { formEvaluators: { formId: formOid, evaluatorIds: [new Types.ObjectId(userId)], claimed: true } } },
-  ).exec();
+  const { modifiedCount } = await updatePresentationProjectForClaimPresentationForm(projectId, formOid, userId);
   if (modifiedCount === 0) throw new ConflictError("Alguém pegou este formulário agora há pouco.");
 
   await materializePresentationEvaluations(presentationId, { projectId, formId, evaluatorIds: [userId] });
-  const evaluation = await EvaluationModel.findOne({ ...pairFilter(presentationId, projectId, formId), evaluatorId: new Types.ObjectId(userId) })
-    .select("_id")
-    .lean()
-    .exec();
+  const evaluation = await findEvaluationForClaimPresentationForm(pairFilter(presentationId, projectId, formId), userId);
   emitPresentationChanged(presentationId, "evaluation");
   return { evaluationId: evaluation ? String(evaluation._id) : null, projectId, formId };
 };
@@ -135,14 +117,7 @@ export const releasePresentationClaimService = async (uid: string, presentationI
   const { doc, userId } = await loadPresentationForActor(uid, presentationId, "view");
   if (doc.status !== "in_progress") throw new ConflictError("A apresentação não está em andamento.");
 
-  const evaluation = await EvaluationModel.findOne({
-    _id: new Types.ObjectId(evaluationId),
-    presentationId: new Types.ObjectId(presentationId),
-    discarded: { $ne: true },
-  })
-    .select("projectId formId evaluatorId status")
-    .lean()
-    .exec();
+  const evaluation = await findEvaluationForReleasePresentationClaim(evaluationId, presentationId);
   if (!evaluation) throw new NotFoundError("Avaliação não encontrada.");
   if (String(evaluation.evaluatorId ?? "") !== userId) throw new ForbiddenError("Só quem pegou o formulário pode desistir dele.");
   if (evaluation.status === "completed") throw new ConflictError("A avaliação já foi enviada.");
@@ -152,11 +127,8 @@ export const releasePresentationClaimService = async (uid: string, presentationI
   const { entry } = await loadPair(presentationId, projectId, formId);
   if (!entry?.claimed) throw new ConflictError("Este formulário foi designado pela gestão — não dá para desistir dele.");
 
-  await EvaluationModel.deleteOne({ _id: evaluation._id }).exec();
-  await PresentationProjectModel.updateOne(
-    { _id: new Types.ObjectId(projectId) },
-    { $pull: { formEvaluators: { formId: new Types.ObjectId(formId) } } },
-  ).exec();
+  await deleteEvaluationForReleasePresentationClaim(evaluation._id);
+  await updatePresentationProjectForReleasePresentationClaim(projectId, formId);
   emitPresentationChanged(presentationId, "evaluation");
   return { projectId, formId };
 };
@@ -170,12 +142,8 @@ export const listOpenPresentationFormsService = async (
   const { doc } = await loadPresentationForActor(uid, presentationId, "view");
   const presentationOid = new Types.ObjectId(presentationId);
   const [projects, evaluations] = await Promise.all([
-    PresentationProjectModel.find({ presentationId: presentationOid })
-      .sort({ createdAt: -1, _id: -1 })
-      .select("formIds formEvaluators")
-      .lean()
-      .exec(),
-    EvaluationModel.find({ presentationId: presentationOid, discarded: { $ne: true } }).select("projectId formId").lean().exec(),
+    findPresentationProjectsForOpenPresentationForms(presentationOid),
+    findEvaluationsForOpenPresentationForms(presentationOid),
   ]);
 
   const pairs = doc.status === "in_progress" ? listOpenFormPairs(projects, evaluations) : [];

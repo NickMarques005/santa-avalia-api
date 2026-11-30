@@ -1,11 +1,11 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
-import { FormService } from "../services/form.services";
+import { FormService } from "../services/form.service";
 import { getFormVideoPlayback } from "../services/formVideoPlayback.service";
-import { FormTemplateService } from "@domains/templates/form/services/form-template.service";
+import { FormTemplateService } from "@domains/templates/form/services/formTemplate.service";
 import { BulkFormIdsDto, CreateFormDto, DuplicateFormDto, FromOwnFormDto, UpdateFormDto } from "../dtos/form.dto";
-import { ApplyFormTemplateDto, UseFormTemplateDto } from "@domains/templates/form/dtos/form-template.dto";
+import { ApplyFormTemplateDto, UseFormTemplateDto } from "@domains/templates/form/dtos/formTemplate.dto";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
 import { parseIdsFilter } from "@utils/helpers/parse/query/parseIdsFilter.helper";
 

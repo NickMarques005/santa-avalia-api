@@ -4,7 +4,8 @@ import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { adminDashboardService } from "../services/adminDashboard.service";
 import { DashboardPeriodQuerySchema } from "../dtos/request/adminDashboard.dto";
 
-const send = (res: Response, message: string, data: unknown) => handleSuccess({ res, message, data });
+const send = (res: Response, message: string, data: unknown) =>
+  handleSuccess({ res, message, data });
 
 export const adminDashboardController = {
   getStats: asyncHandler(async (_req: Request, res: Response) =>
@@ -13,27 +14,51 @@ export const adminDashboardController = {
 
   getEvaluationsTimeline: asyncHandler(async (req: Request, res: Response) => {
     const { period } = DashboardPeriodQuerySchema.parse(req.query);
-    return send(res, "Atividade de avaliações.", await adminDashboardService.getEvaluationsTimeline(period));
+    return send(
+      res,
+      "Atividade de avaliações.",
+      await adminDashboardService.getEvaluationsTimeline(period),
+    );
   }),
 
   getUserActivity: asyncHandler(async (req: Request, res: Response) => {
     const { period } = DashboardPeriodQuerySchema.parse(req.query);
-    return send(res, "Atividade de usuários.", await adminDashboardService.getUserActivity(period));
+    return send(
+      res,
+      "Atividade de usuários.",
+      await adminDashboardService.getUserActivity(period),
+    );
   }),
 
   getFormsActivity: asyncHandler(async (_req: Request, res: Response) =>
-    send(res, "Atividade de formulários.", await adminDashboardService.getFormsActivity()),
+    send(
+      res,
+      "Atividade de formulários.",
+      await adminDashboardService.getFormsActivity(),
+    ),
   ),
 
   getPendingProjects: asyncHandler(async (_req: Request, res: Response) =>
-    send(res, "Projetos pendentes.", await adminDashboardService.getPendingProjects()),
+    send(
+      res,
+      "Projetos pendentes.",
+      await adminDashboardService.getPendingProjects(),
+    ),
   ),
 
   getEventsAttention: asyncHandler(async (_req: Request, res: Response) =>
-    send(res, "Eventos que precisam de atenção.", await adminDashboardService.getEventsAttention()),
+    send(
+      res,
+      "Eventos que precisam de atenção.",
+      await adminDashboardService.getEventsAttention(),
+    ),
   ),
 
   getReportsOverview: asyncHandler(async (_req: Request, res: Response) =>
-    send(res, "Visão geral de relatórios.", await adminDashboardService.getReportsOverview()),
+    send(
+      res,
+      "Visão geral de relatórios.",
+      await adminDashboardService.getReportsOverview(),
+    ),
   ),
 };

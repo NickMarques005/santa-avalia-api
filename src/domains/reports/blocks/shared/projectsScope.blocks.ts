@@ -54,7 +54,7 @@ export const rankingTable = (view: ScopeView, extension?: RankingExtension) => {
     return { columns, toRow };
 };
 
-/** Tabelas do ranking: uma só, ou uma por disciplina com a posição DENTRO da disciplina (`groupBy: "discipline"`, D7.6). */
+/** Tabelas do ranking: uma só, ou uma por disciplina com a posição DENTRO da disciplina (`groupBy: "discipline"`). */
 export const rankingParts = (view: ScopeView, extension?: RankingExtension): ReportPart[] => {
     const { columns, toRow } = rankingTable(view, extension);
     if (view.groupBy !== "discipline") {
@@ -90,7 +90,7 @@ export interface EvaluationsListData {
     records: ScopeEvaluationRecord[];
     projectNames: Map<string, string>;
     evaluatorNames: Map<string, string | null>;
-    /** Avaliadores saem como "Avaliador N" e sem a hora do envio (D7.5). */
+    /** Avaliadores saem como "Avaliador N" e sem a hora do envio. */
     anonymous: boolean;
     /** Cabeçalho da nota (ex.: "Nota (0–10)" quando todas estão na escala da origem). */
     gradeLabel?: string;
@@ -175,7 +175,7 @@ export const NOT_DONE_STATUSES = new Set(["not_evaluated", "no_show"]);
 
 export interface ParticipationData {
     evaluationRows: EvaluationCountRow[];
-    /** Nome por avaliador. NÃO é anonimizado aqui (D7.5). */
+    /** Nome por avaliador. NÃO é anonimizado aqui. */
     evaluatorNames: Map<string, string | null>;
     /** Origem ainda em andamento: as pendentes podem ser concluídas. */
     inProgress: boolean;

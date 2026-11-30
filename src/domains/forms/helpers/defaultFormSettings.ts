@@ -1,4 +1,4 @@
-import { IFormSettings } from "@app-types/models/form.model.types";
+import { IFormSettings } from "@domains/forms/models/form.model.types";
 
 /** Espelha DEFAULT_FORM_SETTINGS do frontend (form-settings.types.ts) — mesmo contrato, usado literalmente. */
 export const DEFAULT_FORM_SETTINGS: IFormSettings = {

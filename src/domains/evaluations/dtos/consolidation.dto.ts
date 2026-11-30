@@ -1,8 +1,8 @@
 import type { ConsolidationMethod } from "../utils/consolidation/consolidation.helper";
 import type { GradeMode } from "../utils/scoring/gradeMode.helper";
-import type { ProjectResultStatus } from "@app-types/models/projectResult.model.types";
+import type { ProjectResultStatus } from "@domains/evaluations/models/projectResult.model.types";
 
-/** Respostas da consolidação (Fase 4b) — contratos consumidos pelo front (4c-5/4c-6). */
+/** Respostas da consolidação — contratos consumidos pelo front (4c-5/4c-6). */
 
 export interface ConsolidatedEntryDto {
     evaluationId: string;
@@ -76,7 +76,7 @@ export interface ProjectResultFormScoreDto {
 }
 
 /**
- * Revisão pós-encerramento (Fase 5): a nota mudou DEPOIS do congelamento (descartar/restaurar avaliação).
+ * Revisão pós-encerramento: a nota mudou DEPOIS do congelamento (descartar/restaurar avaliação).
  * `closingDisplayScore` = a nota que o projeto tinha ao encerrar (`null` = sem nota na época); só faz sentido com `revised`.
  */
 export interface ResultRevisionDto {
@@ -135,9 +135,9 @@ export interface EventResultsDto {
     eventId: string;
     /** `final` só com o evento encerrado. */
     status: ProjectResultStatus;
-    /** Quando o resultado foi congelado no encerramento (Fase 5); `null` = ainda não (em andamento ou encerrado antes da Fase 5). */
+    /** Quando o resultado foi congelado no encerramento; `null` = ainda não. */
     frozenAt: string | null;
-    /** Quando o organizador liberou os resultados ao público/participantes (Fase 6); `null` = não publicados. */
+    /** Quando o organizador liberou os resultados ao público/participantes; `null` = não publicados. */
     resultsPublishedAt: string | null;
     method: ConsolidationMethod;
     summary: { totalProjects: number; rankedCount: number; unrankedCount: number; revisedCount: number };

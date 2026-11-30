@@ -1,5 +1,5 @@
 import { FilterQuery, Types } from "mongoose";
-import { FormDocument } from "@app-types/models/form.model.types";
+import { FormDocument } from "@domains/forms/models/form.model.types";
 import { FormModel } from "../models/form.model";
 
 // Campos da listagem (cards da lixeira) — sem seções inteiras.

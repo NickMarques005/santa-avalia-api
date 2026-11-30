@@ -1,7 +1,5 @@
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
-import { UserModel } from "@domains/users/models/user.model";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import type { EvaluationTimerView } from "@domains/evaluations/utils/evaluationTimer.helper";
 import {
   applyEvaluationTimerAction,
@@ -11,6 +9,7 @@ import {
 } from "@domains/evaluations/services/evaluationTimer.service";
 import { loadPresentationForActor } from "../helpers/presentationAccess.helper";
 import { emitPresentationTimer } from "../helpers/presentationSocket.helper";
+import { findEvaluationForControlPresentationEvaluationTimer, findUserForControlPresentationEvaluationTimer } from "../repositories/presentationTimer.repository";
 
 export type PresentationTimerAction = EvaluationTimerAction;
 
@@ -37,7 +36,7 @@ export const controlPresentationEvaluationTimerService = async (
     presentationId: new Types.ObjectId(presentationId),
     discarded: { $ne: true },
   };
-  const evaluation = await EvaluationModel.findOne(filter).select("projectId evaluatorId status").lean().exec();
+  const evaluation = await findEvaluationForControlPresentationEvaluationTimer(filter);
   if (!evaluation) throw new NotFoundError("Avaliação não encontrada.");
   const projectId = String(evaluation.projectId);
 
@@ -53,7 +52,7 @@ export const controlPresentationEvaluationTimerService = async (
     throw new ConflictError("No modo um projeto por vez, só o cronômetro do projeto da vez pode correr.");
   }
 
-  const user = await UserModel.findById(userId).select("name").lean().exec();
+  const user = await findUserForControlPresentationEvaluationTimer(userId);
   const timer = await applyEvaluationTimerAction(filter, action, { userId, name: (user as { name?: string } | null)?.name ?? null });
   emitPresentationTimer(presentationId, { evaluationId, projectId, timer });
   return { evaluationId, projectId, timer };

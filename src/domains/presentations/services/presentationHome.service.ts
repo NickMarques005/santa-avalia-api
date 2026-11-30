@@ -1,14 +1,12 @@
 import { Types } from "mongoose";
 import * as userRepo from "@domains/users/repositories/user.repository";
 import { NotFoundError } from "@utils/errors";
-import { FormModel } from "@domains/forms/models/form.model";
 import { listMyEvaluationsService } from "@domains/evaluations/services/evaluation.service";
-import type { EvaluationStatus } from "@app-types/models/evaluation.model.types";
-import { PresentationModel } from "../models/presentation.model";
-import { PresentationProjectModel } from "../models/presentation-project.model";
+import type { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { isPresentationCopyOutdated, type FormOriginState } from "../helpers/presentationFormSync.helper";
 import { getPresentationResultsService } from "./presentationResults.service";
 import { listOpenPresentationFormsService } from "./presentationFormEvaluators.service";
+import { findFormsForCountOutdatedForms, findFormsForCountOutdatedForms2, findPresentationForPresentationsHome, findPresentationProjectForPresentationsHome, findPresentationProjectsForCountOutdatedForms, findPresentationProjectsForReadinessOf, findPresentationsForPresentationsHome, findPresentationsForPresentationsHome2 } from "../repositories/presentationHome.repository";
 
 // Mesmo recorte de "conteúdo" que o sync usa para decidir se a cópia ficou para trás da origem.
 const ORIGIN_CONTENT_FIELDS = "title description header sections scoring settings.evaluation status isDeleted updatedAt";
@@ -35,7 +33,7 @@ const myEvaluations = (uid: string, presentationId: string, statuses: Evaluation
 
 /** Prontidão para começar (o mesmo que o start exige + alguém além do criador para avaliar). */
 async function readinessOf(doc: any) {
-  const projects = await PresentationProjectModel.find({ presentationId: doc._id }).select("formIds").lean().exec();
+  const projects = await findPresentationProjectsForReadinessOf(doc._id);
   return [
     { key: "projects" as const, ok: projects.length > 0 },
     { key: "forms" as const, ok: projects.length > 0 && projects.every((p) => (p.formIds ?? []).length > 0) },
@@ -45,16 +43,13 @@ async function readinessOf(doc: any) {
 
 /** Quantas cópias de formulário da apresentação ficaram atrás da versão da biblioteca. */
 async function countOutdatedForms(presentationId: Types.ObjectId) {
-  const projects = await PresentationProjectModel.find({ presentationId }).select("formIds").lean().exec();
+  const projects = await findPresentationProjectsForCountOutdatedForms(presentationId);
   const copyIds = [...new Set(projects.flatMap((p) => (p.formIds ?? []).map(String)))];
   if (copyIds.length === 0) return 0;
-  const copies = await FormModel.find({ _id: { $in: copyIds }, isDeleted: false })
-    .select("originFormId originContentHash createdAt")
-    .lean()
-    .exec();
+  const copies = await findFormsForCountOutdatedForms(copyIds);
   const originIds = [...new Set(copies.map((c) => c.originFormId).filter(Boolean).map(String))];
   if (originIds.length === 0) return 0;
-  const origins = await FormModel.find({ _id: { $in: originIds } }).select(ORIGIN_CONTENT_FIELDS).lean().exec();
+  const origins = await findFormsForCountOutdatedForms2(originIds, ORIGIN_CONTENT_FIELDS);
   const originById = new Map(origins.map((o) => [String(o._id), o as unknown as FormOriginState]));
   return copies.filter((c) => c.originFormId && isPresentationCopyOutdated(c as never, originById.get(String(c.originFormId))))
     .length;
@@ -73,13 +68,9 @@ export async function getPresentationsHomeService(uid: string) {
   const mine = { isDeleted: false, $or: [{ creatorId: userId }, { "participants.userId": userId }] };
 
   const [active, recentDocs, lastFinished] = await Promise.all([
-    PresentationModel.find({ ...mine, status: { $in: ["in_progress", "draft"] } })
-      .sort({ updatedAt: -1 })
-      .limit(ACTIVE_LIMIT)
-      .lean()
-      .exec(),
-    PresentationModel.find(mine).sort({ updatedAt: -1 }).limit(RECENT_LIMIT).lean().exec(),
-    PresentationModel.findOne({ ...mine, status: "finished" }).sort({ finishedAt: -1 }).select("_id name finishedAt").lean().exec(),
+    findPresentationsForPresentationsHome(mine, ACTIVE_LIMIT),
+    findPresentationsForPresentationsHome2(mine, RECENT_LIMIT),
+    findPresentationForPresentationsHome(mine),
   ]);
 
   const canManageOf = (doc: any) =>
@@ -104,7 +95,7 @@ export async function getPresentationsHomeService(uid: string) {
         myEvaluations(uid, id, PENDING),
         listOpenPresentationFormsService(uid, id, { page: 1, limit: 1 }),
         doc.currentProjectId
-          ? PresentationProjectModel.findById(doc.currentProjectId).select("name image").lean().exec()
+          ? findPresentationProjectForPresentationsHome(doc.currentProjectId)
           : null,
         doc.currentProjectId
           ? listMyEvaluationsService({

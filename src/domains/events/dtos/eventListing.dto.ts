@@ -27,10 +27,10 @@ export interface AppEventItemResponse {
   // Inscrição
   allowsDirectJoin?: boolean;
   isOpenForRegistration?: boolean;
-  // Arquivamento (RDN — desarquivar via aba "Arquivados" em Meus Eventos)
+  // Arquivamento
   isArchived?: boolean;
   archivedAt?: string | null;
-  // Salvar evento (RDN — Salvar Evento)
+  // Salvar evento
   isSaved?: boolean;
 }
 

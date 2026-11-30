@@ -5,7 +5,7 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwareness
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import WebSocket from "ws";
-import { IFormSection } from "@app-types/models/form.model.types";
+import { IFormSection } from "@domains/forms/models/form.model.types";
 import { FormModel } from "@domains/forms/models/form.model";
 import { isFormStructureLocked } from "@domains/forms/helpers/formStructureLock.helper";
 import { hydrateSectionsYMap, IMAGE_RESOLVE_ORIGIN } from "./formYjsSchema";
@@ -37,7 +37,7 @@ export class WSSharedDoc extends Y.Doc {
   readonly epoch = randomUUID();
   /** Só depois de hidratado do Mongo é que updates viram gatilho de persistência (evita persistir a própria hidratação inicial). */
   private ready = false;
-  /** uids de todo mundo que já se conectou nesta sessão do doc — persistido em `Form.editorIds` a cada ciclo (RDN Fase O, §3). Só acumula, nunca remove num disconnect. */
+  /** uids de todo mundo que já se conectou nesta sessão do doc — persistido em `Form.editorIds` a cada ciclo. Só acumula, nunca remove num disconnect. */
   readonly editingUids = new Set<string>();
   /**
    * Form fora de `draft` (publicado/arquivado): estrutura congelada. Updates de clientes são

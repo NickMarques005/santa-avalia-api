@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { handleError } from "@utils/handlers/response/responseHandler";
 
 /**
- * Bloqueia mutações em evento arquivado (view-only completo — RDN 1.2).
+ * Bloqueia mutações em evento arquivado.
  * Não é checagem de permissão (403), é conflito de estado do recurso (409):
  * o usuário pode ter canEditEvent/canManageSettings e ainda assim ser barrado
  * aqui, até desarquivar. Deve vir após loadEvent na cadeia de middlewares.

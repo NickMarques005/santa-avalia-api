@@ -5,8 +5,7 @@ import { requireActiveAccountMiddleware } from "@middlewares/requireActiveAccoun
 import { googleFormsIntegrationController } from "@domains/integrations/controllers/googleFormsIntegration.controller";
 
 /**
- * Proxy de leitura pra integrações de terceiro (hoje só Google Forms — Fase 1
- * de importação). Mantido fora de `forms/` de propósito: não é dono de
+ * Proxy de leitura pra integrações de terceiro. Mantido fora de `forms/` de propósito: não é dono de
  * persistência nenhuma, só busca + mapeia dado externo.
  */
 const router = Router();

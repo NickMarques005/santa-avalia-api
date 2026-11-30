@@ -34,7 +34,7 @@ vi.mock("@domains/forms/repositories/form.repository", () => ({
   findForms: mocks.findForms,
   countForms: mocks.countForms,
 }));
-vi.mock("@domains/discipline/repositories/discipline.repository", () => ({
+vi.mock("@domains/disciplines/repositories/discipline.repository", () => ({
   findDisciplines: mocks.findDisciplines,
   countDisciplines: mocks.countDisciplines,
 }));

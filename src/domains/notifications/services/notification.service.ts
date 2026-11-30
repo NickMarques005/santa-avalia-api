@@ -12,8 +12,7 @@ import {
   NotificationGroup,
 } from "@app-types/features/notification/notification.types";
 import { NotFoundError } from "@utils/errors";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
+import { findEventsForWithMedia, findProjectsForWithMedia } from "../repositories/notification.repository";
 
 const isObjectId = (id: unknown): id is string => typeof id === "string" && Types.ObjectId.isValid(id);
 
@@ -28,8 +27,8 @@ const withMedia = async (list: NotificationData[]): Promise<NotificationData[]> 
   if (!eventIds.length && !projectIds.length) return list;
 
   const [events, projects] = await Promise.all([
-    eventIds.length ? AcademicEventModel.find({ _id: { $in: eventIds } }).select("image").lean() : [],
-    projectIds.length ? ProjectModel.find({ _id: { $in: projectIds } }).select("name image").lean() : [],
+    eventIds.length ? findEventsForWithMedia(eventIds) : [],
+    projectIds.length ? findProjectsForWithMedia(projectIds) : [],
   ]);
   const eventImage = new Map(events.map((e: any) => [String(e._id), e.image?.url as string | undefined]));
   const project = new Map(projects.map((p: any) => [String(p._id), { name: p.name as string, url: p.image?.url as string | undefined }]));

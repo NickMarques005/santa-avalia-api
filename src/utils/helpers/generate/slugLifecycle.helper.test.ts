@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateEventSlug, generateProjectSlug } from "./generateResourceSlug.helper";
 import { resolveSlugOnRename } from "./slugLifecycle.helper";
 
-// Regras do RDN de slugs: hash estável, histórico só após publicação,
+// Regras dos slugs: hash estável, histórico só após publicação,
 // rename trivial não gera redirect e o slug atual nunca fica no histórico.
 
 describe("generateProjectSlug", () => {

@@ -8,7 +8,7 @@ export interface FormAssignedEvaluator {
   avatarUrl?: string | null;
   role: string;
   scheduledAt?: string | null;
-  /** Peso deste avaliador na consolidação entre avaliadores (weightedMean) — Tarefa 4, Fase B. */
+  /** Peso deste avaliador na consolidação entre avaliadores (weightedMean). */
   consolidationWeight?: number | null;
 }
 
@@ -27,8 +27,7 @@ export interface FormAssignmentBase {
 export type FormAssignment = WithAudit<FormAssignmentBase>;
 
 /**
- * Linha denormalizada de `GET /events/:eventId/form-assignments` (RDN
- * Sessões do Evento, checklist de backend #1) — junta FormAssignment + dados
+ * Linha denormalizada de `GET /events/:eventId/form-assignments` — junta FormAssignment + dados
  * de exibição do Form + do Project + a designação atual (via
  * ProjectSessionAssignment), pra alimentar sidebar/banners/checagem de
  * conflito do frontend com uma única fonte de dados (evita N+1).

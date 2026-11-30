@@ -5,7 +5,7 @@ import { EventMembershipModel } from "@domains/events/models/eventMembership.mod
 import { buildPublicEventFilter } from "@domains/public/helpers/publicVisibility.helper";
 import { CompactAppUser } from "@app-types/user/user.types";
 import { CompactRecentEventItem } from "@app-types/features/event/event.item.types";
-import { mapToCompactAppUser } from "../helpers/format.helpers";
+import { mapToCompactAppUser } from "../helpers/format.helper";
 import { rankRecentCollaborators, type RecentLink } from "../helpers/recentCollaborators.helper";
 
 /** Quantos eventos acompanham cada colaborador (o card mostra o mais recente). */

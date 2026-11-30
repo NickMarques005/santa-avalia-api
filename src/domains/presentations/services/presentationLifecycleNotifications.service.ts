@@ -2,12 +2,9 @@ import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { NotificationService } from "@domains/notifications/services/notification.service";
 import type { NotificationTrigger } from "@domains/notifications/policy/notificationPolicy";
 import { resolveDeliveryChannels } from "@domains/notificationPreferences/services/notificationPreference.service";
-import { UserModel } from "@domains/users/models/user.model";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
 import { mailTemplates } from "@resources/mail/mailTemplates/mailTemplates";
-import { PresentationModel } from "../models/presentation.model";
-import { PresentationProjectModel } from "../models/presentation-project.model";
+import { countEvaluationsForNotifyPresentationFinished, countPresentationProjectsForNotifyPresentationFinished, findPresentationForPresentation, findUsersForNotifyPresentationFinished } from "../repositories/presentationLifecycleNotifications.repository";
 
 /**
  * Avisos do ciclo de vida da apresentação: começou e foi encerrada. Vão para o criador + participantes, menos quem
@@ -15,7 +12,7 @@ import { PresentationProjectModel } from "../models/presentation-project.model";
  * dispensar. Best-effort: a transição já foi persistida, então falha de aviso nunca a desfaz.
  */
 
-type PresentationLean = {
+export type PresentationLean = {
   name: string;
   image?: { url?: string } | null;
   creatorId: unknown;
@@ -25,9 +22,7 @@ type PresentationLean = {
 };
 
 const loadPresentation = (presentationId: string) =>
-  PresentationModel.findById(presentationId)
-    .select("name image creatorId participants.userId startedAt finishedAt")
-    .lean<PresentationLean>();
+  findPresentationForPresentation(presentationId);
 
 const recipientsOf = (doc: PresentationLean, excludeUserId: string) =>
   Array.from(new Set([String(doc.creatorId), ...(doc.participants ?? []).map((p) => String(p.userId))])).filter(
@@ -89,8 +84,8 @@ export const notifyPresentationFinished = async (presentationId: string, finishe
     if (recipients.length === 0) return;
 
     const [projectCount, evaluationCount] = await Promise.all([
-      PresentationProjectModel.countDocuments({ presentationId }),
-      EvaluationModel.countDocuments({ presentationId, status: "completed" }),
+      countPresentationProjectsForNotifyPresentationFinished(presentationId),
+      countEvaluationsForNotifyPresentationFinished(presentationId),
     ]);
 
     await dispatch(presentationId, doc, recipients, {
@@ -104,7 +99,7 @@ export const notifyPresentationFinished = async (presentationId: string, finishe
 
     const frontBase = process.env.FRONTEND_BASE_URL?.replace(/\/$/, "") ?? "";
     const resultsUrl = `${frontBase}/app/desktop/workspace/minhas-apresentacoes/${presentationId}/resultados`;
-    const users = await UserModel.find({ _id: { $in: recipients } }).select("name email").lean();
+    const users = await findUsersForNotifyPresentationFinished(recipients);
 
     await Promise.allSettled(
       users.map(async (user) => {

@@ -17,8 +17,8 @@ export const EVENT_SCHEDULE_LIFECYCLE_QUEUE_NAME = "event-schedule-lifecycle";
 
 /**
  * Payload de todos os jobs do ciclo de vida. `scheduledFor` (ISO) é o horário de negócio que motivou o job:
- * o processador compara com o horário ATUAL do evento e vira no-op se mudou (ex.: prorrogação). Jobs criados
- * antes da Fase 2 não têm o campo e são tratados só pelo relógio + guardas de status.
+ * o processador compara com o horário ATUAL do evento e vira no-op se mudou (ex.: prorrogação). Jobs antigos
+ * não têm o campo e são tratados só pelo relógio + guardas de status.
  */
 export type EventLifecycleJobData = { eventId: string; scheduledFor?: string };
 export type EventStartJobData = EventLifecycleJobData;
@@ -150,7 +150,7 @@ export const findMissingLifecycleJobs = async (
     const existing = jobs[index];
     if (!existing) return true;
     const scheduledFor = toDate((existing.data as EventLifecycleJobData | undefined)?.scheduledFor);
-    if (!scheduledFor) return true; // job legado (pré-Fase 2): recriar com o payload novo
+    if (!scheduledFor) return true; // job legado: recriar com o payload novo
     return Math.abs(scheduledFor.getTime() - planned.scheduledFor.getTime()) > SCHEDULE_CLOCK_TOLERANCE_MS;
   });
 };

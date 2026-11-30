@@ -1,11 +1,11 @@
 import { Model, Schema, model } from "mongoose";
-import { ReportShareLinkDocument, REPORT_SHARE_STATUSES } from "@app-types/models/reportShareLink.model.types";
+import { ReportShareLinkDocument, REPORT_SHARE_STATUSES } from "@domains/reports/models/reportShareLink.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 
 const reportShareLinkSchema = new Schema<ReportShareLinkDocument>(
     {
         reportId: { type: Schema.Types.ObjectId, ref: "Report", required: true },
-        // SHA-256 do token — nunca o token em claro (RDN §10).
+        // SHA-256 do token — nunca o token em claro.
         tokenHash: { type: String, required: true },
         status: { type: String, enum: REPORT_SHARE_STATUSES, default: "active" },
         expiresAt: { type: Date, required: true },

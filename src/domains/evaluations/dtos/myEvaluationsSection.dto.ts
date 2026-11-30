@@ -1,4 +1,4 @@
-import type { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import type { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 
 /**
  * Seção do topo de "Minhas Avaliações" (`GET /evaluations/mine/section`) — sempre escopada ao próprio avaliador.

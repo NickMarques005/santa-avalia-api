@@ -1,12 +1,11 @@
 import { Request, Response } from "express";
-import { Types } from "mongoose";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import {
   handleSuccess,
   handleError,
 } from "@utils/handlers/response/responseHandler";
 import { NotificationService } from "../services/notification.service";
-import { UserModel } from "@domains/users/models/user.model";
+import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import {
   ListNotificationsQueryDTO,
   EventScopeQueryDTO,
@@ -19,20 +18,13 @@ import {
 } from "@domains/events/services/eventProgressNotifications.service";
 import { listUnseenPopups } from "../services/popupNotifications.service";
 
-const resolveMongoUserId = async (
-  uid: string,
-): Promise<Types.ObjectId | null> => {
-  const user = await UserModel.findOne({ uid }).select("_id").lean();
-  return user ? new Types.ObjectId(user._id.toString()) : null;
-};
-
 export const notificationController = {
   listNotifications: asyncHandler(async (req: Request, res: Response) => {
     const uid = req.user?.uid;
     if (!uid)
       return handleError({ res, status: 401, error: "Não autenticado." });
 
-    const userId = await resolveMongoUserId(uid);
+    const userId = await resolveUserObjectId(uid);
     if (!userId)
       return handleError({
         res,
@@ -65,7 +57,7 @@ export const notificationController = {
     if (!uid)
       return handleError({ res, status: 401, error: "Não autenticado." });
 
-    const userId = await resolveMongoUserId(uid);
+    const userId = await resolveUserObjectId(uid);
     if (!userId)
       return handleError({ res, status: 404, error: "Usuário não encontrado." });
 
@@ -79,7 +71,7 @@ export const notificationController = {
     if (!uid)
       return handleError({ res, status: 401, error: "Não autenticado." });
 
-    const userId = await resolveMongoUserId(uid);
+    const userId = await resolveUserObjectId(uid);
     if (!userId)
       return handleError({ res, status: 404, error: "Usuário não encontrado." });
 
@@ -92,7 +84,7 @@ export const notificationController = {
     if (!uid)
       return handleError({ res, status: 401, error: "Não autenticado." });
 
-    const userId = await resolveMongoUserId(uid);
+    const userId = await resolveUserObjectId(uid);
     if (!userId)
       return handleError({
         res,
@@ -110,7 +102,7 @@ export const notificationController = {
     if (!uid)
       return handleError({ res, status: 401, error: "Não autenticado." });
 
-    const userId = await resolveMongoUserId(uid);
+    const userId = await resolveUserObjectId(uid);
     if (!userId)
       return handleError({
         res,
@@ -131,7 +123,7 @@ export const notificationController = {
     if (!uid)
       return handleError({ res, status: 401, error: "Não autenticado." });
 
-    const userId = await resolveMongoUserId(uid);
+    const userId = await resolveUserObjectId(uid);
     if (!userId)
       return handleError({
         res,
@@ -149,7 +141,7 @@ export const notificationController = {
     if (!uid)
       return handleError({ res, status: 401, error: "Não autenticado." });
 
-    const userId = await resolveMongoUserId(uid);
+    const userId = await resolveUserObjectId(uid);
     if (!userId)
       return handleError({ res, status: 404, error: "Usuário não encontrado." });
 
@@ -162,7 +154,7 @@ export const notificationController = {
     if (!uid)
       return handleError({ res, status: 401, error: "Não autenticado." });
 
-    const userId = await resolveMongoUserId(uid);
+    const userId = await resolveUserObjectId(uid);
     if (!userId)
       return handleError({ res, status: 404, error: "Usuário não encontrado." });
 
@@ -176,7 +168,7 @@ export const notificationController = {
     if (!uid)
       return handleError({ res, status: 401, error: "Não autenticado." });
 
-    const userId = await resolveMongoUserId(uid);
+    const userId = await resolveUserObjectId(uid);
     if (!userId)
       return handleError({ res, status: 404, error: "Usuário não encontrado." });
 
@@ -189,7 +181,7 @@ export const notificationController = {
     if (!uid)
       return handleError({ res, status: 401, error: "Não autenticado." });
 
-    const userId = await resolveMongoUserId(uid);
+    const userId = await resolveUserObjectId(uid);
     if (!userId)
       return handleError({
         res,

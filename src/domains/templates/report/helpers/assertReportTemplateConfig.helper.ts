@@ -1,4 +1,4 @@
-import { GroupByType, ReportContext, ReportType } from "@app-types/models/report.model.types";
+import { GroupByType, ReportContext, ReportType } from "@domains/reports/models/report.model.types";
 import { BadRequestError } from "@utils/errors";
 import { getReportTypeDefinition } from "@domains/reports/constants/reportCatalog.constants";
 

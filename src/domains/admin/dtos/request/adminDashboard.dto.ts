@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DASHBOARD_PERIODS } from "../../helpers/adminDashboard.helpers";
+import { DASHBOARD_PERIODS } from "../../helpers/adminDashboard.helper";
 
 export const DashboardPeriodQuerySchema = z.object({
   period: z.enum(DASHBOARD_PERIODS).default("last7days"),

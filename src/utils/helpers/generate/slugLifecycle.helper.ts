@@ -19,7 +19,7 @@ export interface ResolveSlugOnRenameResult {
 }
 
 /**
- * Ciclo de vida do slug ao renomear (RDN de slugs §2.4):
+ * Ciclo de vida do slug ao renomear:
  *  - regenera a parte do nome mantendo o hash;
  *  - arquiva o slug anterior no histórico só se o recurso já estava publicado;
  *  - mudança trivial que normaliza para o mesmo slug não gera redirect;

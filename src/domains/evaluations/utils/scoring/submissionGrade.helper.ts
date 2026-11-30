@@ -1,10 +1,10 @@
 /**
- * Decide o que o envio grava em `finalGrade/finalPercentage/gradeSource` (Fase 4a-2). Função pura sobre o formulário e
+ * Decide o que o envio grava em `finalGrade/finalPercentage/gradeSource`. Função pura sobre o formulário e
  * as respostas já mescladas — o servidor é a verdade: o cliente só manda nota no modo manual e, nos demais, ela é ignorada.
  */
 import { BadRequestError } from "@utils/errors";
-import type { IFormSection, IFormSettings } from "@app-types/models/form.model.types";
-import type { EvaluationGradeSource, IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import type { IFormSection, IFormSettings } from "@domains/forms/models/form.model.types";
+import type { EvaluationGradeSource, IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
 import { calculateFormScore, isFormQuestion } from "./scoreCalculator";
 import { gradeToPercentage, resolveGradeMode, resolveMaxScore, roundGrade } from "./gradeMode.helper";
 

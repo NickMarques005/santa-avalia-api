@@ -1,4 +1,4 @@
-import { IReport, IReportAppearance, ReportContext, ReportDocument, ReportGenerationOrigin, ReportType } from "@app-types/models/report.model.types";
+import { IReport, IReportAppearance, ReportContext, ReportDocument, ReportGenerationOrigin, ReportType } from "@domains/reports/models/report.model.types";
 import { ReportSection } from "../documents/reportDocument.types";
 import { GenerateReportInput } from "../dtos/generateReport.dto";
 

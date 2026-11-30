@@ -1,7 +1,7 @@
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { FormModel } from "@domains/forms/models/form.model";
 import * as formRepo from "../../forms/repositories/form.repository";
-import * as disciplineRepo from "../../discipline/repositories/discipline.repository";
+import * as disciplineRepo from "../../disciplines/repositories/discipline.repository";
 import { EvaluationsRepository } from "../../evaluations/repositories/evaluations.repository";
 import * as reportRepo from "../../reports/repositories/report.repository";
 import * as projectRepo from "../../projects/repositories/project.repository";

@@ -2,11 +2,11 @@ import { DateTime } from "luxon";
 import { Types } from "mongoose";
 import { BadRequestError } from "@utils/errors";
 import { EventPeriod, EventPeriodSlot } from "@app-types/features/period/period.types";
-import { IEventSession } from "@app-types/models/eventSession.model.types";
+import { IEventSession } from "@domains/eventSessions/models/eventSession.model.types";
 import { EventSession } from "@app-types/features/eventSession/eventSession.types";
 import { slotOccursOnDate, combineDateAndTime } from "@domains/events/helpers/effectiveEventDates.helper";
 import { emitResourceSocket } from "@domains/events/helpers/emitResourceSocket.helper";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { EventSessionRepository } from "../repositories/eventSession.repository";
 import { ProjectSessionAssignmentRepository } from "../repositories/projectSessionAssignment.repository";
 
@@ -25,8 +25,7 @@ const upperBoundFor = (slot: EventPeriodSlot, period: EventPeriod): string | nul
 
 /**
  * Expande `period` em candidatos (slotId, date) → horários concretos,
- * reaproveitando `slotOccursOnDate` (já testado contra recurrence/
- * effectiveStartDate-EndDate/excludedDates/includedDates — RDN §2).
+ * reaproveitando `slotOccursOnDate`.
  */
 function buildExpansion(period: EventPeriod | null | undefined): Map<string, ExpansionCandidate> {
   const map = new Map<string, ExpansionCandidate>();
@@ -89,7 +88,7 @@ const fmt = (doc: unknown): EventSession =>
 
 /**
  * Sincroniza EventSession com a expansão atual de EventPeriod — gera na
- * criação do evento (RDN §2) e reconcilia na edição de período (RDN §6).
+ * criação do evento e reconcilia na edição de período.
  * Sempre chamada de forma síncrona (await) antes da resposta HTTP subir —
  * só o emit de socket ao final é best-effort.
  */

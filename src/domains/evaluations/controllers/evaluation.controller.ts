@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
-import { EvaluationContextType, EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationContextType, EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { BadRequestError } from "@utils/errors";
 import {
     deleteEvaluationAttachmentService,
@@ -54,10 +54,9 @@ const parsePageLimit = (req: Request) => {
 };
 
 /**
- * Mounted em /evaluations (flat — RDN Tarefa 4, mesma decisão de
+ * Mounted em /evaluations (flat), mesma
  * arquitetura do domínio `tasks`: Evaluation é cross-evento pro próprio
- * avaliador ("Minhas Avaliações"/"visão geral") e cross-contexto (evento
- * hoje, apresentação na Fase C). Permissão de evento é checada dentro do
+ * avaliador ("Minhas Avaliações"/"visão geral") e cross-contexto. Permissão de evento é checada dentro do
  * service, não por loadEvent/requireEventPermission — não há `:eventId` na
  * rota.
  */

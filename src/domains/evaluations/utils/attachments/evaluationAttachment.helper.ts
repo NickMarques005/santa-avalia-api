@@ -1,4 +1,4 @@
-import { IEvaluationAttachment, IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import { IEvaluationAttachment, IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
 import { matchesDeclaredImageType } from "@domains/storage/helpers/verifyImageSignature.helper";
 
 /**

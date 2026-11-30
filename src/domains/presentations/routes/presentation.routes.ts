@@ -4,7 +4,7 @@ import { requireActiveAccountMiddleware } from "@middlewares/requireActiveAccoun
 import { checkRoleMiddleware } from "@middlewares/checkRole.middleware";
 import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
 import { presentationController } from "../controllers/presentation.controller";
-import presentationProjectRouter from "./presentation-project.routes";
+import presentationProjectRouter from "./presentationProject.routes";
 import { presentationExternalInviteRouter } from "@domains/externalEvaluators/routes/externalInvite.routes";
 
 const presentationRouter = Router();

@@ -1,6 +1,5 @@
 /**
- * Shape de API — espelha as interfaces do RDN "Sessões do Evento" (seções 1
- * e 3). `assignedProjectIds` não existe como campo persistido/retornado
+ * Shape de API das sessões do evento. `assignedProjectIds` não existe como campo persistido/retornado
  * (granularidade real é por FormAssignment) — a lista de projetos de uma
  * sessão é sempre derivada no frontend a partir da designação.
  */

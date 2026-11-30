@@ -1,5 +1,5 @@
 import { Model, Schema, model } from "mongoose";
-import { PresentationDocument } from "@app-types/models/presentation.model.types";
+import { PresentationDocument } from "@domains/presentations/models/presentation.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
 
@@ -29,7 +29,7 @@ const PresentationParticipantSchema = new Schema(
   { _id: false },
 );
 
-// Configurações da apresentação (PLANO_CONFIGURACOES_APRESENTACAO). Ausente = padrões abaixo.
+// Configurações da apresentação. Ausente = padrões abaixo.
 const PresentationSettingsSchema = new Schema(
   {
     evaluation: {

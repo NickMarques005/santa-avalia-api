@@ -15,17 +15,19 @@ vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({ resolveUserOb
 vi.mock("@domains/formAssignments/repositories/formAssignment.repository", () => ({
   FormAssignmentRepository: { findProjectsByFormIds: vi.fn(async () => new Map()) },
 }));
-vi.mock("@domains/events/models/event.model", () => ({ AcademicEventModel: { exists: mocks.eventExists } }));
-vi.mock("@domains/presentations/models/presentation-project.model", () => ({
-  PresentationProjectModel: {
-    findOne: () => ({ select: () => ({ lean: () => ({ exec: mocks.findPresentationLink }) }) }),
-  },
+vi.mock("@domains/events/repositories/eventMembers.repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@domains/events/repositories/eventMembers.repository")>()),
+  isEventMember: async () => !!(await mocks.eventExists()),
+}));
+vi.mock("@domains/presentations/repositories/presentationProject.repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@domains/presentations/repositories/presentationProject.repository")>()),
+  findPresentationLinkByForm: mocks.findPresentationLink,
 }));
 vi.mock("@domains/presentations/helpers/presentationAccess.helper", () => ({
   loadPresentationForActor: mocks.loadPresentationForActor,
 }));
 
-import { assertFormViewAccess } from "./form.services";
+import { assertFormViewAccess } from "./form.service";
 
 const form = (over: Record<string, unknown>) => ({ _id: "f1", title: "Form", sections: [], ...over });
 

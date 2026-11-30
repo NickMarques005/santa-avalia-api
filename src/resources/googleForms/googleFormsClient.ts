@@ -32,8 +32,7 @@ function handleGoogleFormsApiError(err: unknown, context: Record<string, unknown
 }
 
 /**
- * Chamada de leitura à Google Forms API — usada só na importação (Fase 1 do
- * RDN). O access token é de curta duração (escopo `drive.file`, obtido pelo
+ * Chamada de leitura à Google Forms API — usada só na importação. O access token é de curta duração (escopo `drive.file`, obtido pelo
  * frontend via GIS), nunca persistido em banco, usado uma única vez aqui e
  * descartado.
  */
@@ -101,7 +100,7 @@ export async function createGoogleForm(
 /**
  * Aplica um lote de requests (descrição + itens) num Google Form recém
  * criado. Chamada separada de `createGoogleForm` por exigência da própria
- * API (RDN "Importacao e Exportacao Google Forms" §6-C).
+ * API.
  */
 export async function batchUpdateGoogleForm(
   formId: string,

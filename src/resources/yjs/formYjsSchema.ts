@@ -1,14 +1,12 @@
 import * as Y from "yjs";
-import { IFormContent, IFormSection } from "@app-types/models/form.model.types";
+import { IFormContent, IFormSection } from "@domains/forms/models/form.model.types";
 
 /**
  * Port 1:1 do schema Y.Doc do frontend
  * (`santa-avalia/src/app/stores/form-builder/yjs/formYjsSchema.ts`) — a
  * hierarquia de chaves precisa bater exatamente com o client para as
  * operações CRDT convergirem. `weight`/`rubric`/`gridWeights` (seção e
- * questão) SÃO campos normais do Y.Doc — decisão fechada em
- * `progress/RDN - Form Builder Completo.md` §7 (que supersede a referência
- * antiga à "RDN de Colaboração §2" que os tratava como REST-only): scoring
+ * questão) SÃO campos normais do Y.Doc: scoring
  * por seção/questão é estrutura colaborativa, só o `FormScoringConfig`
  * global (escala/autoDistribute) continua REST-only. `persistFormDoc`
  * (`formYjsPersistence.ts`) grava o `weight` de seção como veio do Y.Doc,
@@ -24,7 +22,7 @@ const OMITTED_SECTION_KEYS = new Set(["content"]);
  * por `formYjsDoc.ts` (`WSSharedDoc.on("update", ...)`) pra não reagendar
  * mais um ciclo de `persistFormDoc` quando o próprio update foi a correção
  * de imagem pós-persistência, evitando um ciclo de gravação extra a cada
- * imagem resolvida (RDN — Imagens em sections pra forms type:"event", §4).
+ * imagem resolvida.
  */
 export const IMAGE_RESOLVE_ORIGIN = "image-resolve";
 

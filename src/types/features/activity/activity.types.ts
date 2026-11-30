@@ -162,9 +162,9 @@ export interface EventActivity extends ActivityBase {
 }
 
 /**
- * severity-base por kind (RDN de Activity, seção "Escala de referência").
+ * severity-base por kind.
  * Preenchida sob demanda, só para os kinds com produtor implementado — a
- * tabela completa é pendência declarada no RDN, não deve ser adivinhada aqui.
+ * tabela completa não deve ser adivinhada aqui.
  */
 export const EVENT_ACTIVITY_SEVERITY_BASE: Partial<
   Record<EventActivityKind, ActivitySeverity>
@@ -262,10 +262,9 @@ export interface AppActivityEntity extends ActivityEntityBase {
 }
 
 /**
- * Multi-leitor (todo usuário autenticado). Sem `isRead` — resolvida a
- * Pendência 1 do RDN original: em vez de duplicar 1 documento por usuário,
+ * Multi-leitor (todo usuário autenticado). Sem `isRead`: em vez de duplicar 1 documento por usuário,
  * a leitura usa o mesmo `ActivityLastSeen(scope:"global")` que já cobre o
- * feed de "minhas atividades", exatamente como recomendado no RDN.
+ * feed de "minhas atividades".
  */
 export interface AppActivity extends ActivityBase {
   activityType: "app";

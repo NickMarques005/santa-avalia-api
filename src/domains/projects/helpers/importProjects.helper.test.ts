@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 const resolve = vi.hoisted(() => vi.fn());
-vi.mock("@domains/discipline/services/discipline.services", () => ({
+vi.mock("@domains/disciplines/services/discipline.service", () => ({
   DisciplineService: { resolveDisciplinesByNameService: resolve },
 }));
 

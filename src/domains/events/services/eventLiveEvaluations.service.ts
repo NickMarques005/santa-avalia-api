@@ -1,11 +1,11 @@
 import { toEvaluationTimerView } from "@domains/evaluations/utils/evaluationTimer.helper";
 import { Types } from "mongoose";
 import { evaluatorKeyOf, externalEvaluatorNameOf, isInvitedAccountEvaluation } from "@domains/evaluations/utils/evaluatorIdentity.helper";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { BadRequestError } from "@utils/errors";
 import { AcademicEvent } from "@app-types/features/event/event.types";
 import { EventSession } from "@app-types/features/eventSession/eventSession.types";
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { EventSessionRepository } from "@domains/eventSessions/repositories/eventSession.repository";
 import { ProjectSessionAssignmentRepository } from "@domains/eventSessions/repositories/projectSessionAssignment.repository";

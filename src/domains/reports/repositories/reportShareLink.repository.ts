@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { ReportShareLinkModel } from "../models/reportShareLink.model";
-import { IReportShareLink } from "@app-types/models/reportShareLink.model.types";
+import { IReportShareLink } from "@domains/reports/models/reportShareLink.model.types";
 
 export const createReportShareLink = (payload: Partial<IReportShareLink> & { createdBy?: Types.ObjectId | null }) =>
     ReportShareLinkModel.create(payload);
@@ -32,6 +32,6 @@ export const revokeReportShareLink = (id: string, revokedById: string) =>
         { new: true },
     ).exec();
 
-/** `cleanup-expired-share-links`, diário (RDN §13). */
+/** `cleanup-expired-share-links`, diário. */
 export const findExpiredActiveShareLinks = (now: Date) =>
     ReportShareLinkModel.find({ status: "active", expiresAt: { $lte: now } }).exec();

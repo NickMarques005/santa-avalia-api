@@ -20,7 +20,7 @@ const ACCENT_VARIANTS: Record<string, string> = {
   y: "yýÿ",
 };
 
-const escapeRegexChar = (char: string): string => char.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&");
+const escapeRegexChar = (char: string): string => char.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
 
 /** Remove acentos e baixa a caixa: base canônica do termo digitado. */
 const foldTerm = (term: string): string =>

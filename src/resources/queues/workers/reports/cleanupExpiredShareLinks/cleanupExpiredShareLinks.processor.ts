@@ -2,7 +2,7 @@ import { Job } from "bullmq";
 import { ReportShareLinkModel } from "@domains/reports/models/reportShareLink.model";
 import * as shareRepo from "@domains/reports/repositories/reportShareLink.repository";
 
-/** `active` com `expiresAt` vencido -> `expired` (RDN §13). */
+/** `active` com `expiresAt` vencido -> `expired`. */
 export const cleanupExpiredShareLinksProcessor = async (_job: Job) => {
     const expired = await shareRepo.findExpiredActiveShareLinks(new Date());
     if (expired.length === 0) return;

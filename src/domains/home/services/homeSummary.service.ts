@@ -5,11 +5,9 @@ import {
   findFirstPublishedEventForMember,
   findLiveEventsByUserId,
 } from "@domains/events/repositories/eventListing.repository";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { FormModel } from "@domains/forms/models/form.model";
 import { listMyEvaluationsService } from "@domains/evaluations/services/evaluation.service";
 import { resolveEventEndIso } from "@domains/evaluations/utils/evaluationListItem.helper";
-import type { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import type { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { NotFoundError } from "@utils/errors";
 import type {
   HomeClosedCardKind,
@@ -19,6 +17,7 @@ import type {
   HomeStatCard,
   HomeSummary,
 } from "../dtos/home.dto";
+import { countEventsForEventsCard, countFormsForEvaluationsCard, findEventForEventsCard, findFormForEvaluationsCard } from "../repositories/homeSummary.repository";
 
 const CURRENT_EVENTS_LIMIT = 10;
 // "Pendente" = o avaliador ainda tem o que fazer (overdue e available são derivados do horário pelo service).
@@ -59,9 +58,9 @@ async function resolveEventsCard(userId: Types.ObjectId, liveDocs: unknown[]): P
   if (liveCount > 0) return { kind: "live", count: liveCount, detail: nameOf(liveDocs[0]) };
 
   const draftFilter = { organizerIds: userId, isPublished: false, isDeleted: { $ne: true }, isArchived: { $ne: true } };
-  const draftCount = await AcademicEventModel.countDocuments(draftFilter).exec();
+  const draftCount = await countEventsForEventsCard(draftFilter);
   if (draftCount > 0) {
-    const lastDraft = await AcademicEventModel.findOne(draftFilter).sort({ updatedAt: -1 }).select("name").lean().exec();
+    const lastDraft = await findEventForEventsCard(draftFilter);
     return { kind: "drafts", count: draftCount, detail: nameOf(lastDraft) };
   }
 
@@ -105,9 +104,9 @@ async function resolveEvaluationsCard(
 
   // Sem nada para avaliar: atalho para os formulários da biblioteca (só para quem tem algum).
   const formFilter = { type: "single", ownerId: userId, status: { $ne: "archived" } };
-  const formCount = await FormModel.countDocuments(formFilter).exec();
+  const formCount = await countFormsForEvaluationsCard(formFilter);
   if (formCount > 0) {
-    const last = await FormModel.findOne(formFilter).sort({ updatedAt: -1 }).select("title").lean().exec();
+    const last = await findFormForEvaluationsCard(formFilter);
     return { kind: "forms", count: formCount, detail: (last as { title?: string } | null)?.title ?? null };
   }
 

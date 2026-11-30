@@ -1,5 +1,5 @@
 /**
- * Status de sessão é FUNÇÃO PURA do tempo (plano D2, 2.D): nunca é gravado nem ganha job de transição —
+ * Status de sessão é FUNÇÃO PURA do tempo: nunca é gravado nem ganha job de transição —
  * deriva de `startsAt/endsAt` × agora, no momento da leitura. Mesmas fronteiras do filtro `status` da
  * listagem (`eventSession.repository.ts`) e de `getSessionStatus.helper.ts` no front.
  */

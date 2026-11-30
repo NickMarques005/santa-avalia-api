@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError, HttpError, NotFoundError } from "@utils/errors";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { EventSession } from "@app-types/features/eventSession/eventSession.types";
 import { emitResourceSocket } from "@domains/events/helpers/emitResourceSocket.helper";
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
@@ -8,8 +8,7 @@ import { EventSessionRepository } from "../repositories/eventSession.repository"
 import { ProjectSessionAssignmentRepository } from "../repositories/projectSessionAssignment.repository";
 import { EventSessionStatus, PasteEventSessionInput, UpdateEventSessionInput } from "../dtos/eventSession.dto";
 import { getEventSessionStatus } from "../helpers/sessionStatus.helper";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
+import { existsProjectForAssertLiveSessionLinkAllowed, findEventForAssertLiveSessionLinkAllowed } from "../repositories/eventSession.repository";
 
 /**
  * Com o evento em andamento só vínculo de projeto DESPUBLICADO (rascunho/inscrição tardia) muda de sessão: o de
@@ -17,9 +16,9 @@ import { ProjectModel } from "@domains/projects/models/project.model";
  * Ao publicar, as avaliações nascem com a sessão nova. Antes do início, livre; depois do fim, a rota já barra.
  */
 const assertLiveSessionLinkAllowed = async (eventId: string, projectIds: string[]): Promise<void> => {
-  const event = await AcademicEventModel.findById(eventId).select("status").lean();
+  const event = await findEventForAssertLiveSessionLinkAllowed(eventId);
   if (event?.status !== "in_progress" || projectIds.length === 0) return;
-  const published = await ProjectModel.exists({ _id: { $in: projectIds }, isPublished: true });
+  const published = await existsProjectForAssertLiveSessionLinkAllowed(projectIds);
   if (published) {
     throw new ConflictError(
       "O evento já começou — só vínculos de projetos ainda não publicados podem mudar de sessão.",
@@ -92,8 +91,7 @@ export const updateSessionService = async (
 
 /**
  * Remoção segura de sessão desatualizada — compartilhada por DELETE, `paste` (deleteSource) e qualquer fluxo futuro.
- * Só órfãs podem ser removidas (RDN §6: as demais nascem/somem via regeneração de período — apagar uma atual só
- * faria a próxima edição de período recriá-la). Com designações, exige `discardAssignments` explícito: apagar em
+ * Só órfãs podem ser removidas. Com designações, exige `discardAssignments` explícito: apagar em
  * silêncio deixaria os vínculos sem sessão (e, em evento publicado, sem janela de avaliação).
  * Sem transação Mongo: apaga a sessão primeiro e só então limpa as designações, para que uma designação criada no
  * meio do caminho nunca fique apontando para uma sessão que não existe mais.

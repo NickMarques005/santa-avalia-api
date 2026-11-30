@@ -190,3 +190,7 @@ export const findEventMembersPaginated = async (
 
   return { items, total, page, limit, totalPages: Math.ceil(total / limit), counts };
 };
+
+/** O usuário (ObjectId) é membro do evento não excluído? */
+export const isEventMember = async (eventId: string | Types.ObjectId, userOid: Types.ObjectId): Promise<boolean> =>
+  !!(await AcademicEventModel.exists({ _id: eventId, memberIds: userOid, isDeleted: { $ne: true } }).exec());

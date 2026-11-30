@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { AcademicEventModel } from "../models/event.model";
-import { AcademicEventDocument } from "@app-types/models/event.model.types";
+import { AcademicEventDocument } from "@domains/events/models/event.model.types";
 
 /** Cria evento */
 export const createEvent = async (data: Partial<AcademicEventDocument>) => {
@@ -29,7 +29,7 @@ export const findEventNamesByIds = async (ids: string[]): Promise<Map<string, st
  * decidir se um evento aparece em listagens públicas (`eventAvailable.repository.ts`):
  * não deletado, não arquivado, visibilidade `public`/`internal`. Usado pra
  * filtrar forms `type:"event"` de eventos privados fora de feeds globais
- * (ex: `GET /forms/recent`, RDN Fase O §2).
+ *.
  */
 export const findListedEventIds = async (ids: string[]): Promise<Set<string>> => {
   if (ids.length === 0) return new Set();
@@ -160,3 +160,10 @@ export async function findEventsSortedByEventDate(
     { $project: { __sortKey: 0 } },
   ]).exec();
 }
+
+/** Leituras enxutas para outros domínios (a projeção vem de quem chama). */
+export const findEventsByIdsSelect = (ids: Array<string | Types.ObjectId>, select: string) =>
+  AcademicEventModel.find({ _id: { $in: ids } }).select(select).lean().exec();
+
+export const findEventByIdSelect = (id: string | Types.ObjectId, select: string) =>
+  AcademicEventModel.findById(id).select(select).lean().exec();

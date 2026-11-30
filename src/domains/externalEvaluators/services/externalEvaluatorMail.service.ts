@@ -1,13 +1,8 @@
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { PresentationModel } from "@domains/presentations/models/presentation.model";
-import { PresentationProjectModel } from "@domains/presentations/models/presentation-project.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { FormModel } from "@domains/forms/models/form.model";
 import { formatAnswer } from "@domains/reports/blocks/shared/answerFormat.helper";
 import { mailTemplates } from "@resources/mail/mailTemplates/mailTemplates";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
+import { findEvaluationForNoticeContext, findEventForNoticeContext, findFormForNoticeContext, findPresentationForNoticeContext, findPresentationProjectForNoticeContext, findProjectForNoticeContext } from "../repositories/externalEvaluatorMail.repository";
 
 /**
  * Avisos por e-mail ao avaliador externo (sem conta, sem notificação in-app): cópia da avaliação enviada e reabertura.
@@ -17,18 +12,18 @@ import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types
 type FormQuestionLike = { type?: string; id?: string; question?: string; questionType?: string };
 
 const loadNoticeContext = async (evaluationId: string) => {
-    const evaluation = await EvaluationModel.findById(evaluationId).lean().exec();
+    const evaluation = await findEvaluationForNoticeContext(evaluationId);
     if (!evaluation?.external?.email) return null;
 
     const isEvent = evaluation.contextType === "event";
     const [context, project, form] = await Promise.all([
         isEvent
-            ? AcademicEventModel.findById(evaluation.eventId).select("name").lean().exec()
-            : PresentationModel.findById(evaluation.presentationId).select("name").lean().exec(),
+            ? findEventForNoticeContext(evaluation.eventId)
+            : findPresentationForNoticeContext(evaluation.presentationId),
         isEvent
-            ? ProjectModel.findById(evaluation.projectId).select("name").lean().exec()
-            : PresentationProjectModel.findById(evaluation.projectId).select("name").lean().exec(),
-        FormModel.findById(evaluation.formId).select("title sections").lean().exec(),
+            ? findProjectForNoticeContext(evaluation.projectId)
+            : findPresentationProjectForNoticeContext(evaluation.projectId),
+        findFormForNoticeContext(evaluation.formId),
     ]);
     return {
         evaluation,

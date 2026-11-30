@@ -1,6 +1,6 @@
 import { createEntityFormatter } from "@utils/helpers/format/entityFormatter.helper";
 import { withAvatarUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
-import { DisciplineModel } from "@domains/discipline/models/discipline.model";
+import { DisciplineModel } from "@domains/disciplines/models/discipline.model";
 import type { Discipline } from "@app-types/features/discipline/discipline.types";
 
 const fmt = createEntityFormatter<Discipline>(withAvatarUrl);

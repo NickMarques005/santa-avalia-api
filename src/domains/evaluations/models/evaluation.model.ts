@@ -4,7 +4,7 @@ import {
     EVALUATION_GRADE_SOURCES,
     EVALUATION_STATUSES,
     IEvaluationAnswer,
-} from "@app-types/models/evaluation.model.types";
+} from "@domains/evaluations/models/evaluation.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 
 const rubricResponseDataSchema = new Schema(
@@ -58,7 +58,7 @@ const evaluationAttachmentSchema = new Schema(
     { _id: false },
 );
 
-// Avaliador externo (magic link) — identidade só do convite; ver docs/plans/PLANO_AVALIADOR_EXTERNO.md.
+// Avaliador externo (magic link) — identidade só do convite.
 const externalEvaluatorSchema = new Schema(
     {
         inviteId: { type: Schema.Types.ObjectId, ref: "ExternalEvaluatorInvite", required: true },
@@ -69,7 +69,7 @@ const externalEvaluatorSchema = new Schema(
 );
 
 // Origem do convite quando quem avaliou pelo link TEM conta (`evaluatorId` preenchido): a avaliação é da conta, mas
-// segue "bônus" (fora de esperados/lembretes). Ver docs/plans/PLANO_CONVITE_AVALIACAO_V2.md (Parte B).
+// segue "bônus" (fora de esperados/lembretes).
 const evaluationInviteSchema = new Schema(
     {
         inviteId: { type: Schema.Types.ObjectId, ref: "ExternalEvaluatorInvite", required: true },
@@ -129,7 +129,7 @@ const evaluationSchema = new Schema<EvaluationDocument>(
         // Quem marcou "não compareceu" e quando — o próprio avaliador pode desfazer o que ELE marcou (noShowUndo.helper).
         noShowById: { type: Schema.Types.ObjectId, ref: "User", default: null },
         noShowAt: { type: Date, default: null },
-        // Marcadores de "já avisei" dos avisos ao avaliador (Fase 4a-7): o Mongo é a fonte da verdade e o varredor
+        // Marcadores de "já avisei" dos avisos ao avaliador: o Mongo é a fonte da verdade e o varredor
         // reivindica atomicamente (só quem grava o marcador envia) — sobrevive a Redis zerado e a várias instâncias.
         /** #15 — a janela da sessão abriu e o avaliador já foi avisado. */
         availableNotifiedAt: { type: Date, default: null },

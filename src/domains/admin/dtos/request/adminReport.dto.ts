@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { REPORT_CONTEXTS, REPORT_FORMATS, REPORT_STATUSES, REPORT_TYPES } from "@app-types/models/report.model.types";
-import { REPORT_LIST_ORIGINS, REPORT_LIST_SORTS } from "@domains/reports/repositories/report.repository";
+import { REPORT_CONTEXTS, REPORT_FORMATS, REPORT_STATUSES, REPORT_TYPES } from "@domains/reports/models/report.model.types";
+import { REPORT_LIST_ORIGINS, REPORT_LIST_SORTS } from "@domains/reports/constants/reportList.constants";
 import { ADMIN_REPORT_MAX_BULK_IDS } from "../../constants/adminReport.constants";
 
 export const ADMIN_REPORT_LIFECYCLES = ["all", "saved", "in_progress", "failed", "ephemeral"] as const;

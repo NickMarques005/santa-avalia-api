@@ -1,4 +1,4 @@
-import type { IPresentationSettings } from "@app-types/models/presentation.model.types";
+import type { IPresentationSettings } from "@domains/presentations/models/presentation.model.types";
 
 /**
  * Resultado da apresentação — função PURA (sem Mongo), fácil de testar.

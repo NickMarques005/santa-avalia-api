@@ -14,3 +14,5 @@ build/
 
 # Cache incremental do tsc
 *.tsbuildinfo
+# Relatório de cobertura (npm run test:coverage)
+coverage/

@@ -19,7 +19,7 @@ export interface TaskChecklistItem {
   done: boolean;
 }
 
-/** Espelha ManualTask do frontend (src/features/tasks/types/task.types.ts) — ver RDN de sincronização. */
+/** Espelha ManualTask do frontend (src/features/tasks/types/task.types.ts). */
 export interface TaskBase {
   id: string;
   title: string;
@@ -35,7 +35,7 @@ export interface TaskBase {
   event?: { id: string; label: string; avatarUrl?: string | null };
   related?: TaskRelated | null;
   assignedBy?: ActivityActor;
-  /** Conclusão coletiva — qualquer um pode concluir por todos (ver RDN de Tasks). */
+  /** Conclusão coletiva — qualquer um pode concluir por todos. */
   assignees?: ActivityActor[];
   /** Audit-only — nunca exibir como "concluído por X" em UI primária. */
   confirmedBy?: ActivityActor;
@@ -58,7 +58,7 @@ export interface CompletionHistoryPoint {
   value: number;
 }
 
-/** Ver RDN de sincronização §8 — heurísticas de "primeira versão", a confirmar com produto. */
+/** Heurísticas de "primeira versão", a confirmar com produto. */
 export interface TasksOverviewSummary {
   pendingCount: number;
   criticalCount: number;

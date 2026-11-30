@@ -2,7 +2,7 @@ import { isEventFinished } from "@app-types/features/event/event.structure.types
 export interface EvaluationEventState {
     status?: string | null;
     isArchived?: boolean | null;
-    /** Resultados publicados (Fase 6) — `lifecycle.resultsPublishedAt` do evento. Só barra descartar/restaurar. */
+    /** Resultados publicados — `lifecycle.resultsPublishedAt` do evento. Só barra descartar/restaurar. */
     resultsPublishedAt?: Date | string | null;
 }
 
@@ -14,7 +14,7 @@ export interface EvaluationEventBlock {
 /**
  * Guarda do evento sobre autosave/submit e sobre as ações de gestão de avaliação (lock/unlock/no-show): só um
  * evento `in_progress` aceita. Avaliações só nascem no início do evento, então `draft`/`upcoming` com avaliação
- * editável é estado anômalo — barrar é o seguro (Fase 4a-1; a 3a só barrava encerrado/cancelado/arquivado).
+ * editável é estado anômalo — barrar é o seguro.
  * Encerrado/cancelado vem antes de arquivado: um evento arquivado costuma já ter terminado e a mensagem útil
  * é "encerrado". `null` = pode editar.
  */
@@ -36,9 +36,9 @@ export const getEvaluationEventBlock = (event: EvaluationEventState): Evaluation
 
 /**
  * Guarda do evento sobre descartar/restaurar: além de `in_progress`, aceita evento encerrado (`closed`/`completed`) — o descarte é
- * justamente a correção que o organizador faz olhando o resultado. Fase 5 (D5.3): o congelamento NÃO barra o
+ * justamente a correção que o organizador faz olhando o resultado. O congelamento NÃO barra o
  * descarte — a nota que mudar depois dele fica marcada como "revisada" (`revisedAt`/`revision` em `Project_Results`).
- * Fase 6 (D6.3): com os resultados PUBLICADOS o descarte/restauração é barrado (`RESULTS_PUBLISHED`) — o número público
+ * Com os resultados PUBLICADOS o descarte/restauração é barrado (`RESULTS_PUBLISHED`) — o número público
  * não pode mudar em silêncio; para revisar, retire a publicação. Cancelado, arquivado e não iniciado seguem barrados.
  */
 export const getEvaluationDiscardEventBlock = (event: EvaluationEventState): EvaluationEventBlock | null => {

@@ -6,7 +6,7 @@ import {
     REPORT_FORMATS,
     REPORT_STATUSES,
     REPORT_GROUP_BY_TYPES,
-} from "@app-types/models/report.model.types";
+} from "@domains/reports/models/report.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 import { softDeletePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
 
@@ -49,11 +49,11 @@ const reportSchema = new Schema<ReportDocument>(
         blockParams: { type: Map, of: Number },
         groupBy: { type: String, enum: REPORT_GROUP_BY_TYPES, default: null },
         filters: { type: reportFiltersSchema, required: true },
-        // Congelado no momento da geração (override > default do evento > nenhum) — RDN §7.
+        // Congelado no momento da geração (override > default do evento > nenhum).
         appearance: { type: reportAppearanceSchema, default: null },
         storageKey: { type: String, default: null },
         fileSizeKb: { type: Number, default: null },
-        // Denormalizado — evita populate em toda listagem (RDN spec técnica §1).
+        // Denormalizado — evita populate em toda listagem.
         eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", default: null },
         eventName: { type: String, default: null },
         presentationId: { type: Schema.Types.ObjectId, ref: "Presentation", default: null },

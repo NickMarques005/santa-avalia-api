@@ -1,8 +1,10 @@
 import { FilterQuery, Types } from "mongoose";
 import { NotificationModel } from "../models/notification.model";
-import { INotification, NotificationDocument } from "@app-types/models/notification.model.types";
+import { INotification, NotificationDocument } from "@domains/notifications/models/notification.model.types";
 import { InviteResolutionStatus, NotificationGroup } from "@app-types/features/notification/notification.types";
 import { notificationGroupQuery } from "../policy/notificationPolicy";
+import { AcademicEventModel } from "@domains/events/models/event.model";
+import { ProjectModel } from "@domains/projects/models/project.model";
 
 export interface NotificationListFilter {
   group?: NotificationGroup;
@@ -138,3 +140,9 @@ export const NotificationRepository = {
     );
   },
 };
+
+export const findEventsForWithMedia = (eventIds: string[]) =>
+    AcademicEventModel.find({ _id: { $in: eventIds } }).select("image").lean();
+
+export const findProjectsForWithMedia = (projectIds: string[]) =>
+    ProjectModel.find({ _id: { $in: projectIds } }).select("name image").lean();

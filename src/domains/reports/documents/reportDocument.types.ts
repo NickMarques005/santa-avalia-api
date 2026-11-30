@@ -7,7 +7,7 @@ export interface ReportLogo {
 }
 
 /**
- * Modelo de documento NEUTRO de formato (Fase 7, D7.2). Os construtores de seção (`blocks/*`) produzem isto a partir dos
+ * Modelo de documento NEUTRO de formato. Os construtores de seção (`blocks/*`) produzem isto a partir dos
  * dados já consolidados; os renderizadores (CSV/PDF/XLSX/Word) só o formatam. Regras:
  *  - rótulos já em PT-BR (nada de chave técnica como `totalProjects` no arquivo);
  *  - números CRUS (a formatação pt-BR é do renderizador: texto no PDF/Word, número real no XLSX/CSV);

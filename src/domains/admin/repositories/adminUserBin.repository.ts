@@ -1,5 +1,5 @@
 import { UserModel } from "@domains/users/models/user.model";
-import { escapeRegex } from "@domains/users/helpers/format.helpers";
+import { escapeRegex } from "@domains/users/helpers/format.helper";
 import { FindBinUsersOpts } from "@domains/admin/types/adminUserManagement.local.types";
 import generateResourceId from "@utils/helpers/generate/generateResourceId.helper";
 

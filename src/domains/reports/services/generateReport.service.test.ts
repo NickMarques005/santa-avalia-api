@@ -23,7 +23,7 @@ vi.mock("@domains/users/models/user.model", () => ({
   UserModel: { findOne: () => ({ select: () => ({ lean: () => ({ exec: async () => ({ role: "administrador" }) }) }) }) },
 }));
 vi.mock("@domains/projects/models/project.model", () => ({ ProjectModel: {} }));
-vi.mock("@domains/discipline/models/discipline.model", () => ({ DisciplineModel: { exists: mocks.disciplineExists, findById: () => ({ select: () => ({ lean: () => ({ exec: async () => ({ name: "Matemática" }) }) }) }) } }));
+vi.mock("@domains/disciplines/models/discipline.model", () => ({ DisciplineModel: { exists: mocks.disciplineExists, findById: () => ({ select: () => ({ lean: () => ({ exec: async () => ({ name: "Matemática" }) }) }) }) } }));
 vi.mock("@domains/evaluations/models/evaluation.model", () => ({ EvaluationModel: {} }));
 vi.mock("@domains/events/helpers/loadEventWithMembers.helper", () => ({ getEventWithMembers: vi.fn(async () => mocks.event) }));
 vi.mock("@domains/events/helpers/checkEventPermission.helper", () => ({ checkEventPermission: vi.fn(() => true) }));
@@ -33,7 +33,7 @@ vi.mock("../repositories/report.repository", () => ({ createReport: mocks.create
 vi.mock("@domains/presentations/models/presentation.model", () => ({
   PresentationModel: { findById: () => ({ select: () => ({ lean: () => ({ exec: async () => mocks.presentation }) }) }) },
 }));
-vi.mock("@domains/presentations/models/presentation-project.model", () => ({ PresentationProjectModel: {} }));
+vi.mock("@domains/presentations/models/presentationProject.model", () => ({ PresentationProjectModel: {} }));
 vi.mock("@domains/presentations/helpers/presentationAccess.helper", () => ({ loadPresentationForActor: mocks.presentationAccess }));
 vi.mock("@resources/queues/workers/reports/generateReport/generateReport.job", () => ({ enqueueGenerateReportJob: mocks.enqueue }));
 

@@ -1,5 +1,5 @@
 import { BadRequestError } from "@utils/errors";
-import { EVALUATION_STATUSES, type EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_STATUSES, type EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 
 /**
  * `?statuses=available,overdue` → lista validada e deduplicada; qualquer nome desconhecido ⇒ 400 (não vira "todos"

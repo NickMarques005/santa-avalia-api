@@ -2,7 +2,7 @@ import { Model, Schema, model } from "mongoose";
 import {
     EXTERNAL_INVITE_STATUSES,
     ExternalEvaluatorInviteDocument,
-} from "@app-types/models/externalEvaluatorInvite.model.types";
+} from "@domains/externalEvaluators/models/externalEvaluatorInvite.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 
 const targetSchema = new Schema(

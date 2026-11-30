@@ -5,7 +5,7 @@ import {
     EvaluationGradeSource,
     EvaluationStatus,
     IEvaluationAnswer,
-} from "@app-types/models/evaluation.model.types";
+} from "@domains/evaluations/models/evaluation.model.types";
 
 export interface EvaluationAttachment {
     id: string;

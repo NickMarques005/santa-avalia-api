@@ -28,7 +28,7 @@ vi.mock("../repositories/formBin.repository", () => ({
 }));
 vi.mock("../repositories/form.repository", () => ({ FormRepository: { findById: mocks.findById } }));
 vi.mock("./formPurge.service", () => ({ purgeForms: mocks.purge }));
-vi.mock("./form.services", () => ({ fmt: (doc: unknown) => doc, notifyFormChange: mocks.notify }));
+vi.mock("./form.service", () => ({ fmt: (doc: unknown) => doc, notifyFormChange: mocks.notify }));
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({ resolveUserObjectId: mocks.resolveUser }));
 vi.mock("@domains/users/repositories/user.repository", () => ({ findUsersByIdsLean: mocks.findUsers }));
 vi.mock("@domains/activities/helpers/recordBulkActivity.helper", () => ({ recordBulkActivity: mocks.recordBulk }));

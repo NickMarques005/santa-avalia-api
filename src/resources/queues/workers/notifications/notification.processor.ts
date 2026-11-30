@@ -68,7 +68,7 @@ export const notificationProcessor =async (job: Job<NotificationJobData>) => {
   // Toda notificação é, por definição, um fato da esfera pessoal do
   // destinatário — mesmo choke-point que já cobre form/event/solicitation/
   // update/account/event_invitation/event_entry_request/task, sem precisar
-  // instrumentar cada domínio individualmente (RDN de Activity §UserActivity).
+  // instrumentar cada domínio individualmente.
   try {
     const isTaskAssigned = type === "task" && (content as any)?.kind === "assigned";
     // Quem originou, quando o conteúdo carrega (sem ator = vem do sistema, nunca "da própria conta").

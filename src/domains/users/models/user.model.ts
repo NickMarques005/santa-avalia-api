@@ -1,5 +1,5 @@
 import { USER_ROLE_ENUM } from "@enums/userRole";
-import { UserDocument } from "@app-types/models/user.model.types";
+import { UserDocument } from "@domains/users/models/user.model.types";
 import { Model, Schema, model } from "mongoose";
 import { APP_USER_STATUS_ENUM } from "@enums/appUserStatus";
 

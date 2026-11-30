@@ -10,7 +10,7 @@ import {
     deleteReportScheduleService,
 } from "../services/reportSchedule.service";
 
-/** Mounted em /reports/schedules — RDN Relatórios §12. */
+/** Mounted em /reports/schedules. */
 export const reportScheduleController = {
     create: asyncHandler(async (req: Request, res: Response) => {
         const dto = CreateReportScheduleDto.parse(req.body);

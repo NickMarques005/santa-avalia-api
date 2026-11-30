@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { getLogSummary, listLogs } from "@domains/logs/services/appLog.service";
-import { APP_LOG_RETENTION_DAYS } from "@domains/logs/models/appLog.model";
 import { ListAdminLogsQuerySchema } from "../dtos/request/adminLog.dto";
 
 export const adminLogController = {
@@ -24,6 +23,6 @@ export const adminLogController = {
   }),
 
   getSummary: asyncHandler(async (_req: Request, res: Response) => {
-    return handleSuccess({ res, data: await getLogSummary(APP_LOG_RETENTION_DAYS), type: "log-summary" });
+    return handleSuccess({ res, data: await getLogSummary(), type: "log-summary" });
   }),
 };

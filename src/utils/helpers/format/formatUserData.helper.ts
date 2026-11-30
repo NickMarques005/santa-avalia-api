@@ -1,4 +1,4 @@
-import { IUser } from "@app-types/models/user.model.types";
+import { IUser } from "@domains/users/models/user.model.types";
 import { StoredUserData, FormattedUserData } from "@app-types/user/user.types";
 import { Types } from "mongoose";
 

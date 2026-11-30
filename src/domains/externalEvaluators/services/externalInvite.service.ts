@@ -1,12 +1,6 @@
 import { Types } from "mongoose";
-import { ExternalEvaluatorInviteModel } from "../models/externalEvaluatorInvite.model";
 import { CreateExternalInviteInput } from "../dtos/externalInvite.dto";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { FormAssignmentModel } from "@domains/formAssignments/models/formAssignment.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { FormModel } from "@domains/forms/models/form.model";
-import { UserModel } from "@domains/users/models/user.model";
-import { PresentationProjectRepository } from "@domains/presentations/repositories/presentation-project.repository";
+import { PresentationProjectRepository } from "@domains/presentations/repositories/presentationProject.repository";
 import { loadPresentationForActor } from "@domains/presentations/helpers/presentationAccess.helper";
 import { GroupMemberLike, isEmailInGroup } from "@domains/evaluations/utils/evaluatorConflict.helper";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
@@ -15,7 +9,8 @@ import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.hel
 import { BadRequestError, NotFoundError } from "@utils/errors";
 import { AcademicEvent } from "@app-types/features/event/event.types";
 import { isEventFinished } from "@app-types/features/event/event.structure.types";
-import { IExternalEvaluatorInvite } from "@app-types/models/externalEvaluatorInvite.model.types";
+import { IExternalEvaluatorInvite } from "@domains/externalEvaluators/models/externalEvaluatorInvite.model.types";
+import { aggregateEvaluationsForExternalInvites, countExternalEvaluatorInvitesForCreateExternalInvite, createExternalEvaluatorInviteForCreateExternalInvite, existsExternalEvaluatorInviteForCreateExternalInvite, existsUserForCreateExternalInvite, findExternalEvaluatorInviteForFindInviteInContext, findExternalEvaluatorInvitesForExternalInvites, findFormAssignmentsForEventInvitePairs, findFormsForExternalInviteTargets, findFormsForFindFormsWithUpload, findProjectsForEventInvitePairs, findUserForSendInviteEmail } from "../repositories/externalInvite.repository";
 
 /** Convites ativos (não revogados nem vencidos) por evento/apresentação — freio contra abuso. */
 export const MAX_ACTIVE_INVITES_PER_CONTEXT = 50;
@@ -48,15 +43,8 @@ export const inviteContextFilter = (ctx: Pick<ResolvedInviteContext, "contextTyp
 
 /** Pares avaliáveis do evento: vínculos form×projeto de projetos publicados. */
 export const loadEventInvitePairs = async (eventId: string): Promise<InviteTargetPair[]> => {
-    const assignments = await FormAssignmentModel.find({ eventId }).select("projectId formId").lean().exec();
-    const projects = await ProjectModel.find({
-        _id: { $in: assignments.map((row) => row.projectId) },
-        isPublished: true,
-        isDeleted: { $ne: true },
-    })
-        .select("name groupMembers")
-        .lean()
-        .exec();
+    const assignments = await findFormAssignmentsForEventInvitePairs(eventId);
+    const projects = await findProjectsForEventInvitePairs(assignments);
     const projectById = new Map(projects.map((project) => [String(project._id), project]));
     return assignments.flatMap((row) => {
         const project = projectById.get(String(row.projectId));
@@ -137,7 +125,7 @@ type FormSectionsLike = { name?: string; sections?: { content?: { type?: string;
 
 /** Forms com pergunta de upload — o externo não envia arquivo (a pergunta vira "não se aplica"); o organizador é avisado. */
 const findFormsWithUpload = async (formIds: string[]) => {
-    const forms = (await FormModel.find({ _id: { $in: formIds } }).select("name sections").lean().exec()) as (FormSectionsLike & {
+    const forms = (await findFormsForFindFormsWithUpload(formIds)) as (FormSectionsLike & {
         _id: unknown;
     })[];
     return forms
@@ -150,7 +138,7 @@ const findFormsWithUpload = async (formIds: string[]) => {
 };
 
 const sendInviteEmail = async (opts: { name: string; email: string; contextName: string; uid: string; token: string }) => {
-    const inviter = (await UserModel.findOne({ uid: opts.uid }).select("name").lean().exec()) as { name?: string } | null;
+    const inviter = (await findUserForSendInviteEmail(opts.uid)) as { name?: string } | null;
     addTransactionalEmailJob({
         type: "external-evaluator-invite",
         payload: {
@@ -163,7 +151,7 @@ const sendInviteEmail = async (opts: { name: string; email: string; contextName:
     }).catch(() => {});
 };
 
-type InviteRow = IExternalEvaluatorInvite & { _id: unknown };
+export type InviteRow = IExternalEvaluatorInvite & { _id: unknown };
 
 const toInviteView = (invite: InviteRow, completedCount: number) => ({
     id: String(invite._id),
@@ -191,8 +179,8 @@ export const createExternalInviteService = async (ref: InviteContextRef, uid: st
     const now = new Date();
     const scope = inviteContextFilter(ctx);
     const [activeCount, duplicate] = await Promise.all([
-        ExternalEvaluatorInviteModel.countDocuments({ ...scope, ...activeInviteFilter(now) }),
-        ExternalEvaluatorInviteModel.exists({ ...scope, email: input.email, ...activeInviteFilter(now) }),
+        countExternalEvaluatorInvitesForCreateExternalInvite(scope, activeInviteFilter(now)),
+        existsExternalEvaluatorInviteForCreateExternalInvite(scope, input.email, activeInviteFilter(now)),
     ]);
     if (duplicate) throw new BadRequestError("Já existe um convite ativo para este e-mail. Use \"regenerar link\" para reenviar.");
     if (activeCount >= MAX_ACTIVE_INVITES_PER_CONTEXT) {
@@ -213,25 +201,13 @@ export const createExternalInviteService = async (ref: InviteContextRef, uid: st
 
     const [inviterId, existingAccount, formsWithUpload] = await Promise.all([
         resolveUserObjectId(uid),
-        UserModel.exists({ email: input.email }),
+        existsUserForCreateExternalInvite(input.email),
         findFormsWithUpload([...new Set(allowed.map((pair) => pair.formId))]),
     ]);
     if (!inviterId) throw new NotFoundError("Usuário não encontrado.");
 
     const { token, tokenHash } = generateOpaqueToken();
-    const invite = await ExternalEvaluatorInviteModel.create({
-        contextType: ctx.contextType,
-        eventId: ctx.contextType === "event" ? ctx.contextId : null,
-        presentationId: ctx.contextType === "presentation" ? ctx.contextId : null,
-        name: input.name,
-        email: input.email,
-        tokenHash,
-        expiresAt: input.expiresAt ?? null,
-        // Seleção explícita guarda os pares já sem conflito; "todos" guarda vazio — vínculos novos entram sozinhos e o
-        // conflito é refiltrado a cada acesso (X3).
-        targets: requested.length > 0 ? allowed.map((pair) => ({ projectId: pair.projectId, formId: pair.formId })) : [],
-        invitedById: inviterId,
-    });
+    const invite = await createExternalEvaluatorInviteForCreateExternalInvite(ctx.contextType, ctx.contextId, input.name, input.email, tokenHash, input.expiresAt, requested.length, allowed, inviterId);
 
     await sendInviteEmail({ name: input.name, email: input.email, contextName: ctx.contextName, uid, token });
 
@@ -250,10 +226,7 @@ export const createExternalInviteService = async (ref: InviteContextRef, uid: st
 /** Projetos × formulários que podem entrar num convite (o seletor da tela de convidar), agrupados por projeto. */
 export const listExternalInviteTargetsService = async (ref: InviteContextRef, uid: string) => {
     const ctx = await resolveInviteContext(ref, uid);
-    const forms = (await FormModel.find({ _id: { $in: [...new Set(ctx.pairs.map((pair) => pair.formId))] } })
-        .select("title")
-        .lean()
-        .exec()) as { _id: unknown; title?: string }[];
+    const forms = (await findFormsForExternalInviteTargets(ctx.pairs)) as { _id: unknown; title?: string }[];
     const titleOf = new Map(forms.map((form) => [String(form._id), form.title ?? "Formulário"]));
     const byProject = new Map<string, { projectId: string; projectName: string; forms: { formId: string; formTitle: string }[] }>();
     for (const pair of ctx.pairs) {
@@ -267,20 +240,17 @@ export const listExternalInviteTargetsService = async (ref: InviteContextRef, ui
 export const listExternalInvitesService = async (ref: InviteContextRef, uid: string): Promise<ExternalInviteView[]> => {
     const ctx = await resolveInviteContext(ref, uid);
     const scope = inviteContextFilter(ctx);
-    const invites = (await ExternalEvaluatorInviteModel.find(scope).sort({ createdAt: -1 }).lean().exec()) as InviteRow[];
+    const invites = (await findExternalEvaluatorInvitesForExternalInvites(scope)) as InviteRow[];
     if (invites.length === 0) return [];
 
-    const counts = await EvaluationModel.aggregate<{ _id: Types.ObjectId; count: number }>([
-        { $match: { ...scope, "external.inviteId": { $in: invites.map((invite) => invite._id) }, status: "completed" } },
-        { $group: { _id: "$external.inviteId", count: { $sum: 1 } } },
-    ]);
+    const counts = await aggregateEvaluationsForExternalInvites(scope, invites);
     const completedByInvite = new Map(counts.map((row) => [String(row._id), row.count]));
     return invites.map((invite) => toInviteView(invite, completedByInvite.get(String(invite._id)) ?? 0));
 };
 
 const findInviteInContext = async (ctx: ResolvedInviteContext, inviteId: string) => {
     if (!Types.ObjectId.isValid(inviteId)) throw new BadRequestError("ID inválido.");
-    const invite = await ExternalEvaluatorInviteModel.findOne({ _id: inviteId, ...inviteContextFilter(ctx) }).exec();
+    const invite = await findExternalEvaluatorInviteForFindInviteInContext(inviteId, inviteContextFilter(ctx));
     if (!invite) throw new NotFoundError("Convite não encontrado.");
     return invite;
 };

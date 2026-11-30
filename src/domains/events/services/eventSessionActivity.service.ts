@@ -1,9 +1,9 @@
-import { AcademicEventModel } from "../models/event.model";
-import { EventSessionModel } from "@domains/eventSessions/models/eventSession.model";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { formatEventDateTime } from "../helpers/eventDateFormat.helper";
 import { notifyLiveEvent } from "./eventLiveNotifications.service";
+import { updateEventSessionForRun, updateEventSessionForRun2 } from "../../eventSessions/repositories/eventSession.repository";
+import { findEventSessionsForRun, findEventsForSessionActivitySweep } from "../repositories/eventSessionActivity.repository";
 
 /**
  * Atividades "sessão começou" / "sessão foi concluída" do evento em andamento. Sessão não tem job próprio: o varredor do
@@ -21,10 +21,7 @@ export interface SessionActivitySweepReport {
 }
 
 export const runSessionActivitySweep = async (now: Date = new Date()): Promise<SessionActivitySweepReport> => {
-  const events = await AcademicEventModel.find({ status: "in_progress", isDeleted: { $ne: true }, isArchived: { $ne: true } })
-    .select("name period")
-    .lean()
-    .exec();
+  const events = await findEventsForSessionActivitySweep();
   const report: SessionActivitySweepReport = { started: 0, completed: 0 };
   if (events.length === 0) return report;
 
@@ -33,18 +30,11 @@ export const runSessionActivitySweep = async (now: Date = new Date()): Promise<S
   const since = new Date(now.getTime() - LOOKBACK_MS);
 
   const run = async (marker: Marker, window: Record<string, unknown>, kind: "session-started" | "session-completed") => {
-    const sessions = await EventSessionModel.find({
-      eventId: { $in: eventIds },
-      orphaned: { $ne: true },
-      [marker]: null,
-      ...window,
-    })
-      .lean()
-      .exec();
+    const sessions = await findEventSessionsForRun(eventIds, marker, window);
 
     let recorded = 0;
     for (const session of sessions) {
-      const claimed = await EventSessionModel.findOneAndUpdate({ _id: session._id, [marker]: null }, { $set: { [marker]: now } }).lean().exec();
+      const claimed = await updateEventSessionForRun(session._id, marker, now);
       if (!claimed) continue; // outra instância já registrou
 
       const eventId = String(session.eventId);
@@ -71,7 +61,7 @@ export const runSessionActivitySweep = async (now: Date = new Date()): Promise<S
         });
       } catch (err) {
         console.error("❌ (eventSessionActivity) Falha ao registrar a atividade da sessão:", err);
-        await EventSessionModel.updateOne({ _id: session._id }, { $set: { [marker]: null } }).exec(); // a próxima passada tenta de novo
+        await updateEventSessionForRun2(session._id, marker); // a próxima passada tenta de novo
       }
     }
     return recorded;

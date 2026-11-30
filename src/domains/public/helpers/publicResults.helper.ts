@@ -9,7 +9,7 @@ import type {
 } from "../dtos/publicProject.dto";
 
 /**
- * Gate e mapeamento dos RESULTADOS públicos (nota média, nº de avaliações, ranking, avaliações/feedback) — Fase 6.
+ * Gate e mapeamento dos RESULTADOS públicos (nota média, nº de avaliações, ranking, avaliações/feedback).
  * Funções PURAS; as leituras ficam em `repositories/publicResults.repository.ts`.
  *
  * Regra de ouro: NENHUMA nota sai ao público enquanto o organizador não liberou os resultados (`isResultsPublic`).

@@ -32,7 +32,7 @@ export const eventLifecycleController = {
     });
   }),
 
-  // Publica o evento (RDN 3.5, Fase 6a). req.event e permissao já verificados pelos middlewares.
+  // Publica o evento. req.event e permissao já verificados pelos middlewares.
   publishEvent: asyncHandler(async (req: Request, res: Response) => {
     const eventId = req.event!.id;
     const { event, schedule, warnings } = await eventLifecycleService.publishEvent(
@@ -109,7 +109,7 @@ export const eventLifecycleController = {
     });
   }),
 
-  // Pré-visualização do encerramento (Fase 5): pendências, projetos sem nota, formulários a arquivar, relatórios
+  // Pré-visualização do encerramento: pendências, projetos sem nota, formulários a arquivar, relatórios
   // automáticos. Só informa — busca só quando o diálogo "Encerrar" abre.
   retrieveClosePreview: asyncHandler(async (req: Request, res: Response) => {
     const preview = await getEventClosePreview(req.event!.id);
@@ -152,7 +152,7 @@ export const eventLifecycleController = {
     });
   }),
 
-  // Libera os resultados do evento encerrado ao público/participantes (Fase 6). 409 com `code` explica o porquê
+  // Libera os resultados do evento encerrado ao público/participantes. 409 com `code` explica o porquê
   // (não encerrado, não congelado, já publicado, sem nota).
   publishResults: asyncHandler(async (req: Request, res: Response) => {
     const event = await EventTransitionService.publishEventResults(req.event!.id, { actorUid: req.user!.uid });

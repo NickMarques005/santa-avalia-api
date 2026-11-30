@@ -1,4 +1,4 @@
-import { IFormSettings } from "@app-types/models/form.model.types";
+import { IFormSettings } from "@domains/forms/models/form.model.types";
 import { BadRequestError, zodIssuesToFields } from "@utils/errors";
 import { DEFAULT_FORM_SETTINGS } from "./defaultFormSettings";
 import { FormSettingsSchema } from "../validations/form.settings.schema";

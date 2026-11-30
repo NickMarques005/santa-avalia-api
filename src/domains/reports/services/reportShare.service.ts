@@ -11,7 +11,7 @@ import { buildReportDownloadName } from "../helpers/reportFormat.helper";
 
 /**
  * Só sobre relatório `persisted`, bloqueado se `restrictedSelfService`
- * (RDN §2/§10, spec técnica §8). `FRONTEND_BASE_URL` já é a env var
+ *. `FRONTEND_BASE_URL` já é a env var
  * existente pro domínio do app (ver app.ts CORS).
  */
 export const createReportShareService = async (
@@ -96,7 +96,7 @@ export const revokeReportShareService =async (shareId: string, requesterUid: str
 };
 
 /**
- * Resolve token público (RDN §10) — resposta genérica em qualquer falha
+ * Resolve token público — resposta genérica em qualquer falha
  * (não revela existência do token). Retorna signed URL de 30 min.
  */
 export const resolvePublicReportShareService = async (token: string): Promise<{ downloadUrl: string }> => {

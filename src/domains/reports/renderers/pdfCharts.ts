@@ -2,7 +2,7 @@ import { ReportBarItem, ReportColumnChartBin, ReportScatterPoint, ReportValueKin
 import { formatReportCell, toWinAnsi } from "../helpers/reportFormat.helper";
 
 /**
- * Gráficos em VETOR desenhados direto com o PDFKit (D7.7): sem navegador headless, sem rasterizador, sem dependência
+ * Gráficos em VETOR desenhados direto com o PDFKit: sem navegador headless, sem rasterizador, sem dependência
  * nova. Cada função recebe a posição inicial, devolve a ALTURA usada e nunca quebra página no meio de um gráfico — o
  * chamador reserva o espaço (`ensureSpace`) com `*_HEIGHT` antes.
  */

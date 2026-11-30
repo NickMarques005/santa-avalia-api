@@ -1,7 +1,7 @@
 /**
  * Identidade de quem avaliou: membro (`evaluatorId`) OU avaliador externo por magic link (`external`, sem conta).
  * Fonte única para agrupar/contar/rotular avaliadores — `String(row.evaluatorId)` vira "null" para externo e junta
- * todos os externos num avaliador só. Ver docs/plans/PLANO_AVALIADOR_EXTERNO.md (X4).
+ * todos os externos num avaliador só.
  */
 
 export interface EvaluatorIdentityRow {
@@ -15,7 +15,7 @@ export const EXTERNAL_KEY_PREFIX = "external:";
 export const isExternalEvaluation = (row: EvaluatorIdentityRow): boolean => !row.evaluatorId && !!row.external?.inviteId;
 
 /**
- * Avaliou pelo link do convite COM a própria conta (Parte B do PLANO_CONVITE_AVALIACAO_V2): identidade = User, mas
+ * Avaliou pelo link do convite COM a própria conta: identidade = User, mas
  * continua "bônus" — fora de esperados, pendências e lembretes, como o externo.
  */
 export const isInvitedAccountEvaluation = (row: EvaluatorIdentityRow): boolean => !!row.evaluatorId && !!row.invite?.inviteId;

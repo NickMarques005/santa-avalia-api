@@ -2,17 +2,16 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { ForbiddenError } from "@utils/errors";
-import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
-import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import { canEvaluatorViewResults, toEvaluatorProjectResult } from "../utils/evaluationVisibility.helper";
 import {
     getConsolidatedResultService,
     getEventResultsService,
     getProjectResultService,
+    hasMemberCompletedProjectService,
 } from "../services/consolidation.service";
 
-/** Consolidação (Fase 4b) — só leitura, só gestão (`canManageEvaluations` ou organizador, checado nas rotas). */
+/** Consolidação — só leitura, só gestão (`canManageEvaluations` ou organizador, checado nas rotas). */
 export const consolidationController = {
     /** `GET /events/:eventId/results` — ranking do evento. */
     getEventResults: asyncHandler(async (req: Request, res: Response) => {
@@ -35,10 +34,7 @@ export const consolidationController = {
             return handleSuccess({ res, data: result, type: "project-result" });
         }
 
-        const evaluatorId = await resolveUserObjectId(uid);
-        const isMember = event.members?.some((member) => member.uid === uid) ?? false;
-        const evaluated =
-            isMember && evaluatorId ? await EvaluationsRepository.hasCompletedOnProject(eventId, projectId, String(evaluatorId)) : false;
+        const evaluated = await hasMemberCompletedProjectService(event, uid, projectId);
         if (!canEvaluatorViewResults(event, evaluated)) {
             throw new ForbiddenError("Sem permissão para esta ação no evento.", "INSUFFICIENT_EVENT_PERMISSION");
         }

@@ -2,7 +2,7 @@ import { EventPeriod } from "@app-types/features/period/period.types";
 import { EXTERNAL_KEY_PREFIX } from "@domains/evaluations/utils/evaluatorIdentity.helper";
 import { isOpenAssignmentAccepting } from "./eventLive.helper";
 import { EventSession } from "@app-types/features/eventSession/eventSession.types";
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { getEventSessionStatus } from "@domains/eventSessions/helpers/sessionStatus.helper";
 import { SessionWindow, deriveEvaluationStatus, evaluateAvailability } from "@domains/evaluations/utils/evaluationAvailability.helper";
 import {

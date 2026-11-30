@@ -1,4 +1,5 @@
 import { Model, Schema, model } from "mongoose";
+import { APP_LOG_RETENTION_DAYS } from "../constants/appLog.constants";
 
 export const APP_LOG_LEVELS = ["info", "warn", "error"] as const;
 export type AppLogLevel = (typeof APP_LOG_LEVELS)[number];
@@ -7,7 +8,6 @@ export const APP_LOG_CATEGORIES = ["http", "job", "admin", "system"] as const;
 export type AppLogCategory = (typeof APP_LOG_CATEGORIES)[number];
 
 /** Quanto tempo um registro fica no banco; o próprio Mongo apaga depois (índice TTL). */
-export const APP_LOG_RETENTION_DAYS = 30;
 
 export interface AppLogDocument {
     level: AppLogLevel;

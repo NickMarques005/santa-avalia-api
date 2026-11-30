@@ -1,7 +1,9 @@
 import { Types } from "mongoose";
 import EventSessionModel from "../models/eventSession.model";
-import { IEventSession } from "@app-types/models/eventSession.model.types";
+import { IEventSession } from "@domains/eventSessions/models/eventSession.model.types";
 import { EventSessionStatus } from "../dtos/eventSession.dto";
+import { AcademicEventModel } from "@domains/events/models/event.model";
+import { ProjectModel } from "@domains/projects/models/project.model";
 
 export const createEventSession = (data: Partial<IEventSession> & { eventId: Types.ObjectId }) =>
   EventSessionModel.create(data);
@@ -13,7 +15,7 @@ export const findEventSessionById = (id: string) => EventSessionModel.findById(i
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Mesma comparação naive (sem timezone) usada em `getSessionStatus.helper.ts` no frontend — RDN §4. */
+/** Mesma comparação naive (sem timezone) usada em `getSessionStatus.helper.ts` no frontend. */
 const statusMatch = (status: EventSessionStatus, now: Date) => {
   switch (status) {
     case "upcoming":
@@ -87,7 +89,7 @@ export const findEventSessionsPaged = async (opts: {
   return { items, total, page, limit, totalPages: Math.ceil(total / limit), counts };
 };
 
-/** Todas as sessões do evento — usado pela reconciliação ao regenerar (RDN §6). */
+/** Todas as sessões do evento — usado pela reconciliação ao regenerar. */
 export const findAllEventSessionsByEventId = (eventId: string) =>
   EventSessionModel.find({ eventId: new Types.ObjectId(eventId) }).exec();
 
@@ -118,6 +120,10 @@ export const deleteEventSessionById = (id: string) => EventSessionModel.findById
 export const deleteEventSessionsByIds = (ids: Array<string | Types.ObjectId>) =>
   ids.length ? EventSessionModel.deleteMany({ _id: { $in: ids } }).exec() : Promise.resolve(undefined);
 
+/** Zera os marcos de atividade das sessões (evento reaberto). */
+export const resetSessionActivityByEvent = (eventId: Types.ObjectId) =>
+  EventSessionModel.updateMany({ eventId }, { $set: { startedActivityAt: null, completedActivityAt: null } }).exec();
+
 export const EventSessionRepository = {
   create: createEventSession,
   insertMany: insertManyEventSessions,
@@ -132,3 +138,15 @@ export const EventSessionRepository = {
   deleteById: deleteEventSessionById,
   deleteManyByIds: deleteEventSessionsByIds,
 };
+
+export const findEventForAssertLiveSessionLinkAllowed = (eventId: string) =>
+    AcademicEventModel.findById(eventId).select("status").lean();
+
+export const existsProjectForAssertLiveSessionLinkAllowed = (projectIds: string[]) =>
+    ProjectModel.exists({ _id: { $in: projectIds }, isPublished: true });
+
+export const updateEventSessionForRun = (sessionId: Types.ObjectId, marker: string, now: Date) =>
+    EventSessionModel.findOneAndUpdate({ _id: sessionId, [marker]: null }, { $set: { [marker]: now } }).lean().exec();
+
+export const updateEventSessionForRun2 = (sessionId: Types.ObjectId, marker: string) =>
+    EventSessionModel.updateOne({ _id: sessionId }, { $set: { [marker]: null } }).exec();

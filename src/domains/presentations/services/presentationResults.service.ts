@@ -1,11 +1,6 @@
 import ExcelJS from "exceljs";
-import { Types } from "mongoose";
 import { ForbiddenError } from "@utils/errors";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { FormModel } from "@domains/forms/models/form.model";
-import { UserModel } from "@domains/users/models/user.model";
-import { PresentationProjectModel } from "../models/presentation-project.model";
-import { PresentationProjectRepository } from "../repositories/presentation-project.repository";
+import { PresentationProjectRepository } from "../repositories/presentationProject.repository";
 import { loadPresentationForActor } from "../helpers/presentationAccess.helper";
 import {
   computePresentationResults,
@@ -19,13 +14,15 @@ import {
 } from "../helpers/presentationResults.helper";
 import { gradeScaleOf } from "../helpers/presentationFormGrades.helper";
 import { formPairKey, listOpenFormPairs } from "../helpers/presentationOpenForms.helper";
-import type { IPresentationSettings } from "@app-types/models/presentation.model.types";
+import type { IPresentationSettings } from "@domains/presentations/models/presentation.model.types";
 import {
   evaluatorKeyOf,
   externalEvaluatorNameOf,
   isExternalEvaluation,
   memberEvaluatorIdOf,
 } from "@domains/evaluations/utils/evaluatorIdentity.helper";
+import { findEvaluationsForPresentationResults, findFormsForPresentationResults, findUsersForPresentationResults } from "../repositories/presentationResults.repository";
+import { setPresentationProjectGrades } from "../repositories/presentationResults.repository";
 
 export type PresentationResultsScope = "ranking" | "all" | "projects";
 export const PRESENTATION_RESULTS_SCOPES: readonly PresentationResultsScope[] = ["ranking", "all", "projects"];
@@ -37,18 +34,15 @@ export const loadPresentationResults = async (presentationId: string, settings: 
   const { maxGrade } = gradeScaleOf(settings);
   const [projects, evaluations] = await Promise.all([
     PresentationProjectRepository.findAllByPresentation(presentationId),
-    EvaluationModel.find({ presentationId, discarded: { $ne: true } })
-      .select("projectId formId evaluatorId external invite status finalPercentage generalFeedback submittedAt")
-      .lean()
-      .exec(),
+    findEvaluationsForPresentationResults(presentationId),
   ]);
 
   const formIds = [...new Set(projects.flatMap((p) => (p.formIds ?? []).map(String)))];
   // Avaliador externo (magic link) não é User: o nome vem do próprio registro. A média já o inclui.
   const evaluatorIds = [...new Set(evaluations.map(memberEvaluatorIdOf).filter((id): id is string => id !== null))];
   const [forms, evaluators] = await Promise.all([
-    FormModel.find({ _id: { $in: formIds } }).select("title").lean().exec(),
-    UserModel.find({ _id: { $in: evaluatorIds } }).select("name avatar").lean().exec(),
+    findFormsForPresentationResults(formIds),
+    findUsersForPresentationResults(evaluatorIds),
   ]);
   const formTitle = new Map(forms.map((f) => [String(f._id), f.title as string]));
   const evaluatorName = new Map(evaluators.map((u) => [String(u._id), u.name as string]));
@@ -199,14 +193,7 @@ export const getPresentationResultsService = async (
 export const persistPresentationGrades = async (presentationId: string, settings: ResultsSettings): Promise<void> => {
   const { projects } = await loadPresentationResults(presentationId, settings);
   if (projects.length === 0) return;
-  await PresentationProjectModel.bulkWrite(
-    projects.map((project) => ({
-      updateOne: {
-        filter: { _id: new Types.ObjectId(project.projectId) },
-        update: { $set: { totalGrade: project.grade } },
-      },
-    })),
-  );
+  await setPresentationProjectGrades(projects.map(({ projectId, grade }) => ({ projectId, grade })));
 };
 
 const STATUS_LABEL: Record<string, string> = {

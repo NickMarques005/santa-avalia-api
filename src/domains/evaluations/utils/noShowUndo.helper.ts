@@ -1,4 +1,4 @@
-import type { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import type { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import type { SessionWindow } from "./evaluationAvailability.helper";
 import { getEvaluationEventBlock, type EvaluationEventState } from "./evaluationEventGuard.helper";
 

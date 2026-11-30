@@ -28,7 +28,7 @@ export interface ReconcileReport {
 type LeanEvent = LifecycleEventSnapshot & { _id: Types.ObjectId };
 
 /**
- * Reconciliador do ciclo de vida (plano D2): o Mongo é a fonte da verdade e os jobs delayed são só o
+ * Reconciliador do ciclo de vida: o Mongo é a fonte da verdade e os jobs delayed são só o
  * "acelerador". Roda num loop DENTRO da API (`maintenanceLoop`, a cada minuto e no boot) e NÃO como job do
  * BullMQ — se o Redis zerar com a API no ar, um scheduler guardado nele sumiria junto e nada mais se curaria:
  *  1. executa transições VENCIDAS (início/fim que o job não cumpriu: Redis perdeu o job, API fora do ar…);

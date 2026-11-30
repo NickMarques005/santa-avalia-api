@@ -1,6 +1,9 @@
 import { isEventFinished } from "@app-types/features/event/event.structure.types";
 import { Types } from "mongoose";
 import { NotFoundError } from "@utils/errors";
+import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
+import { AcademicEvent } from "@app-types/features/event/event.types";
+import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import {
     ProjectResultRepository as Repo,
     type AssignmentRow,
@@ -31,7 +34,7 @@ import type {
 } from "../dtos/consolidation.dto";
 
 /**
- * Consolidação das avaliações (Fase 4b). O motor é puro (`utils/consolidation`); aqui ficam o carregamento dos dados, o
+ * Consolidação das avaliações. O motor é puro (`utils/consolidation`); aqui ficam o carregamento dos dados, o
  * cache `project_results` e o recálculo.
  *
  * Fluxo: submit/reabrir/descartar/restaurar ⇒ `markResultStale` (barato, upsert) ⇒ a tarefa `project-results` do loop de
@@ -151,7 +154,7 @@ const loadProjectData = async (event: ConsolidationEventRow, projectId: string):
 
 /**
  * Recalcula e grava o resultado do projeto (+ `Project.totalGrade`). `null` = evento inexistente.
- * Com o evento já congelado (Fase 5) a nota só muda por correção do organizador: se mudou, o resultado ganha
+ * Com o evento já congelado a nota só muda por correção do organizador: se mudou, o resultado ganha
  * `revisedAt`/`revision` (`resolveRevision`). O retorno carrega o estado de fechamento/revisão para o DTO.
  */
 export const recomputeProjectResult = async (
@@ -238,7 +241,7 @@ export interface FreezeReport {
 }
 
 /**
- * Congela os resultados no encerramento (Fase 5) — passo PÓS-virada de `completeEvent`, antes dos efeitos finais
+ * Congela os resultados no encerramento — passo PÓS-virada de `completeEvent`, antes dos efeitos finais
  * (relatórios `on_event_complete`, avisos): com o evento `completed` ninguém mais envia avaliação, então este
  * recálculo é o definitivo (o antigo pré-passo tinha janela: submit entre ele e a virada). Ordem: recalcular tudo como
  * `final` → snapshot de fechamento (`closing*`) → marcador `lifecycle.rankFrozenAt` (set-once). O marcador só entra
@@ -527,4 +530,12 @@ export const ConsolidationService = {
     getEventResultsService,
     getProjectResultService,
     getConsolidatedResultService,
+};
+
+/** Membro do evento que já concluiu avaliação neste projeto (base para o avaliador ver o resultado). */
+export const hasMemberCompletedProjectService = async (event: AcademicEvent, uid: string, projectId: string): Promise<boolean> => {
+    const isMember = event.members?.some((member) => member.uid === uid) ?? false;
+    if (!isMember) return false;
+    const evaluatorId = await resolveUserObjectId(uid);
+    return evaluatorId ? EvaluationsRepository.hasCompletedOnProject(event.id, projectId, String(evaluatorId)) : false;
 };

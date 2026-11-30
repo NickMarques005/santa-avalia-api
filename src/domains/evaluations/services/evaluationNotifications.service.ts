@@ -1,7 +1,5 @@
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { NotificationService } from "@domains/notifications/services/notification.service";
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { FormModel } from "@domains/forms/models/form.model";
 import {
     buildAssignedMessage,
     buildAvailableMessage,
@@ -10,9 +8,10 @@ import {
     buildUnassignedMessage,
     reminderDayBucket,
 } from "../utils/evaluationReminder.helper";
+import { findFormForLabels, findProjectForLabels } from "../repositories/evaluationNotifications.repository";
 
 /**
- * Notificações de avaliação para o AVALIADOR (matriz D3: #14 a #17). Só decide quem recebe e com que gatilho; os canais
+ * Notificações de avaliação para o AVALIADOR. Só decide quem recebe e com que gatilho; os canais
  * reais saem da política + preferências no processador.
  *
  * `notifyEvaluationReopened` (#17) e `notifyEvaluationsAssigned` (#14) são best-effort: a ação já foi persistida e falha
@@ -43,8 +42,8 @@ const evaluationsListLink = (): string | undefined => {
 
 const loadLabels = async (projectId: string, formId: string) => {
     const [project, form] = await Promise.all([
-        ProjectModel.findById(projectId).select("name").lean(),
-        FormModel.findById(formId).select("title").lean(),
+        findProjectForLabels(projectId),
+        findFormForLabels(formId),
     ]);
     return { projectName: project?.name ?? "o projeto", formTitle: form?.title ?? "o formulário" };
 };
@@ -92,7 +91,7 @@ export const notifyEvaluationsAssigned = async (opts: {
     const { event, projectId, evaluations } = opts;
     try {
         if (evaluations.length === 0) return;
-        const project = await ProjectModel.findById(projectId).select("name").lean();
+        const project = await findProjectForLabels(projectId);
         const { title, message } = buildAssignedMessage({ projectName: project?.name ?? "um projeto", eventName: event.name });
 
         const evaluationIdsByEvaluator = new Map<string, string[]>();
@@ -140,7 +139,7 @@ export const notifyEvaluationScheduleChanged = async (opts: {
     const { event, projectId, changes } = opts;
     try {
         if (changes.length === 0) return;
-        const project = await ProjectModel.findById(projectId).select("name").lean();
+        const project = await findProjectForLabels(projectId);
         const minute = Math.floor(Date.now() / 60_000);
         const results = await Promise.allSettled(
             changes.map(({ evaluatorId, evaluationIds, formattedMoment }) => {
@@ -178,7 +177,7 @@ export const notifyEvaluatorsUnassigned = async (opts: {
     const { event, projectId, evaluatorIds } = opts;
     try {
         if (evaluatorIds.length === 0) return;
-        const project = await ProjectModel.findById(projectId).select("name").lean();
+        const project = await findProjectForLabels(projectId);
         const { title, message } = buildUnassignedMessage({ projectName: project?.name ?? "um projeto", eventName: event.name });
         const minute = Math.floor(Date.now() / 60_000);
         const results = await Promise.allSettled(

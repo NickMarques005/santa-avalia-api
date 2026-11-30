@@ -14,7 +14,7 @@ import { mapToLiveEventCompactItem } from "../helpers/liveEventItemMapper.helper
 import { countProjectsByEventIds } from "../../projects/repositories/project.repository";
 import { countEvaluationProgressByEventIds } from "../../evaluations/repositories/evaluations.repository";
 import { eventPresence } from "@resources/socket/presence/eventPresence";
-import * as invitationRepo from "@domains/event-invitations/repositories/eventInvitation.repository";
+import * as invitationRepo from "@domains/eventInvitations/repositories/eventInvitation.repository";
 import { BadRequestError, NotFoundError } from "@utils/errors";
 import {
   buildAddableEventsFilter,

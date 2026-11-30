@@ -1,7 +1,7 @@
 import { collectGroupEmails, normalizeEmail, type GroupMemberLike } from "@domains/evaluations/utils/evaluatorConflict.helper";
 
 /**
- * "Autores" de um projeto com conta no app (Fase 6). `groupMembers` guarda nome/e-mail/RA e NÃO `userId`, então o
+ * "Autores" de um projeto com conta no app. `groupMembers` guarda nome/e-mail/RA e NÃO `userId`, então o
  * vínculo é pelo e-mail: a conta de mesmo e-mail (sem distinção de caixa) é a autora. Funções PURAS; as consultas
  * ao Mongo ficam em `services/projectAuthors.service.ts`.
  */

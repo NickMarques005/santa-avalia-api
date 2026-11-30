@@ -16,14 +16,14 @@ const projectEventRouter = Router({ mergeParams: true });
 projectEventRouter.get("/", projectController.getAllProjects);
 projectEventRouter.get("/:projectId", projectController.getProjectById);
 
-// FormAssignment — vínculo formulário×projeto (Tarefa 3, Fase 4)
+// FormAssignment — vínculo formulário×projeto
 projectEventRouter.use("/:projectId/form-assignments", formAssignmentProjectRouter);
 
-// Consolidação (Fase 4b): nota consolidada de 1 vínculo e resultado/posição do projeto — só leitura da gestão.
+// Consolidação: nota consolidada de 1 vínculo e resultado/posição do projeto — só leitura da gestão.
 projectEventRouter.use("/:projectId/form-assignments/:formAssignmentId/consolidated", consolidatedRouter);
 projectEventRouter.use("/:projectId/result", projectResultRouter);
 
-// Sessões do evento designadas a este projeto (RDN Sessões do Evento, seção 3)
+// Sessões do evento designadas a este projeto
 projectEventRouter.use("/:projectId/sessions", eventSessionProjectRouter);
 
 // Criação e edição: requer canManageResources
@@ -67,7 +67,7 @@ projectEventRouter.patch(
   projectController.updateProject,
 );
 
-// Publicação (RDN 3.6) — canManageResources para publish/unpublish normal;
+// Publicação — canManageResources para publish/unpublish normal;
 // override de emergência é ação de risco elevado, organizer/admin.
 // Bulk-publish: mesma permissão do publish singular; "/publish" (1 segmento) nunca colide com
 // "/:projectId/publish" (2 segmentos) nem com o POST "/" de criação.

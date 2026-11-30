@@ -110,7 +110,34 @@ vi.mock("@domains/forms/models/form.model", () => ({
     find: vi.fn(chainFind([{ _id: "form-1", title: "Formulário" }])),
   },
 }));
-vi.mock("@domains/users/repositories/user.repository", () => ({ findUserByUid: vi.fn(async () => null) }));
+vi.mock("@domains/users/repositories/user.repository", () => ({
+  findUserByUid: vi.fn(async () => null),
+  findUsersByIdsSelect: vi.fn(async () => [{ _id: "507f1f77bcf86cd799439011", name: "Avaliador" }]),
+  findUserIdsByName: vi.fn(async () => []),
+}));
+// Leituras de outros domínios passam pelos repositories donos.
+vi.mock("@domains/events/repositories/eventCore.repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@domains/events/repositories/eventCore.repository")>()),
+  findEventsByIdsSelect: vi.fn(async () => [{ _id: "event-1", name: "Feira de Ciências", effectiveEndAt: new Date("2026-10-10T18:00:00.000Z") }]),
+  findEventByIdSelect: vi.fn(async () => {
+    state.eventLookups += 1;
+    return state.event && { memberIds: ["507f1f77bcf86cd799439011"], organizerIds: [], ...state.event };
+  }),
+}));
+vi.mock("@domains/projects/repositories/project.repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@domains/projects/repositories/project.repository")>()),
+  findProjectsByIdsSelect: vi.fn(async () => [{ _id: "project-1", name: "Projeto" }]),
+  findProjectByIdSelect: vi.fn(async () => ({ name: "Projeto" })),
+  isProjectPublished: vi.fn(async () => (state.projectPublished ? { _id: "project-1" } : null)),
+  findProjectIdsByName: vi.fn(async () => []),
+}));
+// Doc completo = o formulário do submit; com projeção = só o título (activity pós-ação).
+vi.mock("@domains/forms/repositories/form.repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@domains/forms/repositories/form.repository")>()),
+  findFormByIdAnyStateLean: vi.fn(async () => state.form),
+  findFormByIdSelect: vi.fn(async () => ({ title: "Formulário" })),
+  findFormsByIdsSelect: vi.fn(async () => [{ _id: "form-1", title: "Formulário" }]),
+}));
 vi.mock("@domains/activities/services/eventActivity.service", () => ({ recordEventActivity: vi.fn(async () => undefined) }));
 // Materialização (bulk do event-start): vínculos vêm do estado do teste; sem sessões designadas.
 vi.mock("@domains/formAssignments/repositories/formAssignment.repository", () => ({

@@ -1,7 +1,7 @@
-import { EVALUATION_TERMINAL_STATUSES, type EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_TERMINAL_STATUSES, type EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 
 /**
- * Transições de gestão da avaliação (Fase 4a-3) — decisão PURA sobre o estado atual, sem Mongo. A guarda de evento
+ * Transições de gestão da avaliação — decisão PURA sobre o estado atual, sem Mongo. A guarda de evento
  * (só `in_progress` aceita gestão) é checada à parte, antes. Os serviços aplicam o que estas funções decidem.
  */
 export interface EvaluationTransitionState {
@@ -78,7 +78,7 @@ export const decideRestore = (evaluation: EvaluationTransitionState): { ok: true
  * Desbloquear/reabrir. `reopenTo` = novo status quando a avaliação estava encerrada pelo avaliador:
  *  - `completed` ⇒ `in_progress` (o avaliador volta a editar; a nota é limpa até um novo envio);
  *  - `no_show` ⇒ `available` (a janela de sessão volta a decidir, na leitura, se é `available` ou `scheduled`);
- *  - `not_evaluated` ⇒ bloqueado: é o fechamento do evento; reabrir depois do encerramento é a Fase 5 ("revised").
+ *  - `not_evaluated` ⇒ bloqueado: é o fechamento do evento; reabrir depois do encerramento é o fluxo "revised".
  * Sem `reopenTo` (`null`) só se remove o bloqueio manual. Descartada não reabre: restaure antes.
  */
 export const decideUnlock = (evaluation: EvaluationTransitionState): { ok: true; reopenTo: EvaluationStatus | null } | TransitionBlock => {

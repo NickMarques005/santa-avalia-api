@@ -11,7 +11,7 @@ import type {
     IFormSection,
     ISectionAction,
     IVisibilityRule,
-} from "@app-types/models/form.model.types";
+} from "@domains/forms/models/form.model.types";
 import { isEmptyAnswer, toOptionId } from "./answerValidation.helper";
 
 export interface FormFlowResult {

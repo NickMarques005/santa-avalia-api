@@ -86,7 +86,7 @@ export const buildComparativeReportSections = (input: ComparativeReportInput, re
         ],
     };
 
-    // Tabela MANDATÓRIA do comparativo (RDN §2): ranking com nota, desvio padrão e nº de avaliações.
+    // Tabela MANDATÓRIA do comparativo: ranking com nota, desvio padrão e nº de avaliações.
     const rankingSection: ReportSection =
         rows.length === 0
             ? noDataSection("ranking", "Ranking de projetos", "nenhum projeto no escopo deste relatório.")

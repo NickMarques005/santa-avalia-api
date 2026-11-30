@@ -19,7 +19,7 @@ formEventRouter.get("/", formEventController.retrieveAllForms);
 formEventRouter.get("/:id", formEventController.retrieveFormById);
 formEventRouter.get("/:id/videos/:videoFile/url", formEventController.getVideoUrl);
 
-// FormAssignment — vínculos deste form com projetos (Tarefa 3, Fase E)
+// FormAssignment — vínculos deste form com projetos
 formEventRouter.use("/:id/form-assignments", formAssignmentFormRouter);
 
 // FormVersion — checkpoints restauráveis (sem restore aqui; forms `event` restauram via Yjs)
@@ -154,7 +154,7 @@ formEventRouter.post(
   formEventController.restoreForm,
 );
 
-// Revisão do form PUBLICADO (PLANO_REVISAO_FORM_EM_ANDAMENTO). Ler/editar o rascunho = quem edita formulários;
+// Revisão do form PUBLICADO. Ler/editar o rascunho = quem edita formulários;
 // abrir, publicar e descartar mexem em avaliações (pausa, notas, reabertura) ⇒ exigem também canManageEvaluations.
 const revisionRead = [loadEvent, requireEventPermission("canManageResources")];
 const revisionManage = [

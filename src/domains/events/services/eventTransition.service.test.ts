@@ -109,7 +109,7 @@ vi.mock("@domains/evaluations/services/consolidation.service", () => ({
   }),
   getEventResultsService: vi.fn(async () => ({ summary: { totalProjects: 3, rankedCount: 3, unrankedCount: 0, revisedCount: 0 } })),
 }));
-vi.mock("@domains/forms/services/form.services", () => ({ closePublishedEventFormsService: vi.fn(async () => undefined) }));
+vi.mock("@domains/forms/services/form.service", () => ({ closePublishedEventFormsService: vi.fn(async () => undefined) }));
 vi.mock("@domains/reports/services/reportSchedule.service", () => ({
   triggerOnEventCompleteSchedulesService: vi.fn(async () => undefined),
 }));
@@ -139,7 +139,7 @@ vi.mock("./eventLifecycleNotifications.service", () => ({
 import { bulkCreateEvaluationsForEvent, finalizeEventEvaluations } from "@domains/evaluations/services/evaluation.service";
 import { freezeEventResults, getEventResultsService } from "@domains/evaluations/services/consolidation.service";
 import { checkAndNotifyMainTaskProgress } from "./eventMainTasks.service";
-import { closePublishedEventFormsService } from "@domains/forms/services/form.services";
+import { closePublishedEventFormsService } from "@domains/forms/services/form.service";
 import { triggerOnEventCompleteSchedulesService } from "@domains/reports/services/reportSchedule.service";
 import { cancelEventLifecycleJobs, syncEventLifecycleJobs } from "@resources/queues/workers/system/eventScheduleLifecycle/eventScheduleLifecycle.job";
 import { emitEventLifecycleSocket } from "../helpers/emitEventLifecycleSocket.helper";

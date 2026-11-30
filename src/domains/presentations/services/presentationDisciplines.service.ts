@@ -1,10 +1,10 @@
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
-import { DisciplineService } from "@domains/discipline/services/discipline.services";
-import { DisciplineRepository } from "@domains/discipline/repositories/discipline.repository";
-import type { CreateDisciplineInput, UpdateDisciplineInput } from "@domains/discipline/dtos/discipline.dto";
+import { DisciplineService } from "@domains/disciplines/services/discipline.service";
+import { DisciplineRepository } from "@domains/disciplines/repositories/discipline.repository";
+import type { CreateDisciplineInput, UpdateDisciplineInput } from "@domains/disciplines/dtos/discipline.dto";
 import { loadPresentationForActor } from "../helpers/presentationAccess.helper";
-import { PresentationProjectModel } from "../models/presentation-project.model";
+import { countPresentationProjectsForSetPresentationDisciplineProjects, updatePresentationProjectsForDeletePresentationDiscipline, updatePresentationProjectsForSetPresentationDisciplineProjects, updatePresentationProjectsForSetPresentationDisciplineProjects2 } from "../repositories/presentationDisciplines.repository";
 
 /** Mesma regra das outras edições: quem gerencia, até encerrar (disciplina é só organização, não trava ao iniciar). */
 const loadEditable = async (uid: string, presentationId: string) => {
@@ -47,10 +47,7 @@ export const deletePresentationDisciplineService = async (uid: string, presentat
   await loadEditable(uid, presentationId);
   await assertBelongs(presentationId, disciplineId);
   const result = await DisciplineService.deleteDisciplineService(disciplineId, uid);
-  await PresentationProjectModel.updateMany(
-    { presentationId: new Types.ObjectId(presentationId) },
-    { $pull: { disciplineIds: new Types.ObjectId(disciplineId) } },
-  ).exec();
+  await updatePresentationProjectsForDeletePresentationDiscipline(presentationId, disciplineId);
   return result;
 };
 
@@ -69,22 +66,16 @@ export const setPresentationDisciplineProjectsService = async (
   const presentationOid = new Types.ObjectId(presentationId);
   const projectOids = ids.map((id) => new Types.ObjectId(id));
   const found = ids.length
-    ? await PresentationProjectModel.countDocuments({ _id: { $in: projectOids }, presentationId: presentationOid }).exec()
+    ? await countPresentationProjectsForSetPresentationDisciplineProjects(projectOids, presentationOid)
     : 0;
   if (found !== ids.length) throw new BadRequestError("Projeto não encontrado nesta apresentação.");
 
   const disciplineOid = new Types.ObjectId(disciplineId);
   await Promise.all([
     ids.length
-      ? PresentationProjectModel.updateMany(
-          { _id: { $in: projectOids }, presentationId: presentationOid },
-          { $addToSet: { disciplineIds: disciplineOid } },
-        ).exec()
+      ? updatePresentationProjectsForSetPresentationDisciplineProjects(projectOids, presentationOid, disciplineOid)
       : null,
-    PresentationProjectModel.updateMany(
-      { _id: { $nin: projectOids }, presentationId: presentationOid },
-      { $pull: { disciplineIds: disciplineOid } },
-    ).exec(),
+    updatePresentationProjectsForSetPresentationDisciplineProjects2(projectOids, presentationOid, disciplineOid),
   ]);
   return { disciplineId, projectIds: ids };
 };

@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { ProjectService } from "../services/project.service";
-import { DisciplineService } from "@domains/discipline/services/discipline.services";
+import { DisciplineService } from "@domains/disciplines/services/discipline.service";
 import { BulkProjectIdsDto, CreateProjectDto, ImportProjectsDto, UpdateProjectDto } from "../dtos/project.dto";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
 import { parseIdsFilter } from "@utils/helpers/parse/query/parseIdsFilter.helper";
@@ -57,7 +57,7 @@ export const projectController = {
       rawScheduled === "true" ? true : rawScheduled === "false" ? false : null;
     // Opt-in: só resolve as tags de disciplina (1 query extra pela união
     // de disciplineIds da página) quando o consumidor pede — a maioria das
-    // listagens de projeto não usa isso (RDN-3D §3).
+    // listagens de projeto não usa isso.
     const includeCompactDisciplines = ((req.query.include as string) || "")
       .split(",")
       .map((s) => s.trim())

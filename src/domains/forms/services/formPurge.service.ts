@@ -1,4 +1,4 @@
-import { IFormHeader, IFormSection } from "@app-types/models/form.model.types";
+import { IFormHeader, IFormSection } from "@domains/forms/models/form.model.types";
 import { AssetService } from "@domains/assets/services/asset.service";
 import { extractImageIdsFromDocument } from "@domains/assets/helpers/extractImageIdsFromDocument.helper";
 import { FormVersionRepository } from "@domains/formVersions/repositories/formVersion.repository";

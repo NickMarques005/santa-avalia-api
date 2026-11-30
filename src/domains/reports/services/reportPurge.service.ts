@@ -1,7 +1,6 @@
-import { ReportModel } from "../models/report.model";
-import { ReportShareLinkModel } from "../models/reportShareLink.model";
 import { reportStorageService } from "@resources/storage/services/reportStorage.service";
 import { releaseReportLogo } from "../helpers/reportLogoAssets.helper";
+import { deleteReportShareLinksForPurgeReports, deleteReportsForPurgeReports } from "../repositories/reportPurge.repository";
 
 export interface PurgeableReport {
     _id: unknown;
@@ -19,8 +18,8 @@ export const purgeReports = async (reports: PurgeableReport[]): Promise<number> 
     const ids = reports.map((r) => r._id);
 
     await Promise.allSettled(reports.filter((r) => r.storageKey).map((r) => reportStorageService.deleteReportFile(r.storageKey as string)));
-    await ReportShareLinkModel.deleteMany({ reportId: { $in: ids } }).exec();
-    const { deletedCount } = await ReportModel.deleteMany({ _id: { $in: ids } }).exec();
+    await deleteReportShareLinksForPurgeReports(ids);
+    const { deletedCount } = await deleteReportsForPurgeReports(ids);
     await Promise.allSettled(reports.map((r) => releaseReportLogo(r.appearance)));
 
     return deletedCount ?? 0;

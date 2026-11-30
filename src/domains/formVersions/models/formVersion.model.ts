@@ -1,5 +1,5 @@
 import { Model, Schema, model } from "mongoose";
-import { FormVersionDocument } from "@app-types/models/formVersion.model.types";
+import { FormVersionDocument } from "@domains/formVersions/models/formVersion.model.types";
 import { formSectionSchema, formScoringSchema, formSettingsSchema, formThemeSchema, formHeaderSchema, formSnapshotSchema } from "@domains/forms/models/form.model";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 

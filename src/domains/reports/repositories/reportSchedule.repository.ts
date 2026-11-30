@@ -1,6 +1,8 @@
 import { Types } from "mongoose";
 import { ReportScheduleModel } from "../models/reportSchedule.model";
-import { IReportSchedule } from "@app-types/models/reportSchedule.model.types";
+import { IReportSchedule } from "@domains/reports/models/reportSchedule.model.types";
+import { UserModel } from "@domains/users/models/user.model";
+import { AcademicEventModel } from "@domains/events/models/event.model";
 
 export const createReportSchedule = (payload: Partial<IReportSchedule> & { createdBy?: Types.ObjectId | null }) =>
     ReportScheduleModel.create(payload);
@@ -19,6 +21,15 @@ export const updateReportSchedule = (id: string, updates: Partial<IReportSchedul
 
 export const deleteReportSchedule = (id: string) => ReportScheduleModel.findByIdAndDelete(id).exec();
 
-/** Todas as schedules `on_event_complete` de um evento — disparo na transição in_progress -> completed (RDN §9). */
+/** Todas as schedules `on_event_complete` de um evento — disparo na transição in_progress -> completed. */
 export const findOnEventCompleteSchedules = (eventId: string) =>
     ReportScheduleModel.find({ eventId, frequency: "on_event_complete", enabled: true }).exec();
+
+export const findUserForAssertCanManageReports = (requesterUid: string) =>
+    UserModel.findOne({ uid: requesterUid }).select("role").lean().exec();
+
+export const findEventForCreateReportSchedule = (eventId: string) =>
+    AcademicEventModel.findById(eventId).select("status").lean().exec();
+
+export const findUserForTriggerOnEventCompleteSchedules = (createdBy: Types.ObjectId) =>
+    UserModel.findById(createdBy).select("uid").lean().exec();

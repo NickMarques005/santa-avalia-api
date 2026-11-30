@@ -1,7 +1,6 @@
 /**
  * Confere os magic bytes reais do arquivo contra o mimetype declarado pelo
- * client — nunca confiar só no `Content-Type`/extensão (RDN Segurança
- * Form Builder, P0.4). Cobre só os tipos aceitos em `ALLOWED_MIME_TYPES`
+ * client — nunca confiar só no `Content-Type`/extensão. Cobre só os tipos aceitos em `ALLOWED_MIME_TYPES`
  * (objectStorageService).
  */
 const SIGNATURE_CHECKS: Record<string, (buffer: Buffer) => boolean> = {

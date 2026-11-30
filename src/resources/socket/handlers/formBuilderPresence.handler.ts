@@ -1,6 +1,6 @@
 import { Server, Socket } from "socket.io";
 import * as userRepo from "@domains/users/repositories/user.repository";
-import { filterPresenceVisibleFormIds } from "@domains/forms/services/form.services";
+import { filterPresenceVisibleFormIds } from "@domains/forms/services/form.service";
 import * as formBuilderPresenceStore from "../presence/formBuilderPresence.store";
 import {
   FormBuilderPresenceJoinPayload,

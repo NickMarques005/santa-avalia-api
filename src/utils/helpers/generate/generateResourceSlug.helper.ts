@@ -8,7 +8,7 @@ import { v4 as uuidv4 } from "uuid";
  *  - lower case
  * Em seguida anexa um sufixo curto (hash). Se `existingHash` for informado, ele é
  * reaproveitado em vez de gerar um novo — isso mantém a parte final da URL estável
- * mesmo quando o nome do recurso é regenerado (ver RDN de slugs).
+ * mesmo quando o nome do recurso é regenerado.
  */
 export function generateEventSlug(
   name: string,
@@ -24,12 +24,12 @@ export function generateEventSlug(
   return `${normalizeSlugBase(name) || "event"}-${suffix}`;
 }
 
-/** Limite da parte do nome no slug de projeto (RDN de slugs \u00a72.3). */
+/** Limite da parte do nome no slug de projeto. */
 const PROJECT_SLUG_MAX_BASE_LENGTH = 60;
 
 /**
  * Slug de projeto: mesmo formato `{nome-normalizado}-{hash8}` do evento, mas com a
- * parte do nome truncada em 60 caracteres (RDN \u00a72.3). O hash \u00e9 reaproveitado quando
+ * parte do nome truncada em 60 caracteres. O hash \u00e9 reaproveitado quando
  * informado, para a URL continuar parcialmente est\u00e1vel ap\u00f3s um rename.
  */
 export function generateProjectSlug(

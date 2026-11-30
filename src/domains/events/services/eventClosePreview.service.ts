@@ -7,7 +7,7 @@ import { describeLifecycleActions, getScheduledEndAt } from "../helpers/eventLif
 import { EventLifecycleNotifications, PendingEvaluationsSummary } from "./eventLifecycleNotifications.service";
 
 /**
- * Pré-visualização do encerramento (Fase 5): o que acontece se o organizador encerrar AGORA. Lido só quando o
+ * Pré-visualização do encerramento: o que acontece se o organizador encerrar AGORA. Lido só quando o
  * diálogo "Encerrar evento" abre — por isso é um endpoint próprio e não parte de `GET /lifecycle`, que é recarregado a
  * cada socket de progresso e não deve pagar estas contagens. Só informa: quem decide é o organizador; o servidor não
  * bloqueia o encerramento por nada daqui (a única confirmação exigida segue sendo `acknowledgePending`).

@@ -133,8 +133,7 @@ export const findAvailableEventsPaginated = async (
 /**
  * Sort "mais salvos" (aba pública de AvailableEvents) — savedCount é
  * calculado via $lookup na coleção de SavedEvent e usado só como chave de
- * ordenação dentro do pipeline, nunca serializado na resposta (RDN — não
- * expor contagem exata de salvos no card).
+ * ordenação dentro do pipeline, nunca serializado na resposta.
  */
 async function findEventsSortedByMostSaved(
   query: Record<string, any>,

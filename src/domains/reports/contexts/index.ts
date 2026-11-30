@@ -1,4 +1,4 @@
-import { ReportContext, ReportDocument } from "@app-types/models/report.model.types";
+import { ReportContext, ReportDocument } from "@domains/reports/models/report.model.types";
 import { eventReportContext } from "./event.context";
 import { presentationReportContext } from "./presentation.context";
 import { ReportContextAdapter } from "./reportContext.types";

@@ -1,5 +1,5 @@
 /**
- * Revisão pós-encerramento (Fase 5). Depois que o resultado é congelado (`lifecycle.rankFrozenAt`), o único jeito de a
+ * Revisão pós-encerramento. Depois que o resultado é congelado (`lifecycle.rankFrozenAt`), o único jeito de a
  * nota de um projeto mudar é o organizador descartar/restaurar uma avaliação — isso não pode acontecer em silêncio:
  * o resultado passa a carregar `revisedAt`/`revision` (e o snapshot do encerramento, em `closing*`, mostra "era X").
  */

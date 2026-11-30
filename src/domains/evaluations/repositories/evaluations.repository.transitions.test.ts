@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Persistência das transições (Fase 4a-2/4a-3) com o Mongo SUBSTITUÍDO: o que o envio e a reabertura gravam.
+ * Persistência das transições com o Mongo SUBSTITUÍDO: o que o envio e a reabertura gravam.
  * É aqui que se prova que reabrir LIMPA a nota (o service só decide o `reopenTo`).
  */
 

@@ -19,7 +19,7 @@ const getGenerateReportQueue = () => {
 /** `jobId` determinístico: reenfileirar o MESMO relatório não cria um segundo job enquanto o primeiro existir. */
 export const generateReportJobId = (reportId: string) => `generate-report:${reportId}`;
 
-/** Enfileirado por `generateReportService` e pela recuperação de relatórios presos — ad-hoc ou scheduled (RDN spec técnica §5). */
+/** Enfileirado por `generateReportService` e pela recuperação de relatórios presos — ad-hoc ou scheduled. */
 export const enqueueGenerateReportJob = async (reportId: string, persist: boolean) => {
     const q = getGenerateReportQueue();
     const jobId = generateReportJobId(reportId);

@@ -1,4 +1,4 @@
-import { EvaluationStatus, isEvaluationDone } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus, isEvaluationDone } from "@domains/evaluations/models/evaluation.model.types";
 import type { EventResultItemDto, EventResultsDto } from "@domains/evaluations/dtos/consolidation.dto";
 import {
   PostEventEvaluatorEngagement,

@@ -71,35 +71,26 @@ describe("buildRedisHealthSnapshot", () => {
 });
 
 describe("evaluateRedisHealth", () => {
-  it("o Redis real do projeto: só o aviso informativo de falta de persistência", () => {
-    const findings = evaluateRedisHealth(buildRedisHealthSnapshot(MEMORY_INFO, PERSISTENCE_INFO, 30), NOW);
-    expect(findings.map((f) => [f.code, f.level])).toEqual([["no_persistence", "info"]]);
+  it("o Redis real do projeto não gera aviso", () => {
+    expect(evaluateRedisHealth(buildRedisHealthSnapshot(MEMORY_INFO, PERSISTENCE_INFO, 30))).toEqual([]);
   });
   it("política diferente de noeviction é crítica", () => {
-    const findings = evaluateRedisHealth(snapshot({ policy: "volatile-lru" }), NOW);
+    const findings = evaluateRedisHealth(snapshot({ policy: "volatile-lru" }));
     expect(findings).toEqual([expect.objectContaining({ code: "policy_not_noeviction", level: "critical" })]);
     expect(findings[0].message).toContain("volatile-lru");
   });
   it("memória: < 75% ok, ≥ 75% alerta, ≥ 90% crítico", () => {
-    expect(evaluateRedisHealth(snapshot({ usedRatio: 0.74, usedBytes: 22.2 * MB }), NOW)).toEqual([]);
-    expect(evaluateRedisHealth(snapshot({ usedRatio: 0.75, usedBytes: 22.5 * MB }), NOW).map((f) => f.code)).toEqual(["memory_high"]);
-    expect(evaluateRedisHealth(snapshot({ usedRatio: 0.9, usedBytes: 27 * MB }), NOW).map((f) => [f.code, f.level])).toEqual([["memory_critical", "critical"]]);
+    expect(evaluateRedisHealth(snapshot({ usedRatio: 0.74, usedBytes: 22.2 * MB }))).toEqual([]);
+    expect(evaluateRedisHealth(snapshot({ usedRatio: 0.75, usedBytes: 22.5 * MB })).map((f) => f.code)).toEqual(["memory_high"]);
+    expect(evaluateRedisHealth(snapshot({ usedRatio: 0.9, usedBytes: 27 * MB })).map((f) => [f.code, f.level])).toEqual([["memory_critical", "critical"]]);
   });
   it("a mensagem de memória mostra usado, teto e percentual", () => {
-    const [finding] = evaluateRedisHealth(snapshot({ usedRatio: 0.8, usedBytes: 24 * MB }), NOW);
+    const [finding] = evaluateRedisHealth(snapshot({ usedRatio: 0.8, usedBytes: 24 * MB }));
     expect(finding.message).toContain("24.0 MB de 30.0 MB (80%)");
   });
-  it("com AOF ligado, ou com snapshot RDB recente, não avisa de persistência", () => {
-    expect(evaluateRedisHealth(snapshot({ aofEnabled: true }), NOW)).toEqual([]);
-    const fresh = new Date(NOW.getTime() - 60 * 60 * 1000);
-    expect(evaluateRedisHealth(snapshot({ aofEnabled: false, rdbLastSaveAt: fresh }), NOW)).toEqual([]);
-  });
-  it("AOF desconhecido (null) não gera falso alarme de persistência", () => {
-    expect(evaluateRedisHealth(snapshot({ aofEnabled: null }), NOW)).toEqual([]);
-  });
   it("acumula achados independentes", () => {
-    const codes = evaluateRedisHealth(snapshot({ policy: "allkeys-lru", usedRatio: 0.95, usedBytes: 28.5 * MB, aofEnabled: false }), NOW).map((f) => f.code);
-    expect(codes).toEqual(["policy_not_noeviction", "memory_critical", "no_persistence"]);
+    const codes = evaluateRedisHealth(snapshot({ policy: "allkeys-lru", usedRatio: 0.95, usedBytes: 28.5 * MB, aofEnabled: false })).map((f) => f.code);
+    expect(codes).toEqual(["policy_not_noeviction", "memory_critical"]);
   });
 });
 
@@ -118,7 +109,7 @@ describe("shouldLogFinding", () => {
   it("loga na hora quando piora de nível", () => {
     expect(shouldLogFinding({ level: "warn", loggedAt: T }, finding("critical"), T + 1000)).toBe(true);
   });
-  it("informativo nunca se repete depois do 1º aviso (ex.: sem persistência)", () => {
+  it("informativo nunca se repete depois do 1º aviso", () => {
     const prev = { level: "info" as const, loggedAt: T };
     expect(shouldLogFinding(prev, finding("info"), T + 10 * HEALTH_LOG_INTERVAL_MS)).toBe(false);
   });
@@ -130,18 +121,15 @@ describe("createRedisHealthMonitor", () => {
     info: vi.fn(async (section: string) => (section === "memory" ? memory : persistence)),
   });
 
-  it("loga o resumo no 1º passe, o aviso de persistência uma vez, e fica quieto depois", async () => {
+  it("loga o resumo só no 1º passe e fica quieto depois quando está tudo bem", async () => {
     const log = makeLog();
     const monitor = createRedisHealthMonitor({ client: clientWith(MEMORY_INFO, PERSISTENCE_INFO), maxMemoryMb: 30, log, now: () => NOW });
 
     await monitor();
     expect(log.log).toHaveBeenCalledWith(expect.stringContaining("política=noeviction · memória=6.5 MB / 30.0 MB · persistência=RDB"));
-    const persistenceLogs = () => log.log.mock.calls.filter(([msg]) => String(msg).includes("sem persistência")).length;
-    expect(persistenceLogs()).toBe(1);
 
     await monitor();
     await monitor();
-    expect(persistenceLogs()).toBe(1);
     expect(log.log.mock.calls.filter(([msg]) => String(msg).includes("política=")).length).toBe(1);
     expect(log.warn).not.toHaveBeenCalled();
   });

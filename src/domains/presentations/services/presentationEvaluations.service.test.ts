@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
 vi.mock("../repositories/presentation.repository", () => ({
   PresentationRepository: { findById: vi.fn(async () => state.presentation) },
 }));
-vi.mock("../repositories/presentation-project.repository", () => ({
+vi.mock("../repositories/presentationProject.repository", () => ({
   PresentationProjectRepository: { findAllByPresentation: vi.fn(async () => state.projects) },
 }));
 vi.mock("@domains/evaluations/models/evaluation.model", () => ({

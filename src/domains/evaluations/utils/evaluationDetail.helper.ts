@@ -1,7 +1,7 @@
 import { evaluateAvailability, type SessionWindow } from "./evaluationAvailability.helper";
 
 /**
- * Montagem PURA do bundle do detalhe da avaliação (Fase 4a-6). Cada função recebe documentos já lidos do Mongo e devolve
+ * Montagem PURA do bundle do detalhe da avaliação. Cada função recebe documentos já lidos do Mongo e devolve
  * só o que a tela de avaliar precisa — privacidade por construção: o avaliador NUNCA recebe e-mail/RA do grupo do
  * projeto, peso de consolidação nem andamento dos demais avaliadores (mesma regra do live, 3a #1).
  */

@@ -1,5 +1,5 @@
 import { Model, Schema, model } from "mongoose";
-import { EventSessionDocument } from "@app-types/models/eventSession.model.types";
+import { EventSessionDocument } from "@domains/eventSessions/models/eventSession.model.types";
 
 const eventSessionSchema = new Schema<EventSessionDocument>(
   {
@@ -22,7 +22,7 @@ const eventSessionSchema = new Schema<EventSessionDocument>(
 );
 
 eventSessionSchema.index({ eventId: 1, startsAt: 1 });
-// Chave de casamento usada na reconciliação ao regenerar sessões (RDN §6).
+// Chave de casamento usada na reconciliação ao regenerar sessões.
 eventSessionSchema.index({ eventId: 1, slotId: 1, date: 1 }, { unique: true });
 
 export const EventSessionModel: Model<EventSessionDocument> = model<EventSessionDocument>(

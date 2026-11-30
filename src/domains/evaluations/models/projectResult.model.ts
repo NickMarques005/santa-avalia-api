@@ -1,5 +1,5 @@
 import { Model, Schema, model } from "mongoose";
-import { PROJECT_RESULT_STATUSES, ProjectResultDocument } from "@app-types/models/projectResult.model.types";
+import { PROJECT_RESULT_STATUSES, ProjectResultDocument } from "@domains/evaluations/models/projectResult.model.types";
 
 const formScoreSchema = new Schema(
     {

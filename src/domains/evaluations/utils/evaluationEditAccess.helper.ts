@@ -1,4 +1,4 @@
-import type { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import type { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { formatEventDateTime } from "@domains/events/helpers/eventDateFormat.helper";
 import { getEvaluationEventBlock } from "./evaluationEventGuard.helper";
 import { getEvaluationEditBlock } from "./evaluationStateGuard.helper";
@@ -9,7 +9,7 @@ import {
 } from "./evaluationAvailability.helper";
 
 /**
- * "O avaliador pode editar/enviar esta avaliação AGORA?" — fonte ÚNICA da resposta (Fase 4a-6). `assertEditable`
+ * "O avaliador pode editar/enviar esta avaliação AGORA?" — fonte ÚNICA da resposta. `assertEditable`
  * (autosave/submit) lança o bloqueio como erro HTTP; o bundle do detalhe devolve o mesmo bloqueio como `edit`,
  * para o front abrir a página já somente-leitura em vez de descobrir no primeiro 409. Função PURA.
  *
@@ -23,7 +23,7 @@ export interface EditAccessBlock {
 }
 
 export interface EditAccessInput {
-    /** `null` = avaliação sem evento (apresentação, Fase C): não há guarda de evento nem de membro. */
+    /** `null` = avaliação sem evento: não há guarda de evento nem de membro. */
     /** `viaInvite`: a avaliação nasceu do link de convite (conta fora do evento) — só o link a edita. */
     event: { status?: string | null; isArchived?: boolean | null; isMember: boolean; viaInvite?: boolean } | null;
     evaluation: { status: EvaluationStatus; discarded?: boolean | null; lockedAt?: Date | string | null; lockReason?: string | null };

@@ -16,32 +16,27 @@ import {
   UpdatePresentationInput,
   PresentationTurnInput,
 } from "../dtos/presentation.dto";
-import { PresentationModel } from "../models/presentation.model";
 import { notifyPresentationFinished, notifyPresentationStarted } from "./presentationLifecycleNotifications.service";
 import * as userRepo from "@domains/users/repositories/user.repository";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { loadPresentationForActor } from "../helpers/presentationAccess.helper";
-import { PresentationProjectRepository } from "../repositories/presentation-project.repository";
+import { PresentationProjectRepository } from "../repositories/presentationProject.repository";
 import { loadPresentationDisciplines } from "../helpers/presentationDisciplines.helper";
 import { materializePresentationEvaluations } from "./presentationEvaluations.service";
 import { persistPresentationGrades } from "./presentationResults.service";
 import { applyGeneralCommentToCopies, buildPresentationSettingsUpdate } from "../helpers/presentationSettings.helper";
 import { gradeScaleOf, syncPresentationGradesOnCopies } from "../helpers/presentationFormGrades.helper";
-import { FormModel } from "@domains/forms/models/form.model";
-import { PresentationProjectModel } from "../models/presentation-project.model";
 import { isPresentationCopyOutdated, type FormOriginState } from "../helpers/presentationFormSync.helper";
 import { canEditForm } from "@domains/forms/helpers/canEditForm.helper";
 import { emitPresentationCancelled, emitPresentationChanged } from "../helpers/presentationSocket.helper";
 import { deletePresentationImage, resolvePresentationImage } from "../helpers/presentationImage.helper";
 import { pauseRunningPresentationTimers } from "./presentationTimer.service";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { attachmentStorageService } from "@resources/storage/services/attachmentStorage.service";
 import { evaluationAttachmentsPrefix } from "@domains/evaluations/utils/attachments/evaluationAttachment.helper";
+import { findEvaluationsForCancelPresentation, findFormForPresentationFormUsage, findFormsForPresentationFormUsage, findPresentationProjectsForPresentationFormUsage, findPresentationsForPresentationFormUsage, updatePresentationForPresentationTurn, updatePresentationProjectsForCancelPresentation, updatePresentationProjectsForRemoveParticipant, updatePresentationProjectsForRemoveParticipant2 } from "../repositories/presentation.repository";
+import { deleteEvaluationsForCancelPresentation } from "../../evaluations/repositories/evaluation.repository";
 
 const MANAGE_ROLES = ["gerente", "administrador"] as const;
-
-const fmt = <T = Presentation>(doc: unknown): T =>
-  formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as T;
 
 /** Converte doc do mongoose para Presentation com participantIds extraídos */
 function toPresentation(doc: unknown): Presentation {
@@ -276,23 +271,14 @@ export const listPresentationFormUsageService = async (uid: string, formId: stri
   if (!user) throw new NotFoundError("Usuário não encontrado.");
   const userId = user._id as Types.ObjectId;
 
-  const source = await FormModel.findOne({ _id: formId, type: "single" })
-    .select("title description header sections scoring settings.evaluation status isDeleted updatedAt type ownerId eventId")
-    .lean()
-    .exec();
+  const source = await findFormForPresentationFormUsage(formId);
   if (!source || !(await canEditForm(source, { uid, userId: String(userId) }))) return [];
 
-  const copies = await FormModel.find({ originFormId: source._id, type: "presentation", isDeleted: { $ne: true } })
-    .select("_id originContentHash createdAt")
-    .lean()
-    .exec();
+  const copies = await findFormsForPresentationFormUsage(source._id);
   if (copies.length === 0) return [];
   const copyById = new Map(copies.map((c) => [String(c._id), c]));
 
-  const projects = await PresentationProjectModel.find({ formIds: { $in: copies.map((c) => c._id) } })
-    .select("presentationId formIds")
-    .lean()
-    .exec();
+  const projects = await findPresentationProjectsForPresentationFormUsage(copies);
   // Cada apresentação tem UMA cópia do form, compartilhada pelos projetos dela.
   const usageByPresentation = new Map<string, { copyId: string; projectCount: number }>();
   for (const project of projects) {
@@ -305,11 +291,7 @@ export const listPresentationFormUsageService = async (uid: string, formId: stri
   }
   if (usageByPresentation.size === 0) return [];
 
-  const presentations = await PresentationModel.find({ _id: { $in: [...usageByPresentation.keys()] }, "participants.userId": userId })
-    .select("name status settings.grading creatorId participants")
-    .sort({ updatedAt: -1 })
-    .lean()
-    .exec();
+  const presentations = await findPresentationsForPresentationFormUsage(usageByPresentation, userId);
   return presentations.map((p) => {
     const usage = usageByPresentation.get(String(p._id))!;
     const outdated = isPresentationCopyOutdated(copyById.get(usage.copyId)!, source as unknown as FormOriginState);
@@ -394,13 +376,13 @@ export const cancelPresentationService = async (
   } as any);
   if (!updated) throw new ConflictError("A apresentação já não está em andamento.");
 
-  const withFiles = await EvaluationModel.find({ presentationId, "attachments.0": { $exists: true } }).select("_id").lean().exec();
+  const withFiles = await findEvaluationsForCancelPresentation(presentationId);
   await Promise.allSettled(
     withFiles.map((row) => attachmentStorageService.deleteByPrefix(evaluationAttachmentsPrefix(String(row._id)))),
   );
   await Promise.all([
-    EvaluationModel.deleteMany({ presentationId }).exec(),
-    PresentationProjectModel.updateMany({ presentationId }, { $set: { timer: null } }).exec(),
+    deleteEvaluationsForCancelPresentation(presentationId),
+    updatePresentationProjectsForCancelPresentation(presentationId),
   ]);
   const actor = await userRepo.findUserByUid(uid);
   emitPresentationCancelled(presentationId, { presentationName: doc.name, actorId: userId, actorName: actor?.name ?? null });
@@ -435,13 +417,7 @@ export const presentationTurnService = async (
   if (current) update.$addToSet = { presentedProjectIds: new Types.ObjectId(current) };
 
   // Filtro pela vez lida: dois gestores clicando juntos não se atropelam (o segundo recebe 409 e recarrega).
-  const updated = await PresentationModel.findOneAndUpdate(
-    { _id: presentationId, status: "in_progress", currentProjectId: doc.currentProjectId ?? null },
-    update,
-    { new: true },
-  )
-    .lean()
-    .exec();
+  const updated = await updatePresentationForPresentationTurn(presentationId, doc.currentProjectId, update);
   if (!updated) throw new ConflictError("A vez mudou enquanto isso — recarregue para ver o projeto atual.");
   // Só o projeto da vez corre: o que saiu da vez tem o cronômetro pausado.
   if (current) await pauseRunningPresentationTimers(presentationId, { projectIds: [current] });
@@ -517,14 +493,8 @@ export const removeParticipantService = async (
   if (!updated) throw new NotFoundError("Apresentação não encontrada.");
   // Deixa de avaliar os formulários para os quais foi designado; o que ficar sem ninguém volta a ser aberto.
   const presentationOid = new Types.ObjectId(presentationId);
-  await PresentationProjectModel.updateMany(
-    { presentationId: presentationOid },
-    { $pull: { "formEvaluators.$[].evaluatorIds": new Types.ObjectId(targetUserId) } },
-  ).exec();
-  await PresentationProjectModel.updateMany(
-    { presentationId: presentationOid },
-    { $pull: { formEvaluators: { evaluatorIds: { $size: 0 } } } },
-  ).exec();
+  await updatePresentationProjectsForRemoveParticipant(presentationOid, targetUserId);
+  await updatePresentationProjectsForRemoveParticipant2(presentationOid);
   return toPresentation(updated);
 };
 

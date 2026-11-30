@@ -1,11 +1,10 @@
 /**
  * Motor de cálculo automático de pontuação — portado 1:1 de
- * `shared/lib/scoring/auto-scoring-calculations.ts` do frontend (RDN Tarefa
- * 4, seção 4.0). Não existe pacote compartilhado entre os repos, então é
+ * `shared/lib/scoring/auto-scoring-calculations.ts` do frontend. Não existe pacote compartilhado entre os repos, então é
  * porte de lógica pura, não import — qualquer mudança de regra precisa ser
  * replicada manualmente nos dois lados até que exista um pacote compartilhado.
  */
-import { FormQuestionType, IChoiceOptionItem } from "@app-types/models/form.model.types";
+import { FormQuestionType, IChoiceOptionItem } from "@domains/forms/models/form.model.types";
 import { OTHER_OPTION_ID } from "../answerValidation.helper";
 
 /**

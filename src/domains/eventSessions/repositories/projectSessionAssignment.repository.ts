@@ -3,8 +3,7 @@ import ProjectSessionAssignmentModel from "../models/projectSessionAssignment.mo
 
 /**
  * Designa (ou realoca) um FormAssignment a uma EventSession — atômico por
- * `formAssignmentId` (índice único garante no máximo 1 designação ativa por
- * FormAssignment, RDN Sessões do Evento seção 3).
+ * `formAssignmentId`.
  */
 export const upsertAssignment = (formAssignmentId: string, eventSessionId: string, eventId: string) =>
   ProjectSessionAssignmentModel.findOneAndUpdate(

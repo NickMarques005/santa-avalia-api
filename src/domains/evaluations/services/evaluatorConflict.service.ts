@@ -1,11 +1,10 @@
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError } from "@utils/errors";
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { UserModel } from "@domains/users/models/user.model";
 import { findConflictedPairs, isEmailInGroup, normalizeEmail, type GroupMemberLike } from "../utils/evaluatorConflict.helper";
+import { findProjectForAssertEvaluatorNotInProjectGroup, findProjectsForConflictedPairs, findUsersForEmailsByUserId } from "../repositories/evaluatorConflict.repository";
 
 /**
- * Conflito de interesse (Fase 4a-5) — consultas ao Mongo em volta das funções puras de
+ * Conflito de interesse — consultas ao Mongo em volta das funções puras de
  * `utils/evaluatorConflict.helper.ts`. O casamento é pelo e-mail: `groupMembers` não guarda `userId`.
  */
 
@@ -16,10 +15,7 @@ const unique = (ids: string[]) => Array.from(new Set(ids.filter((id) => id && Ty
 
 const loadEmailsByUserId = async (userIds: string[]): Promise<Map<string, string | null>> => {
     if (userIds.length === 0) return new Map();
-    const users = await UserModel.find({ _id: { $in: userIds } })
-        .select("email")
-        .lean()
-        .exec();
+    const users = await findUsersForEmailsByUserId(userIds);
     return new Map(users.map((user) => [String(user._id), (user as { email?: string | null }).email ?? null]));
 };
 
@@ -42,10 +38,7 @@ export const loadConflictedPairs = async (
     if (projectIds.length === 0 || userIds.length === 0) return new Set();
 
     const [projects, emailByUserId] = await Promise.all([
-        ProjectModel.find({ _id: { $in: projectIds } })
-            .select("groupMembers.email")
-            .lean()
-            .exec(),
+        findProjectsForConflictedPairs(projectIds),
         loadEmailsByUserId(userIds),
     ]);
     const groupMembersByProject = new Map(
@@ -85,7 +78,7 @@ export const assertEvaluatorsNotInProjectGroup = async (
  */
 export const assertEvaluatorNotInProjectGroup = async (projectId: string, evaluatorId: string): Promise<void> => {
     const [project, emailByUserId] = await Promise.all([
-        ProjectModel.findById(projectId).select("name groupMembers.email").lean().exec(),
+        findProjectForAssertEvaluatorNotInProjectGroup(projectId),
         loadEmailsByUserId([evaluatorId]),
     ]);
     const groupMembers = (project as { groupMembers?: GroupMemberLike[] } | null)?.groupMembers ?? [];

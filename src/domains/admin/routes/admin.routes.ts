@@ -35,7 +35,7 @@ adminRouter.use("/users", adminUserManagementRouter);
 // /admin/events/bin — lixeira (deve ser montado antes de /events para não conflitar com /:id)
 adminRouter.use("/events/bin", adminEventBinRouter);
 
-// /admin/events — gerenciamento administrativo de eventos (RDN gerenciamento de eventos)
+// /admin/events — gerenciamento administrativo de eventos
 adminRouter.use("/events", adminEventManagementRouter);
 
 // /admin/requests — solicitações

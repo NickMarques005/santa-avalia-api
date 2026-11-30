@@ -1,12 +1,12 @@
 /**
- * Avisos de avaliação ao avaliador (Fase 4a-7; matriz D3 #14 a #16) — regras de TEMPO e de TEXTO, puras e sem Mongo.
+ * Avisos de avaliação ao avaliador — regras de TEMPO e de TEXTO, puras e sem Mongo.
  * As varreduras (`services/evaluationReminders.service.ts`) consultam o Mongo (a fonte da verdade: marcadores
  * `availableNotifiedAt`/`pendingReminderSentAt` nas próprias avaliações) e usam estas funções para decidir e redigir.
  */
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** Lembrete de pendências: no máximo 1 por avaliador/evento a cada 24 h (D3: ≤1 push/dia). */
+/** Lembrete de pendências: no máximo 1 por avaliador/evento a cada 24 h. */
 export const PENDING_REMINDER_INTERVAL_MS = 24 * HOUR_MS;
 /** Só lembra de avaliação com 3 h de existência: logo após o início já houve o aviso "evento começou" (#9). */
 export const PENDING_REMINDER_FIRST_DELAY_MS = 3 * HOUR_MS;

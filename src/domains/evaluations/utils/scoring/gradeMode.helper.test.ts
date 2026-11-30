@@ -7,7 +7,7 @@ describe("resolveGradeMode", () => {
   it.each([
     ["enabled", undefined, "calculated"],
     ["enabled", false, "calculated"],
-    ["enabled", true, "calculated"], // R2: a flag é ignorada com scoring ligado — calculada e manual nunca coexistem
+    ["enabled", true, "calculated"], // A flag é ignorada com scoring ligado — calculada e manual nunca coexistem
     ["none", true, "manual"],
     ["none", false, "none"],
     ["none", undefined, "none"],

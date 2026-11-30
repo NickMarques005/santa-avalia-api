@@ -1,5 +1,5 @@
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
-import type { IFormSection } from "@app-types/models/form.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
 import type { ConsolidatedResultDto, ProjectResultDto } from "@domains/evaluations/dtos/consolidation.dto";
 import { MIN_EVALUATIONS_FOR_OUTLIER } from "@domains/evaluations/utils/consolidation/consolidation.helper";
 import type { GradeMode } from "@domains/evaluations/utils/scoring/gradeMode.helper";
@@ -45,7 +45,7 @@ export interface ProjectReportForm {
 export interface ProjectReportInput {
     eventName: string;
     project: { name: string; memberNames: string[]; disciplineNames: string[] };
-    /** `evaluation.anonymous` — esconde o nome de quem avaliou (D7.5). */
+    /** `evaluation.anonymous` — esconde o nome de quem avaliou. */
     anonymous: boolean;
     labelEvaluator: (evaluatorId: string) => string;
     result: ProjectResultDto;

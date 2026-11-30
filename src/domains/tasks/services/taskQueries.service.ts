@@ -1,6 +1,4 @@
 import { Types } from "mongoose";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
 import { getRecentTaskActivityForEvents, TaskActivityLogEntry } from "@domains/activities/services/eventActivity.service";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import {
@@ -17,6 +15,7 @@ import {
 } from "@app-types/features/task/task.query.types";
 import { TaskRepository } from "../repositories/task.repository";
 import { fmt } from "./task.service";
+import { aggregateProjectsForProjectCountMapForEvents, findEventsForAttachEventLabels, findEventsForEventsWithPendingTasks, findEventsForUserMemberEventIds } from "../repositories/taskQueries.repository";
 
 export interface PagedResult<T> {
   items: T[];
@@ -41,9 +40,7 @@ const emptyPage = <T>(page: number, limit: number): PagedResult<T> => ({
 
 /** Eventos onde o usuário é membro (organizador ou não) — fonte de "quais eventos ele pode ver". */
 const getUserMemberEventIds = async (actorObjectId: string): Promise<string[]> => {
-  const events = await AcademicEventModel.find({ memberIds: actorObjectId, isDeleted: false })
-    .select("_id")
-    .lean();
+  const events = await findEventsForUserMemberEventIds(actorObjectId);
   return events.map((e) => String(e._id));
 };
 
@@ -52,7 +49,7 @@ const attachEventLabels = async (tasks: Task[]): Promise<Task[]> => {
   const eventIds = Array.from(new Set(tasks.filter((t) => t.eventId).map((t) => t.eventId as string)));
   if (eventIds.length === 0) return tasks;
 
-  const events = await AcademicEventModel.find({ _id: { $in: eventIds } }).select("name image").lean();
+  const events = await findEventsForAttachEventLabels(eventIds);
   const map = new Map(
     events.map((e) => [String(e._id), { name: e.name as string, avatarUrl: (e as any).image?.url ?? null }]),
   );
@@ -66,10 +63,7 @@ const attachEventLabels = async (tasks: Task[]): Promise<Task[]> => {
 
 const getProjectCountMapForEvents = async (eventIds: string[]): Promise<Map<string, number>> => {
   if (eventIds.length === 0) return new Map();
-  const rows = await ProjectModel.aggregate([
-    { $match: { eventId: { $in: eventIds.map((id) => new Types.ObjectId(id)) }, isDeleted: false } },
-    { $group: { _id: "$eventId", count: { $sum: 1 } } },
-  ]);
+  const rows = await aggregateProjectsForProjectCountMapForEvents(eventIds);
   return new Map(rows.map((r: { _id: Types.ObjectId; count: number }) => [String(r._id), r.count]));
 };
 
@@ -254,9 +248,7 @@ export const listEventsWithPendingTasksService = async (actorUid: string): Promi
 
   const [countsMap, events, projectCountMap] = await Promise.all([
     TaskRepository.getEventsPendingTaskCounts(memberEventIds),
-    AcademicEventModel.find({ _id: { $in: memberEventIds }, isDeleted: false })
-      .select("name image effectiveStartAt effectiveEndAt")
-      .lean(),
+    findEventsForEventsWithPendingTasks(memberEventIds),
     getProjectCountMapForEvents(memberEventIds),
   ]);
 

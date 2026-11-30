@@ -1,7 +1,7 @@
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { r2Client } from "../config/r2Client.config";
-import { ReportType, ReportFormatType } from "@app-types/models/report.model.types";
+import { ReportType, ReportFormatType } from "@domains/reports/models/report.model.types";
 
 const CONTENT_TYPE_BY_FORMAT: Record<ReportFormatType, string> = {
     pdf: "application/pdf",
@@ -18,8 +18,7 @@ const bucket = () => process.env.R2_BUCKET_NAME!;
 const buildPreviewKey = (key: string) => `${key}.preview.json`;
 
 /**
- * Prefixo por origem, seguindo o filtro mínimo obrigatório do tipo (RDN
- * Relatórios §2/§11, spec técnica §6). Distinto de `CONTEXT_FOLDER_MAP`
+ * Prefixo por origem, seguindo o filtro mínimo obrigatório do tipo. Distinto de `CONTEXT_FOLDER_MAP`
  * (storagePaths.types.ts) — aquele é só para os assets de imagem do app,
  * este bucket lógico é exclusivo de arquivos de relatório.
  */
@@ -55,7 +54,7 @@ export const reportStorageService = {
         );
     },
 
-    /** Signed URL de download — nunca acesso público direto ao objeto (RDN §11). `ttlSeconds` default 15 min. */
+    /** Signed URL de download — nunca acesso público direto ao objeto. `ttlSeconds` default 15 min. */
     async getSignedDownloadUrl(key: string, ttlSeconds = 15 * 60, fileName?: string): Promise<string> {
         // `fileName` (ASCII, de `buildReportDownloadName`) dá ao arquivo baixado o título do relatório, não o id do objeto.
         const command = new GetObjectCommand({

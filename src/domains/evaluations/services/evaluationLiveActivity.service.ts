@@ -1,4 +1,3 @@
-import { AcademicEventModel } from "@domains/events/models/event.model";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 import { findLatestEventActivityOfKinds } from "@domains/activities/repositories/eventActivity.repository";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
@@ -6,6 +5,7 @@ import { notifyLiveEvent } from "@domains/events/services/eventLiveNotifications
 import { loadLiveDashboard } from "@domains/events/services/eventLiveDashboard.service";
 import { isAllEvaluationWorkDone } from "@domains/events/helpers/eventLive.helper";
 import type { EventActivityKind } from "@app-types/features/activity/activity.types";
+import { findEventForRecordAllEvaluationsCompletedIfDone } from "../repositories/evaluationLiveActivity.repository";
 
 /** Fatos que voltam a criar trabalho pendente: depois deles, "todas concluídas" pode valer de novo. */
 const REOPENING_KINDS: EventActivityKind[] = ["evaluation-reopened", "evaluation-claimed", "open-assignment-reopened"];
@@ -17,7 +17,7 @@ const REOPENING_KINDS: EventActivityKind[] = ["evaluation-reopened", "evaluation
  * reabra trabalho (reabertura, vínculo aberto reivindicado, vagas reabertas). Best-effort: quem chama engole a falha.
  */
 export const recordAllEvaluationsCompletedIfDone = async (eventId: string): Promise<boolean> => {
-  const event = await AcademicEventModel.findById(eventId).select("name status").lean().exec();
+  const event = await findEventForRecordAllEvaluationsCompletedIfDone(eventId);
   if (!event || event.status !== "in_progress") return false;
 
   if (!isAllEvaluationWorkDone(await loadLiveDashboard(eventId))) return false;

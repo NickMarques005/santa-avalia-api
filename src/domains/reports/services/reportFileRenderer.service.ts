@@ -1,4 +1,4 @@
-import { ReportDocument } from "@app-types/models/report.model.types";
+import { ReportDocument } from "@domains/reports/models/report.model.types";
 import { ReportContent } from "../documents/reportDocument.types";
 import { renderCsv } from "../renderers/csv.renderer";
 import { renderPdf } from "../renderers/pdf.renderer";

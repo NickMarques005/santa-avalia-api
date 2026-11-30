@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { FormGlobalSettingsModel } from "../models/formGlobalSettings.model";
-import { IFormGlobalSettings } from "@app-types/models/formGlobalSettings.model.types";
+import { IFormGlobalSettings } from "@domains/formGlobalSettings/models/formGlobalSettings.model.types";
 
 const DEFAULTS: Omit<IFormGlobalSettings, "userId"> = {
   autoVersioningEnabled: true,

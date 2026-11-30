@@ -29,8 +29,8 @@ interface GeneralTemplateFieldsBase {
 }
 
 /**
- * Campos realmente comuns entre TemplateDiscipline e FormTemplate — RDN de
- * Templates, seção 4.1. Conteúdo específico de cada tipo (name/title,
+ * Campos realmente comuns entre TemplateDiscipline e FormTemplate.
+ * Conteúdo específico de cada tipo (name/title,
  * description, etc.) fica nos tipos que compõem com este.
  */
 export type GeneralTemplate = WithAudit<WithLifecycle<GeneralTemplateFieldsBase>>;

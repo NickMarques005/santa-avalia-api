@@ -2,7 +2,6 @@ import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { Request, Response } from "express";
 import { providersService } from "../services/providers.service";
-import { UnauthorizedError } from "@utils/errors";
 import { LinkProviderSchema, UnlinkProviderSchema } from "../dtos/request/providers.dto";
 
 export const providersController = {

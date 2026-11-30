@@ -1,10 +1,10 @@
-import { IFormSection } from "@app-types/models/form.model.types";
+import { IFormSection } from "@domains/forms/models/form.model.types";
 
 /**
  * Conta quantas "unidades" (seções e questões) mudaram entre duas árvores de
  * seções — usado pelo trigger `"leave"` de `formVersion.service.ts` pra
  * decidir se vale a pena forçar uma nova versão antes do intervalo mínimo de
- * 2h (RDN de throttle de versionamento): 1 seção adicionada/removida = 1
+ * 2h: 1 seção adicionada/removida = 1
  * unidade, 1 seção com QUALQUER campo próprio alterado (fora `content`) = 1
  * unidade, e cada questão adicionada/removida/alterada dentro de uma seção
  * já existente = +1 unidade cada. Comparação por `JSON.stringify` (não

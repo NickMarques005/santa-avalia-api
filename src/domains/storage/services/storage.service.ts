@@ -1,8 +1,5 @@
 import { objectStorageService } from "@resources/storage/services/objectStorage.service";
-import {
-  UploadContext,
-  TEMP_FOLDER,
-} from "@app-types/storage/storagePaths.types";
+import { UploadContext } from "@app-types/storage/storagePaths.types";
 import { BadRequestError } from "@utils/errors";
 
 export const storageService = {

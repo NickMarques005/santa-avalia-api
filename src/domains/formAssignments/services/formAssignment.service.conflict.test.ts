@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Conflito de interesse na criação/edição de vínculo (Fase 4a-5), com Mongo e efeitos colaterais SUBSTITUÍDOS: prova
+ * Conflito de interesse na criação/edição de vínculo, com Mongo e efeitos colaterais SUBSTITUÍDOS: prova
  * que o 400 vem ANTES de gravar (criação, lote e edição) e que só a edição de avaliadores consulta o conflito.
  * A lógica de casamento por e-mail está em evaluatorConflict.service.test.ts.
  */
@@ -50,24 +50,29 @@ vi.mock("@domains/eventSessions/repositories/projectSessionAssignment.repository
 vi.mock("@domains/evaluations/repositories/evaluations.repository", () => ({ EvaluationsRepository: {} }));
 vi.mock("@domains/evaluations/services/evaluation.service", () => ({ syncEvaluationsAfterAssignmentEdit: vi.fn() }));
 vi.mock("@domains/eventSessions/repositories/eventSession.repository", () => ({ EventSessionRepository: {} }));
-vi.mock("@domains/forms/models/form.model", () => ({
-  FormModel: {
-    findOne: vi.fn(() => ({ lean: async () => ({ _id: FORM_ID, type: "event", eventId: EVENT_ID, title: "Rubrica" }) })),
-    find: vi.fn(() => ({ lean: async () => [{ _id: FORM_ID, type: "event", eventId: EVENT_ID, title: "Rubrica" }] })),
-    findById: vi.fn(() => ({ select: () => ({ lean: async () => ({ title: "Rubrica" }) }) })),
-  },
-}));
-vi.mock("@domains/projects/models/project.model", () => ({
-  ProjectModel: {
-    findOne: vi.fn(() => {
-      const value = { ...state.project, _id: PROJECT_ID, eventId: EVENT_ID };
-      return { lean: async () => value, select: () => ({ lean: async () => value }) };
-    }),
-    find: vi.fn(() => ({ lean: async () => [{ ...state.project, _id: PROJECT_ID, eventId: EVENT_ID }] })),
-    findById: vi.fn(() => ({ select: () => ({ lean: async () => ({ name: "Horta Solar" }) }) })),
-    findByIdAndUpdate: vi.fn(async () => undefined),
-  },
-}));
+vi.mock("@domains/forms/repositories/form.repository", async (importOriginal) => {
+  const form = () => ({ _id: FORM_ID, type: "event", eventId: EVENT_ID, title: "Rubrica" });
+  return {
+    ...(await importOriginal<typeof import("@domains/forms/repositories/form.repository")>()),
+    findFormByIdLean: vi.fn(async () => form()),
+    findEventFormsByIds: vi.fn(async () => [form()]),
+    findFormByIdSelect: vi.fn(async () => ({ title: "Rubrica" })),
+    findFormsByIdsSelect: vi.fn(async () => [form()]),
+  };
+});
+vi.mock("@domains/projects/repositories/project.repository", async (importOriginal) => {
+  const project = () => ({ ...state.project, _id: PROJECT_ID, eventId: EVENT_ID });
+  return {
+    ...(await importOriginal<typeof import("@domains/projects/repositories/project.repository")>()),
+    findActiveProjectLean: vi.fn(async () => project()),
+    findActiveProjectSelect: vi.fn(async () => project()),
+    findEventProjectsByIds: vi.fn(async () => [project()]),
+    findProjectByIdSelect: vi.fn(async () => ({ name: "Horta Solar" })),
+    findProjectsByIdsSelect: vi.fn(async () => [project()]),
+    addFormsToProject: vi.fn(async () => undefined),
+    removeFormsFromProject: vi.fn(async () => undefined),
+  };
+});
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({ resolveUserObjectId: vi.fn(async () => null) }));
 vi.mock("@domains/users/repositories/user.repository", () => ({ findUserByUid: vi.fn(async () => null) }));
 vi.mock("@domains/activities/services/eventActivity.service", () => ({ recordEventActivity: vi.fn(async () => undefined) }));

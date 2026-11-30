@@ -15,7 +15,7 @@ import {
   mapToAdminUserDto,
   calcSkip,
   clampLimit,
-} from "../helpers/adminUser.helpers";
+} from "../helpers/adminUser.helper";
 import { firebaseAuthService } from "@resources/firebase";
 import { NotFoundError } from "@utils/errors";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
@@ -56,7 +56,6 @@ const listBinUsers = async (opts: {
     countBinUsers({ search: opts.search }),
   ]);
 
-  // mapToBinUserDto agora é async
   const mappedUsers = await Promise.all(
     users.map((user) => mapToBinUserDto(user)),
   );

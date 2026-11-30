@@ -72,7 +72,7 @@ vi.mock("@domains/presentations/helpers/presentationAccess.helper", () => ({
     return { userId: state.requesterOid, canManage: true };
   }),
 }));
-vi.mock("@domains/presentations/models/presentation-project.model", () => ({
+vi.mock("@domains/presentations/models/presentationProject.model", () => ({
   PresentationProjectModel: { findById: vi.fn(() => ({ select: () => ({ lean: async () => state.presentationProject }) })) },
 }));
 vi.mock("../models/evaluation.model", () => ({

@@ -1,7 +1,7 @@
 /**
- * Regras PURAS do ciclo de vida agendado do evento (Fase 2) — sem Mongo/Redis/BullMQ, por isso testáveis
+ * Regras PURAS do ciclo de vida agendado do evento — sem Mongo/Redis/BullMQ, por isso testáveis
  * (`eventLifecyclePlan.helper.test.ts`). Quem tem efeito colateral (jobs, transições) só aplica o que estas
- * funções decidem: o Mongo é a fonte da verdade e o BullMQ é apenas o "acelerador" de precisão (plano D2).
+ * funções decidem: o Mongo é a fonte da verdade e o BullMQ é apenas o "acelerador" de precisão.
  */
 import { isEventFinished, type EventStatus } from "@app-types/features/event/event.structure.types";
 
@@ -178,7 +178,7 @@ const isOlderThan = (date: DateLike, now: Date, minAgeMs: number) => {
 /**
  * Evento que virou `in_progress` mas não concluiu os efeitos de início (avaliações/avisos): o processo caiu
  * entre a transição e os efeitos, ou os retries do job se esgotaram. Eventos antigos (sem `actualStartAt`)
- * nunca contam — não se re-dispara "evento começou" para o que já estava em andamento antes da Fase 2.
+ * nunca contam — não se re-dispara "evento começou" para o que já estava em andamento.
  */
 export const hasPendingStartEffects = (
   event: LifecycleEventSnapshot,
@@ -221,7 +221,7 @@ export interface LifecycleActions {
   canCancel: boolean;
 }
 
-/** O que o organizador pode fazer AGORA (só estado — a permissão é checada à parte). Alimenta os botões da Fase 3. */
+/** O que o organizador pode fazer AGORA (só estado — a permissão é checada à parte). Alimenta os botões de ciclo de vida. */
 export const describeLifecycleActions = (event: LifecycleEventSnapshot): LifecycleActions => {
   const alive = event.isArchived !== true && event.isDeleted !== true;
   const published = event.isPublished === true;

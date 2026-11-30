@@ -46,7 +46,7 @@ export type RecordEventActivityInput = {
 
 /**
  * Persiste uma EventActivity. Severity é sempre derivada aqui — nunca aceita
- * do chamador — a partir da tabela severity-base por kind (RDN de Activity).
+ * do chamador — a partir da tabela severity-base por kind.
  * Best-effort: chamador decide se propaga ou engole falha (ver uso em
  * event.service.ts, onde é fire-and-forget para não bloquear a resposta).
  */
@@ -66,7 +66,6 @@ export const recordEventActivity = async (input: RecordEventActivityInput) => {
 
   // Kinds incrementais/contínuos (autosave) coalescem numa sessão por
   // (eventId, resourceKey, kind) em vez de inserir 1 linha por escrita — ver
-  // RDN "Coalescência de Atividades de Edição Contínua".
   if (COALESCABLE_ACTIVITY_KINDS.has(input.kind)) {
     return upsertCoalescedEventActivity({ ...data, resourceKey: deriveResourceKey(input.resources) });
   }

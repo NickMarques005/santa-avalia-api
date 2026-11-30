@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { NotFoundError } from "@utils/errors";
 import { accentInsensitiveRegex } from "@utils/helpers/search/accentInsensitiveRegex.helper";
-import * as disciplineRepo from "@domains/discipline/repositories/discipline.repository";
+import * as disciplineRepo from "@domains/disciplines/repositories/discipline.repository";
 import {
   ListPublicEventProjectsQuery,
   ListPublicProjectsQuery,
@@ -43,11 +43,10 @@ import {
   findPublicPeople,
 } from "../repositories/publicEvent.repository";
 import { PUBLIC_PROJECT_BASE_FILTER, buildPublicProjectFilter } from "../helpers/publicProjectQuery.helper";
+import { findEventManageActions, isEventEvaluationsManager } from "./publicEventPermissions.service";
 import {
   findProjectGroupEmails,
   findPublicEvaluationsByProject,
-  isEventEvaluationsManager,
-  findEventManageActions,
   findPublicProjectsByIds,
   findPublicResultsByEvent,
   findPublicResultsByProjects,

@@ -1,5 +1,5 @@
 import { Model, Schema, model } from "mongoose";
-import { UserSessionDocument } from "@app-types/models/session.model.types";
+import { UserSessionDocument } from "@domains/sessions/models/session.model.types";
 
 const UserSessionSchema = new Schema<UserSessionDocument>(
   {

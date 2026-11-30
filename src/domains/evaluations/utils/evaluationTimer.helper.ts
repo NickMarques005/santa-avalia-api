@@ -1,4 +1,4 @@
-import type { IEvaluationTimer } from "@app-types/models/evaluation.model.types";
+import type { IEvaluationTimer } from "@domains/evaluations/models/evaluation.model.types";
 
 /**
  * O que o cliente recebe do cronômetro de uma avaliação. `elapsedMs` já vem calculado no instante da resposta — o

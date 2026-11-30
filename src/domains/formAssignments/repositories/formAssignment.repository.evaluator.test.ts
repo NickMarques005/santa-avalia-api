@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Consultas de "avaliador" nos vínculos (Fase 4a-5), com o Mongo SUBSTITUÍDO: o filtro e o `$pull` exatos. */
+/** Consultas de "avaliador" nos vínculos, com o Mongo SUBSTITUÍDO: o filtro e o `$pull` exatos. */
 
 const OID = (n: number) => n.toString(16).padStart(24, "0");
 

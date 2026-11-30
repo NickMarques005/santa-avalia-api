@@ -1,20 +1,11 @@
-import { PipelineStage, Types } from "mongoose";
-import { AcademicEventModel } from "@domains/events/models/event.model";
+import { Types } from "mongoose";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
-import { EventActivityModel } from "../models/eventActivity.model";
-import { UserActivityModel } from "../models/userActivity.model";
-import { AppActivityModel } from "../models/appActivity.model";
 import * as lastSeenRepo from "../repositories/activityLastSeen.repository";
 import * as userActivityRepo from "../repositories/userActivity.repository";
 import { Activity, ActivityEntityType, EventActivityScope } from "@app-types/features/activity/activity.types";
+import { aggregateAppActivitiesForMyActivityStats, aggregateEventActivitiesForMyActivityStats, aggregateUserActivitiesForMyActivityStats, countAppActivitiesForMyActivityStats, countAppActivitiesForMyActivityStats2, countEventActivitiesForMyActivityStats, countEventActivitiesForMyActivityStats2, countEventActivitiesForMyActivityStats3, countUserActivitiesForMyActivityStats, findAppActivityForMyActivityStats, findEventActivityForMyActivityStats, findEventsForUserMemberEventIds, findUserActivityForMyActivityStats } from "../repositories/myActivityFeed.repository";
+import { runMergedAggregation, type ActivitySource } from "../repositories/myActivityFeed.repository";
 
-type ActivitySource = "event" | "user" | "app";
-
-const MODEL_BY_SOURCE = {
-  event: EventActivityModel,
-  user: UserActivityModel,
-  app: AppActivityModel,
-};
 
 export interface MyActivityFeedFilters {
   page?: number;
@@ -113,49 +104,6 @@ const applyCommonMatch = (
   }
 };
 
-const EVENT_PROJECT = {
-  _id: 1,
-  message: 1,
-  actor: 1,
-  severity: 1,
-  entity: 1,
-  kind: 1,
-  eventId: 1,
-  scope: 1,
-  resources: 1,
-  createdAt: 1,
-  activityType: { $literal: "event" },
-};
-
-const USER_PROJECT = {
-  _id: 1,
-  message: 1,
-  actor: 1,
-  severity: 1,
-  entity: 1,
-  kind: 1,
-  userId: 1,
-  isRead: 1,
-  createdAt: 1,
-  activityType: { $literal: "user" },
-};
-
-const APP_PROJECT = {
-  _id: 1,
-  message: 1,
-  severity: 1,
-  entity: 1,
-  kind: 1,
-  createdAt: 1,
-  activityType: { $literal: "app" },
-};
-
-const PROJECT_BY_SOURCE: Record<ActivitySource, Record<string, unknown>> = {
-  event: EVENT_PROJECT,
-  user: USER_PROJECT,
-  app: APP_PROJECT,
-};
-
 const fmtMergedItem = (doc: any): Activity => {
   const base = {
     id: String(doc._id),
@@ -190,7 +138,7 @@ const fmtMergedItem = (doc: any): Activity => {
 
 /** Eventos onde o usuário é membro — mesma fonte usada por tasks/taskQueries.service.ts. */
 const getUserMemberEventIds = async (userObjectId: string): Promise<string[]> => {
-  const events = await AcademicEventModel.find({ memberIds: userObjectId, isDeleted: false }).select("_id").lean();
+  const events = await findEventsForUserMemberEventIds(userObjectId);
   return events.map((e) => String(e._id));
 };
 
@@ -210,43 +158,6 @@ const buildSourcePipelines = (
     .filter((s) => matches[s] !== undefined)
     .map((source) => ({ source, match: matches[source] }));
 
-/** Executa a agregação com `$unionWith` das fontes ativas — 1, 2 ou 3, sem custo condicional. */
-const runMergedAggregation = async (
-  activeSources: { source: ActivitySource; match: Record<string, unknown> }[],
-  sortDir: 1 | -1,
-  skip: number,
-  limit: number,
-): Promise<{ items: any[]; total: number }> => {
-  if (activeSources.length === 0) return { items: [], total: 0 };
-
-  const [first, ...rest] = activeSources;
-  const baseModel = MODEL_BY_SOURCE[first.source];
-
-  const pipeline: PipelineStage[] = [
-    { $match: first.match },
-    { $project: PROJECT_BY_SOURCE[first.source] },
-  ];
-
-  for (const src of rest) {
-    const model = MODEL_BY_SOURCE[src.source];
-    pipeline.push({
-      $unionWith: {
-        coll: model.collection.name,
-        pipeline: [{ $match: src.match }, { $project: PROJECT_BY_SOURCE[src.source] }],
-      },
-    } as PipelineStage);
-  }
-
-  pipeline.push({
-    $facet: {
-      items: [{ $sort: { createdAt: sortDir } }, { $skip: skip }, { $limit: limit }],
-      totalCount: [{ $count: "count" }],
-    },
-  } as PipelineStage);
-
-  const [result] = await baseModel.aggregate(pipeline);
-  return { items: result?.items ?? [], total: result?.totalCount?.[0]?.count ?? 0 };
-};
 
 export const listMyActivitiesService = async (
   actorUid: string,
@@ -335,18 +246,18 @@ export const getMyActivityStatsService = async (actorUid: string): Promise<MyAct
     latestUser,
     latestApp,
   ] = await Promise.all([
-    eventMatch ? EventActivityModel.aggregate([{ $match: eventMatch }, { $group: { _id: "$scope", count: { $sum: 1 } } }]) : Promise.resolve([]),
-    eventMatch ? EventActivityModel.countDocuments(eventMatch) : Promise.resolve(0),
-    unreadEventMatch ? EventActivityModel.countDocuments(unreadEventMatch) : Promise.resolve(0),
-    eventMatch ? EventActivityModel.countDocuments({ ...eventMatch, createdAt: { $gte: startOfToday } }) : Promise.resolve(0),
-    UserActivityModel.aggregate([{ $match: { userId: userObjectId } }, { $group: { _id: "$entity.type", count: { $sum: 1 } } }]),
-    UserActivityModel.countDocuments({ userId: userObjectId, isRead: false }),
-    AppActivityModel.aggregate([{ $group: { _id: "$entity.type", count: { $sum: 1 } } }]),
-    AppActivityModel.countDocuments({}),
-    AppActivityModel.countDocuments(unreadAppMatch),
-    eventMatch ? EventActivityModel.findOne(eventMatch).sort({ createdAt: -1 }).select("createdAt").lean() : Promise.resolve(null),
-    UserActivityModel.findOne({ userId: userObjectId }).sort({ createdAt: -1 }).select("createdAt").lean(),
-    AppActivityModel.findOne({}).sort({ createdAt: -1 }).select("createdAt").lean(),
+    eventMatch ? aggregateEventActivitiesForMyActivityStats(eventMatch) : Promise.resolve([]),
+    eventMatch ? countEventActivitiesForMyActivityStats(eventMatch) : Promise.resolve(0),
+    unreadEventMatch ? countEventActivitiesForMyActivityStats2(unreadEventMatch) : Promise.resolve(0),
+    eventMatch ? countEventActivitiesForMyActivityStats3(eventMatch, startOfToday) : Promise.resolve(0),
+    aggregateUserActivitiesForMyActivityStats(userObjectId),
+    countUserActivitiesForMyActivityStats(userObjectId),
+    aggregateAppActivitiesForMyActivityStats(),
+    countAppActivitiesForMyActivityStats(),
+    countAppActivitiesForMyActivityStats2(unreadAppMatch),
+    eventMatch ? findEventActivityForMyActivityStats(eventMatch) : Promise.resolve(null),
+    findUserActivityForMyActivityStats(userObjectId),
+    findAppActivityForMyActivityStats(),
   ]);
 
   const byEntityType: Partial<Record<ActivityEntityType, number>> = {};
@@ -370,7 +281,7 @@ export const getMyActivityStatsService = async (actorUid: string): Promise<MyAct
   return {
     total: eventTotal + userTotal + appTotal,
     unread: eventUnread + userUnread + appUnread,
-    todayCount: eventToday, // UserActivity/AppActivity "hoje" ainda não entram — ver nota no RDN de sincronização
+    todayCount: eventToday, // UserActivity/AppActivity "hoje" ainda não entram
     lastActivityAt,
     byEntityType,
   };

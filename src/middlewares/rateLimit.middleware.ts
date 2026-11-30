@@ -4,7 +4,7 @@ import { getRateLimiter, RateLimitCategory } from "@resources/rateLimiter/rateLi
 import { handleError } from "../utils/handlers/response/responseHandler";
 
 /**
- * "ip"   -> sempre usa req.ip (rotas de auth pré-login, RDN seção 3)
+ * "ip"   -> sempre usa req.ip
  * "user" -> usa req.user.uid quando disponível; cai para req.ip quando a
  *           requisição não está autenticada (ex: rota pública ou sem sessão)
  */
@@ -57,8 +57,7 @@ const consumeAndRespond = async (
 };
 
 /**
- * Middleware de rate limiting para uma categoria fixa (RDN Rate Limiting,
- * seção 4). Usado nas rotas de AUTH (chave = ip) e SISTEMA (chave = ip).
+ * Middleware de rate limiting para uma categoria fixa. Usado nas rotas de AUTH (chave = ip) e SISTEMA (chave = ip).
  * Deve ser aplicado APÓS isAuthenticatedMiddleware quando strategy = "user",
  * para que req.user já esteja populado.
  */
@@ -73,9 +72,9 @@ export const rateLimitMiddleware = (
 
 /**
  * Middleware de rate limiting para rotas autenticadas cuja categoria
- * (ESCRITA ou LEITURA) depende do verbo HTTP da requisição (RDN seção 2):
+ * (ESCRITA ou LEITURA) depende do verbo HTTP da requisição:
  * GET/HEAD -> LEITURA (300/min), demais métodos -> ESCRITA (60/min).
- * Chave sempre por userId, com fallback para IP (RDN seção 3).
+ * Chave sempre por userId, com fallback para IP.
  */
 export const apiRateLimitMiddleware = (
   req: Request,

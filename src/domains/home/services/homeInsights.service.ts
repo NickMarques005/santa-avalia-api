@@ -1,13 +1,7 @@
 import { Types } from "mongoose";
 import * as userRepo from "@domains/users/repositories/user.repository";
-import { AcademicEventModel } from "@domains/events/models/event.model";
 import { checkEventPermission, toPermissionEvent } from "@domains/events/helpers/checkEventPermission.helper";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { EVALUATION_NO_GRADE_STATUSES } from "@app-types/models/evaluation.model.types";
-import { ProjectResultModel } from "@domains/evaluations/models/projectResult.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { FormModel } from "@domains/forms/models/form.model";
-import { UserModel } from "@domains/users/models/user.model";
+import { EVALUATION_NO_GRADE_STATUSES } from "@domains/evaluations/models/evaluation.model.types";
 import { countFormFields } from "@domains/forms/helpers/mapFormSortToDatabase";
 import { NotFoundError } from "@utils/errors";
 import type {
@@ -19,6 +13,7 @@ import type {
   HomeRecentlyEditedEvent,
   HomeSubmissionPeriod,
 } from "../dtos/homeInsights.dto";
+import { aggregateEvaluationsForInsightsOverview, aggregateEvaluationsForInsightsOverview2, aggregateProjectResultsForEventAverages, aggregateProjectsForEventAverages, countProjectsForInsightsOverview, findEvaluationsForActiveEvaluations, findEvaluationsForActiveEvaluations2, findEvaluationsForSubmissions, findEventsForManagedEvents, findFormsForActiveEvaluations, findProjectResultsForInsightsOverview, findProjectsForActiveEvaluations, findUsersForActiveEvaluations, findUsersForInsightsOverview } from "../repositories/homeInsights.repository";
 
 /*
  * Insights da gestão no Home. "Gestão" = eventos em que o usuário é membro e tem `canManageEvaluations`
@@ -46,15 +41,7 @@ const toScore10 = (percentage: number) => Math.round((percentage / 10) * 100) / 
 async function loadManagedEvents(uid: string) {
   const user = await userRepo.findUserByUid(uid);
   if (!user) throw new NotFoundError("Usuário não encontrado.");
-  const docs = await AcademicEventModel.find({
-    memberIds: user._id,
-    isDeleted: { $ne: true },
-    isArchived: { $ne: true },
-  })
-    .select("name status image isPublished updatedAt actualEndAt effectiveEndAt projectIds organizerIds settings.roles memberIds")
-    .populate("memberIds", "_id uid role")
-    .lean()
-    .exec();
+  const docs = await findEventsForManagedEvents(user._id);
   return docs.filter((doc) => checkEventPermission(toPermissionEvent(doc), uid, "canManageEvaluations"));
 }
 
@@ -114,27 +101,11 @@ export async function getInsightsOverviewService(uid: string): Promise<HomeInsig
   const inEvents = { $in: eventIds };
 
   const [results, totalProjects, statusRows, evaluatorRows] = await Promise.all([
-    ProjectResultModel.find({ eventId: inEvents, finalPercentage: { $ne: null } }).select("finalPercentage").lean().exec(),
-    ProjectModel.countDocuments({ eventId: inEvents, isPublished: true }).exec(),
-    EvaluationModel.aggregate([
-      { $match: { eventId: inEvents, discarded: { $ne: true } } },
-      { $group: { _id: "$status", count: { $sum: 1 } } },
-    ]),
+    findProjectResultsForInsightsOverview(inEvents),
+    countProjectsForInsightsOverview(inEvents),
+    aggregateEvaluationsForInsightsOverview(inEvents),
     // Ranking = quem mais concluiu avaliações (desempate: menos atribuídas, ou seja, maior aproveitamento).
-    EvaluationModel.aggregate([
-      { $match: { eventId: inEvents, discarded: { $ne: true }, evaluatorId: { $type: "objectId" } } },
-      {
-        $group: {
-          _id: "$evaluatorId",
-          total: { $sum: 1 },
-          completed: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
-          avgPercentage: { $avg: { $cond: [{ $eq: ["$status", "completed"] }, "$finalPercentage", null] } },
-        },
-      },
-      { $match: { completed: { $gt: 0 } } },
-      { $sort: { completed: -1, total: 1 } },
-      { $limit: RANKING_LIMIT },
-    ]),
+    aggregateEvaluationsForInsightsOverview2(inEvents, RANKING_LIMIT),
   ]);
 
   const scores = results.map((r) => toScore10(r.finalPercentage as number));
@@ -145,10 +116,7 @@ export async function getInsightsOverviewService(uid: string): Promise<HomeInsig
   const countOf = (statuses: string[]) =>
     statusRows.filter((row: any) => statuses.includes(row._id)).reduce((sum: number, row: any) => sum + row.count, 0);
 
-  const users = await UserModel.find({ _id: { $in: evaluatorRows.map((r: any) => r._id) } })
-    .select("name avatar")
-    .lean()
-    .exec();
+  const users = await findUsersForInsightsOverview(evaluatorRows);
   const userById = new Map(users.map((u) => [String(u._id), u]));
 
   return {
@@ -184,16 +152,7 @@ export async function getInsightsOverviewService(uid: string): Promise<HomeInsig
 export async function listSubmissionsService(uid: string, period: HomeSubmissionPeriod) {
   const eventIds = (await loadManagedPublished(uid)).map((e) => e._id);
   if (eventIds.length === 0) return { period, records: [] };
-  const rows = await EvaluationModel.find({
-    eventId: { $in: eventIds },
-    status: "completed",
-    discarded: { $ne: true },
-    submittedAt: { $gte: new Date(Date.now() - PERIOD_MS[period]) },
-  })
-    .select("submittedAt")
-    .sort({ submittedAt: 1 })
-    .lean()
-    .exec();
+  const rows = await findEvaluationsForSubmissions(eventIds, new Date(Date.now() - PERIOD_MS[period]));
   return {
     period,
     records: rows.map((r) => ({ id: String(r._id), submittedAt: new Date(r.submittedAt as Date).toISOString() })),
@@ -209,14 +168,8 @@ export async function listEventAveragesService(uid: string, eventIds: string[]):
   const oids = ids.map((id) => new Types.ObjectId(id));
 
   const [sums, projectCounts] = await Promise.all([
-    ProjectResultModel.aggregate([
-      { $match: { eventId: { $in: oids }, finalPercentage: { $ne: null } } },
-      { $group: { _id: "$eventId", sum: { $sum: "$finalPercentage" }, count: { $sum: 1 } } },
-    ]),
-    ProjectModel.aggregate([
-      { $match: { eventId: { $in: oids }, isPublished: true } },
-      { $group: { _id: "$eventId", count: { $sum: 1 } } },
-    ]),
+    aggregateProjectResultsForEventAverages(oids),
+    aggregateProjectsForEventAverages(oids),
   ]);
   const sumById = new Map(sums.map((s: any) => [String(s._id), s]));
   const projectsById = new Map(projectCounts.map((p: any) => [String(p._id), p.count as number]));
@@ -248,31 +201,21 @@ export async function listActiveEvaluationsService(uid: string, limit = 10): Pro
 
   const liveIds = managed.filter((e: any) => e.status === "in_progress").map((e) => e._id);
   const active = liveIds.length
-    ? await EvaluationModel.find({ ...base, eventId: { $in: liveIds }, status: "in_progress" })
-        .select(select)
-        .sort({ updatedAt: -1 })
-        .limit(limit)
-        .lean()
-        .exec()
+    ? await findEvaluationsForActiveEvaluations(base, liveIds, select, limit)
     : [];
 
   const mode = active.length > 0 ? "active" : "recent";
   const rows =
     mode === "active"
       ? active
-      : await EvaluationModel.find({ ...base, eventId: { $in: managed.map((e) => e._id) }, status: "completed" })
-          .select(select)
-          .sort({ submittedAt: -1 })
-          .limit(limit)
-          .lean()
-          .exec();
+      : await findEvaluationsForActiveEvaluations2(base, managed, select, limit);
   if (rows.length === 0) return { mode, items: [] };
 
   const unique = (pick: (r: any) => unknown) => [...new Set(rows.map(pick).filter(Boolean).map(String))];
   const [projects, forms, users] = await Promise.all([
-    ProjectModel.find({ _id: { $in: unique((r) => r.projectId) } }).select("name image").lean().exec(),
-    FormModel.find({ _id: { $in: unique((r) => r.formId) } }).select("sections").lean().exec(),
-    UserModel.find({ _id: { $in: unique((r) => r.evaluatorId) } }).select("name avatar").lean().exec(),
+    findProjectsForActiveEvaluations(unique((r) => r.projectId)),
+    findFormsForActiveEvaluations(unique((r) => r.formId)),
+    findUsersForActiveEvaluations(unique((r) => r.evaluatorId)),
   ]);
   const projectById = new Map(projects.map((p: any) => [String(p._id), p]));
   const totalByForm = new Map(forms.map((f: any) => [String(f._id), countFormFields(f)]));

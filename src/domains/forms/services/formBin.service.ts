@@ -1,16 +1,16 @@
 import { FilterQuery, Types } from "mongoose";
-import { FormDocument } from "@app-types/models/form.model.types";
+import { FormDocument } from "@domains/forms/models/form.model.types";
 import { NotFoundError } from "@utils/errors";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { withFormSnapshotUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
-import { escapeRegex } from "@domains/users/helpers/format.helpers";
+import { escapeRegex } from "@domains/users/helpers/format.helper";
 import { findUsersByIdsLean } from "@domains/users/repositories/user.repository";
 import { recordBulkActivity } from "@domains/activities/helpers/recordBulkActivity.helper";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { FormRepository } from "../repositories/form.repository";
 import { FormBinRepository, type FormBinSort } from "../repositories/formBin.repository";
 import { purgeForms } from "./formPurge.service";
-import { fmt, notifyFormChange } from "./form.services";
+import { fmt, notifyFormChange } from "./form.service";
 import {
   FORM_TRASH_EXPIRING_SOON_DAYS,
   FORM_TRASH_MAX_PAGE_LIMIT,

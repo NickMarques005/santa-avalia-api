@@ -6,7 +6,7 @@ import {
   IFormQuestion,
   IFormSection,
   IQuestionWeight,
-} from "@app-types/models/form.model.types";
+} from "@domains/forms/models/form.model.types";
 import {
   GoogleFormExportPlan,
   GoogleFormImportResult,
@@ -21,7 +21,7 @@ import {
 } from "../types/googleFormsIntegration.local.types";
 
 /**
- * Google Forms → Santa Avalia (RDN Importação Google Forms §4). Tipo de item
+ * Google Forms → Santa Avalia. Tipo de item
  * sem mapeamento suportado nunca derruba a importação inteira — vira um
  * content genérico (`title-description`) com o que houver de título/texto, e
  * o restante do form segue normalmente.
@@ -199,7 +199,7 @@ function mapGrading(grading?: GoogleFormRawGrading): IQuestionWeight | undefined
 }
 
 /**
- * Santa Avalia → Google Forms (RDN Importação/Exportação Google Forms §6-C).
+ * Santa Avalia → Google Forms.
  * Mesmo princípio tolerante do mapeamento inverso: tipo/config sem
  * equivalente direto na Forms API nunca aborta a exportação — vira o
  * fallback mais próximo (geralmente `textQuestion`), com uma entrada em
@@ -237,8 +237,7 @@ export function mapFormToGoogleForm(form: {
 
   // `forms.create` só copia `info.title`/`info.documentTitle` — na prática o
   // título visível pros respondentes só "pega" de forma confiável quando
-  // também é setado aqui via `updateFormInfo` logo em seguida (bug histórico
-  // da Forms API, ver RDN "Importacao e Exportacao Google Forms" §6-C).
+  // também é setado aqui via `updateFormInfo` logo em seguida.
   const infoUpdateMask = visibleDescription ? "title,description" : "title";
   requests.push({
     updateFormInfo: {

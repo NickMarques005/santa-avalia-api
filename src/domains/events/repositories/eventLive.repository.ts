@@ -1,12 +1,12 @@
 import { Types } from "mongoose";
 import { ProjectModel } from "@domains/projects/models/project.model";
-import { DisciplineModel } from "@domains/discipline/models/discipline.model";
+import { DisciplineModel } from "@domains/disciplines/models/discipline.model";
 import { FormModel } from "@domains/forms/models/form.model";
 
 /**
  * Leituras enxutas do live (nome/imagem/disciplinas/título) — só o que os cartões mostram, em lote.
  * Só entram projetos que de fato participam do evento em andamento: publicados e não apagados/arquivados
- * (as avaliações só existem para eles; ver `evaluation.service` / PROGRESS_14).
+ *.
  */
 export const findLiveProjectCards = (eventId: string) =>
   ProjectModel.find({

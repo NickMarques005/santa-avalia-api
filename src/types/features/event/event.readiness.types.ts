@@ -26,7 +26,7 @@ export type EventReadinessCode =
   | "evaluator_schedule_outside_period"
   | "no_evaluators"
   | "restricted_without_evaluator"
-  // Avaliador integrante do grupo do projeto que avaliaria (conflito de interesse — Fase 4a-5).
+  // Avaliador integrante do grupo do projeto que avaliaria.
   | "evaluator_is_project_member"
   // warnings
   | "sessions_orphaned"
@@ -36,7 +36,7 @@ export type EventReadinessCode =
   | "registration_without_deadline"
   | "registration_deadline_after_event"
   | "registration_capacity_below_members"
-  // Formulário vinculado que não produz nota (modo sem nota): não entra no resultado/ranking — só informa (Fase 4b-6).
+  // Formulário vinculado que não produz nota (modo sem nota): não entra no resultado/ranking — só informa.
   | "forms_without_grade";
 
 /** Onde o organizador corrige o problema (o front traduz para uma rota da edição do evento). */

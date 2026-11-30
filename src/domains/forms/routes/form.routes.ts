@@ -59,7 +59,7 @@ router.post("/:id/view-link/regenerate", formController.regenerateViewLink);
 router.delete("/:id/view-link", formController.deleteViewLink);
 router.use("/:id/versions", formVersionFormRouter);
 
-// Revisão do form publicado da biblioteca (PLANO_REVISAO_FORM_BIBLIOTECA). Permissão (`canEditForm`) no serviço;
+// Revisão do form publicado da biblioteca. Permissão (`canEditForm`) no serviço;
 // sem pausa (não há avaliações), então sem `pause-preview`.
 router.get("/:id/revision", formRevisionController.get);
 router.get("/:id/revision/diff", formRevisionController.diff);

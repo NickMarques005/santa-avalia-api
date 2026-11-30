@@ -1,10 +1,10 @@
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
-import type { IFormSection } from "@app-types/models/form.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
 import { isAnsweredValue } from "./scoring/scoreCalculator";
 import { resolveFormFlow, toAnswersByQuestionId } from "./formFlow.helper";
 
 /**
- * Extras das listagens de avaliação (Fase 4c-4): a lista NÃO carrega as respostas (peso e privacidade) — manda só
+ * Extras das listagens de avaliação: a lista NÃO carrega as respostas (peso e privacidade) — manda só
  * quantas perguntas já têm resposta e quantas o formulário tem, o que basta para a barra de progresso. Funções PURAS.
  */
 

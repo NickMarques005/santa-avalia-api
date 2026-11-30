@@ -1,7 +1,7 @@
 import path from "path";
 import { defineConfig } from "vitest/config";
 
-// Testes só de funções PURAS (regras de ciclo de vida, datas, status) — sem Mongo/Redis. Os aliases espelham o tsconfig.
+// Testes sem Mongo/Redis (funções puras + services com vi.mock nas fronteiras). Os aliases espelham o tsconfig.
 export default defineConfig({
   resolve: {
     alias: {
@@ -18,5 +18,11 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     environment: "node",
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.test.ts"],
+      reporter: ["text-summary", "html"],
+    },
   },
 });

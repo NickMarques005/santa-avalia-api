@@ -6,7 +6,7 @@ import {
 } from "../types/adminUserManagement.local.types";
 import { CreateUserPayload } from "../types/adminUserManagement.local.types";
 import { AppUserStatus } from "@app-types/user/user.types";
-import { escapeRegex } from "@domains/users/helpers/format.helpers";
+import { escapeRegex } from "@domains/users/helpers/format.helper";
 
 // ─────────────────────────────────────────
 //  Helpers de query internos

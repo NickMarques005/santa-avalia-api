@@ -1,10 +1,9 @@
 import { Model, Schema, model } from "mongoose";
-import { AssetDocument } from "@app-types/models/asset.model.types";
+import { AssetDocument } from "@domains/assets/models/asset.model.types";
 import { UPLOAD_CONTEXTS, VIDEO_CONTEXTS } from "@app-types/storage/storagePaths.types";
 
 /**
- * Reference counting de imagens do Form Builder (Fase 1 do versionamento de
- * imagens — ver RFD "Versionamento de Imagens no Form Builder"). Nunca
+ * Reference counting de imagens do Form Builder. Nunca
  * exposto como endpoint público — só os serviços de forms/formVersions/
  * templates chamam AssetService (@domains/assets/services/asset.service).
  *

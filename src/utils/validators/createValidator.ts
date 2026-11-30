@@ -15,7 +15,7 @@ import { handleError } from "../handlers/response/responseHandler";
 export const createValidator = (validations: ValidationChain[]) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     // Executa todas as validações sequencialmente
-    for (let validation of validations) {
+    for (const validation of validations) {
       await validation.run(req);
     }
 

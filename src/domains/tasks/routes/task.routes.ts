@@ -7,8 +7,7 @@ import { taskDashboardController } from "../controllers/taskDashboard.controller
 
 /**
  * Rotas flat (`/tasks/...`), NÃO aninhadas em `/events/:eventId/tasks` — o
- * frontend já espera paths fixos como `/tasks/mine`/`/tasks/events` (ver RDN
- * de sincronização). Sem `loadEvent`/`requireEventPermission`/`requireOrganizer`
+ * frontend já espera paths fixos como `/tasks/mine`/`/tasks/events`. Sem `loadEvent`/`requireEventPermission`/`requireOrganizer`
  * aqui: toda checagem de evento/permissão acontece na camada de service
  * (assertTaskPermissions.helper.ts), já que não há `:eventId` de rota.
  */

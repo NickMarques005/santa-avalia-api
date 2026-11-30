@@ -2,7 +2,7 @@ import { Model, Schema, model } from "mongoose";
 import {
   IProjectGroupMember,
   ProjectDocument,
-} from "@app-types/models/project.model.types";
+} from "@domains/projects/models/project.model.types";
 import { v4 as uuidv4 } from "uuid";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
@@ -32,7 +32,7 @@ const ProjectImageSchema = new Schema(
 const ProjectSchema = new Schema<ProjectDocument>(
   {
     name: { type: String, required: true },
-    // Slug público (RDN de slugs): não é `required` porque projetos anteriores à feature só o
+    // Slug público: não é `required` porque projetos anteriores à feature só o
     // recebem no backfill; a unicidade vem do índice parcial abaixo.
     slug: { type: String },
     slugHistorico: { type: [String], default: [] },
@@ -58,13 +58,12 @@ const ProjectSchema = new Schema<ProjectDocument>(
       { type: Schema.Types.ObjectId, ref: "Evaluation", default: [] },
     ],
     submissionDate: { type: Date, required: false },
-    // Nota consolidada do projeto na escala de exibição — DENORMALIZADA de `project_results` (Fase 4b) para ordenar/relatar
+    // Nota consolidada do projeto na escala de exibição — DENORMALIZADA de `project_results` para ordenar/relatar
     // sem junção. Só quem escreve é a consolidação; `null` = ainda sem formulário com nota (nunca 0 por ausência).
     totalGrade: { type: Number, default: null },
     totalGradeUpdatedAt: { type: Date, default: null },
 
-    // Trava de edição — separada do status (que é sempre derivado). Lógica
-    // de publicação (validações + efeitos) é implementada na Fase 5.
+    // Trava de edição — separada do status (que é sempre derivado).
     isPublished: { type: Boolean, default: false },
     publishedAt: { type: Date, default: null },
   },

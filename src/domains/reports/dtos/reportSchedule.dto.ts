@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { Types } from "mongoose";
-import { SCHEDULE_FREQUENCIES } from "@app-types/models/reportSchedule.model.types";
+import { SCHEDULE_FREQUENCIES } from "@domains/reports/models/reportSchedule.model.types";
 import { ReportFiltersDto, ReportAppearanceDto, refineReportScope } from "./generateReport.dto";
-import { REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES } from "@app-types/models/report.model.types";
+import { REPORT_TYPES, REPORT_FORMATS, REPORT_GROUP_BY_TYPES } from "@domains/reports/models/report.model.types";
 
 const objectIdField = z.string().refine((v) => Types.ObjectId.isValid(v), {
     message: "ID inválido",

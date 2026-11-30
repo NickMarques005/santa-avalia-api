@@ -1,5 +1,5 @@
 import { Evaluation } from "@app-types/features/evaluation/evaluation.types";
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { isAnsweredValue } from "./scoring/scoreCalculator";
 import type { EvaluationTimerView } from "./evaluationTimer.helper";
 

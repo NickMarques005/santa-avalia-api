@@ -5,7 +5,7 @@ import { findEventNamesByIds } from "@domains/events/repositories/eventCore.repo
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import { ProjectRepository } from "@domains/projects/repositories/project.repository";
-import { listFormsService } from "@domains/forms/services/form.services";
+import { listFormsService } from "@domains/forms/services/form.service";
 import { listReportsService } from "@domains/reports/services/reportStatus.service";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import {

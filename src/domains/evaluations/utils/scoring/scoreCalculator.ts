@@ -3,15 +3,15 @@
  * `useAppFormScoringCalculations.ts` (calculateQuestionScore ->
  * calculateSectionScore -> calculateFormScore) do frontend, adaptado pra
  * rodar no servidor a partir de `Form.sections` + `Evaluation.answers`
- * (RDN Tarefa 4, seção 4.0/4.1). Roda sempre no submit — nunca confia em
+ *. Roda sempre no submit — nunca confia em
  * nota calculada pelo cliente.
  */
 import {
     IFormContent,
     IFormQuestion,
     IFormSection,
-} from "@app-types/models/form.model.types";
-import { IEvaluationAnswer, IQuestionScoringData, IRubricResponseData, QuestionResponseValue } from "@app-types/models/evaluation.model.types";
+} from "@domains/forms/models/form.model.types";
+import { IEvaluationAnswer, IQuestionScoringData, IRubricResponseData, QuestionResponseValue } from "@domains/evaluations/models/evaluation.model.types";
 import {
     calculateCheckboxesPoints,
     calculateCheckboxGridPoints,

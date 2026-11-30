@@ -1,5 +1,5 @@
 /**
- * Motor de consolidação (Fase 4b) — funções PURAS (sem Mongo), testáveis isoladamente.
+ * Motor de consolidação — funções PURAS (sem Mongo), testáveis isoladamente.
  *
  * Regras fechadas no kickoff da 4b:
  *  - consome `finalPercentage` (snapshot do envio, 0–100) — nunca `finalGrade` cru: formulários com escalas

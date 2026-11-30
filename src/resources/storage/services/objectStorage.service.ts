@@ -57,7 +57,7 @@ export const objectStorageService = {
     }
 
     // Nunca confiar só no Content-Type declarado pelo client — confere os
-    // magic bytes reais do arquivo (RDN Segurança Form Builder, P0.4).
+    // magic bytes reais do arquivo.
     if (!matchesDeclaredImageType(buffer, mimeType)) {
       throw new BadRequestError("Arquivo não corresponde ao tipo declarado.");
     }

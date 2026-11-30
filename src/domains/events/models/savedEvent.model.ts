@@ -1,5 +1,5 @@
 import mongoose, { Model, Schema } from "mongoose";
-import { SavedEventDocument } from "@app-types/models/savedEvent.model.types";
+import { SavedEventDocument } from "@domains/events/models/savedEvent.model.types";
 
 /**
  * SavedEvent — lista pessoal de "quero encontrar isso de novo depois".

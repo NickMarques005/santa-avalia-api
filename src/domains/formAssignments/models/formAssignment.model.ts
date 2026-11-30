@@ -2,7 +2,7 @@ import { Model, Schema, model } from "mongoose";
 import {
   FormAssignmentDocument,
   IFormAssignedEvaluator,
-} from "@app-types/models/formAssignment.model.types";
+} from "@domains/formAssignments/models/formAssignment.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 
 const formAssignedEvaluatorSchema = new Schema<IFormAssignedEvaluator>(
@@ -43,7 +43,7 @@ const formAssignmentSchema = new Schema<FormAssignmentDocument>(
   { timestamps: true },
 );
 
-// Sem lifecycle plugin — delete é sempre hard-delete direto (RDN 3.4).
+// Sem lifecycle plugin — delete é sempre hard-delete direto.
 formAssignmentSchema.plugin(auditPlugin);
 
 formAssignmentSchema.index({ eventId: 1 });

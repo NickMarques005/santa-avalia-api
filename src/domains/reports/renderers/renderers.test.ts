@@ -284,6 +284,7 @@ describe("renderDocx", () => {
         expect(xml).toContain("Ranking de projetos");
         expect(xml).toContain("Faixa de nota"); // gráfico vira tabela com barra
         expect(xml).toContain("█");
+        // eslint-disable-next-line no-control-regex -- o teste procura justamente caracteres de controle inválidos no XML
         expect(xml).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
         expect(xml).toContain("com controle e  sino");
         // tabelas do ranking com cabeçalho repetido entre páginas

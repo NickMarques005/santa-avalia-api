@@ -3,17 +3,16 @@ import { NotificationService } from "@domains/notifications/services/notificatio
 import type { NotificationTrigger } from "@domains/notifications/policy/notificationPolicy";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { findUserIdsByRoles } from "@domains/users/repositories/user.repository";
-import { EVALUATION_PENDING_STATUSES } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_PENDING_STATUSES } from "@domains/evaluations/models/evaluation.model.types";
 import { findProjectAuthorsByEvent } from "@domains/projects/services/projectAuthors.service";
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
 import { formatEventDateTime } from "../helpers/eventDateFormat.helper";
 import { ENDING_SOON_LEAD_MS, toDate } from "../helpers/eventLifecyclePlan.helper";
 import { resolveEventSettings } from "../helpers/resolveEventSettings";
+import { countEvaluationsForNotifyEventCompleted, countProjectsForNotifyEventCompleted } from "../repositories/eventLifecycleNotifications.repository";
 
 /**
- * Notificações do ciclo de vida agendado (matriz D3: #7 a #13). Só decide QUEM recebe e COM QUE gatilho; os
+ * Notificações do ciclo de vida agendado. Só decide QUEM recebe e COM QUE gatilho; os
  * canais reais (in-app/push/e-mail) saem da política + preferências de cada destinatário no processador.
  * Todas são best-effort: a transição já foi persistida, então falha de aviso nunca falha (nem repete) a transição.
  */
@@ -226,8 +225,8 @@ export const notifyEventCompleted = async (
 ) => {
   const [audience, projectCount, evaluationCount] = await Promise.all([
     resolveAudience(event),
-    ProjectModel.countDocuments({ eventId: event.id }),
-    EvaluationModel.countDocuments({ eventId: event.id, status: "completed" }),
+    countProjectsForNotifyEventCompleted(event.id),
+    countEvaluationsForNotifyEventCompleted(event.id),
   ]);
   const dedupeKey = `event-completed:${event.id}:${ms(event.actualEndAt)}`;
   // `popup` marca os dois avisos de encerramento para o popup "Evento encerrado" do front (o manual sai como
@@ -322,8 +321,8 @@ export const notifyResultsPublished = async (
     resolveAudience(event),
     findProjectAuthorsByEvent(event.id),
     EvaluationsRepository.findProjectIdsWithFeedback(event.id),
-    ProjectModel.countDocuments({ eventId: event.id }),
-    EvaluationModel.countDocuments({ eventId: event.id, status: "completed" }),
+    countProjectsForNotifyEventCompleted(event.id),
+    countEvaluationsForNotifyEventCompleted(event.id),
   ]);
 
   await send(

@@ -66,7 +66,7 @@ export const EventEvaluationSettingsSchema = z
   .object({
     anonymous: z.boolean().optional(),
     feedbackVisibleToPublic: z.boolean().optional(),
-    // RDN Sessões do Evento §7 — default "free". Só editável em draft (ver
+    // Default "free". Só editável em draft (ver
     // gate em eventSettings.service.ts).
     sessionMode: z.enum(["assigned", "free"]).optional(),
     // Método de consolidação entre avaliadores — vale para todos os formulários do evento.
@@ -117,7 +117,7 @@ export const EventCollaborationSettingsSchema = z
   })
   .optional();
 
-/* Relatórios — RDN Relatórios §5.1/§7. Tema mínimo (sem ReportTheme próprio)
+/* Relatórios. Tema mínimo (sem ReportTheme próprio)
    + restrição de geração self-service por avaliador. */
 export const EventReportsSettingsSchema = z
   .object({

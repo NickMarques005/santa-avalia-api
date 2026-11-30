@@ -1,8 +1,8 @@
-import { ReportContext, ReportType } from "@app-types/models/report.model.types";
+import { ReportContext, ReportType } from "@domains/reports/models/report.model.types";
 import { ReportBlockDefinition } from "@app-types/features/report/report.types";
 
 /**
- * Catálogo fixo dos relatórios (RDN Relatórios §2): que tipos cada contexto (evento × apresentação) oferece e que
+ * Catálogo fixo dos relatórios: que tipos cada contexto (evento × apresentação) oferece e que
  * peças cada tipo tem. Nunca editável por usuário/admin. A ordem das peças é a ordem de renderização (sem
  * reordenação). Peças com `chart: true` somem em CSV (reportBlockCatalog.service). O front lê este catálogo pela API —
  * `label` é também o título da seção no documento, e `description` é o texto de ajuda na tela de geração.

@@ -1,5 +1,5 @@
 import { GeneralTemplate } from "@app-types/features/template/template.types";
-import { GroupByType, IReportAppearance, ReportFormatType, ReportContext, ReportType } from "@app-types/models/report.model.types";
+import { GroupByType, IReportAppearance, ReportFormatType, ReportContext, ReportType } from "@domains/reports/models/report.model.types";
 
 export type ReportTemplate = GeneralTemplate & {
   templateType: "report";

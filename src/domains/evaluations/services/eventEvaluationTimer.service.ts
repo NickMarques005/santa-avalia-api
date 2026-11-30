@@ -1,12 +1,11 @@
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
-import { UserModel } from "@domains/users/models/user.model";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
-import { EvaluationModel } from "../models/evaluation.model";
 import type { EvaluationTimerView } from "../utils/evaluationTimer.helper";
 import { applyEvaluationTimerAction, stopRunningEvaluationTimers, TIMER_OPEN_STATUSES, type EvaluationTimerAction } from "./evaluationTimer.service";
 import { emitEvaluationUpdate, fmt } from "./evaluation.service";
+import { findEvaluationForControlEventEvaluationTimer, findEvaluationsForEmitTimerChange, findUserForControlEventEvaluationTimer } from "../repositories/eventEvaluationTimer.repository";
 
 // Agendada (sessão ainda não começou) ainda não dá para avaliar — o cronômetro só corre quando dá para responder.
 const STARTABLE_STATUSES = TIMER_OPEN_STATUSES.filter((status) => status !== "scheduled");
@@ -29,10 +28,10 @@ export const controlEventEvaluationTimerService = async (
   }
 
   const filter = { _id: new Types.ObjectId(evaluationId), eventId: new Types.ObjectId(event.id), discarded: { $ne: true } };
-  const evaluation = await EvaluationModel.findOne(filter).select("evaluatorId status lockedAt").lean().exec();
+  const evaluation = await findEvaluationForControlEventEvaluationTimer(filter);
   if (!evaluation) throw new NotFoundError("Avaliação não encontrada.");
 
-  const user = await UserModel.findOne({ uid }).select("_id name").lean().exec();
+  const user = await findUserForControlEventEvaluationTimer(uid);
   if (!user) throw new ForbiddenError("Acesso negado.");
   const userId = String(user._id);
 
@@ -61,7 +60,7 @@ export const controlEventEvaluationTimerService = async (
 
 /** Room do evento (resumo com o cronômetro) + room pessoal do avaliador (tela de avaliar). */
 const emitTimerChange = async (eventId: string, evaluationIds: string[], actorUid: string) => {
-  const docs = await EvaluationModel.find({ _id: { $in: evaluationIds.map((id) => new Types.ObjectId(id)) } }).lean().exec();
+  const docs = await findEvaluationsForEmitTimerChange(evaluationIds);
   for (const doc of docs) emitEvaluationUpdate(eventId, "evaluation_timer_updated", String(doc._id), actorUid, fmt(doc));
 };
 

@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { FormVersionModel } from "../models/formVersion.model";
-import { IFormVersion } from "@app-types/models/formVersion.model.types";
+import { IFormVersion } from "@domains/formVersions/models/formVersion.model.types";
 
 /** Cap de checkpoints por form — mesmo número do MAX_HISTORY_SIZE do undo/redo local do frontend. */
 export const MAX_FORM_VERSIONS = 50;

@@ -1,5 +1,5 @@
 import mongoose, { Schema, Model } from "mongoose";
-import { EventActivityDocument } from "@app-types/models/eventActivity.model.types";
+import { EventActivityDocument } from "@domains/activities/models/eventActivity.model.types";
 
 const ActivityActorSchema = new Schema(
   {
@@ -50,7 +50,7 @@ const EventActivitySchema = new Schema<EventActivityDocument>(
     scope: { type: String, required: true },
     eventId: { type: Schema.Types.ObjectId, ref: "Academic_Event", required: true },
     resources: { type: EventActivityResourcesSchema, default: null },
-    // Coalescência de sessões de edição contínua (RDN) — só usados pelos
+    // Coalescência de sessões de edição contínua — só usados pelos
     // kinds incrementais; demais kinds mantêm esses campos ausentes.
     resourceKey: { type: String, default: null },
     sessionStartedAt: { type: Date, default: null },

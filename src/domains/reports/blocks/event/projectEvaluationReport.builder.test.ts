@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConsolidatedEntryDto, ConsolidatedResultDto, ProjectResultDto } from "@domains/evaluations/dtos/consolidation.dto";
-import type { IFormSection } from "@app-types/models/form.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
 import { makeEvaluatorLabeler } from "../../helpers/reportStats.helper";
 import { buildProjectReportSections, ProjectReportInput } from "./projectReport.builder";
 import { buildEvaluationReportSections, EvaluationReportInput } from "../shared/evaluationReport.builder";

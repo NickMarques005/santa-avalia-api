@@ -11,10 +11,10 @@ import { announceReportReady } from "@domains/reports/services/reportReady.servi
 import { AssetService } from "@domains/assets/services/asset.service";
 import { GenerateReportJobData } from "./generateReport.job";
 
-const EPHEMERAL_TTL_MS = 60 * 60 * 1000; // 1h (RDN §4/§6)
+const EPHEMERAL_TTL_MS = 60 * 60 * 1000; // 1h
 
 /**
- * Job `generate-report` (RDN spec técnica §5). Roda pros dois caminhos
+ * Job `generate-report`. Roda pros dois caminhos
  * (ad-hoc e scheduled) — a diferenciação de origem já aconteceu em
  * `generateReportService`, aqui só resta montar o arquivo.
  */
@@ -38,7 +38,7 @@ export const generateReportProcessor = async (job: Job<GenerateReportJobData>) =
         const aggregation = await aggregateReportData(report);
 
         // Resolve appearance CAMPO A CAMPO: o escolhido na geração (já congelado no doc) > default da origem > nenhum
-        // (RDN §7). Antes, qualquer override (ex.: só a cor) descartava o default do evento inteiro, inclusive a logo.
+        //. Antes, qualquer override (ex.: só a cor) descartava o default do evento inteiro, inclusive a logo.
         const adapter = getReportContext(reportContextOf(report));
         const originId = report[adapter.originKey];
         const eventDefault = originId ? await adapter.defaultAppearance(String(originId)) : null;
@@ -86,7 +86,7 @@ export const generateReportProcessor = async (job: Job<GenerateReportJobData>) =
         emitReportUpdate(report);
         // 1º relatório do evento ⇒ conquista "report" (best-effort: nunca lança, não pode marcar o relatório como falho).
         void checkMainTaskProgressIfPending(report.eventId ? String(report.eventId) : null, "report", null);
-        // Activity do relatório guardado + aviso #20 do gerado sozinho (D7.10) — best-effort, nunca falha a geração.
+        // Activity do relatório guardado + aviso #20 do gerado sozinho — best-effort, nunca falha a geração.
         void announceReportReady({
             id: String(report._id),
             title: report.title,

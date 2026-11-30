@@ -1,5 +1,5 @@
 import { NotificationData, NotificationType } from "@app-types/features/notification/notification.types";
-import { INotification } from "@app-types/models/notification.model.types";
+import { INotification } from "@domains/notifications/models/notification.model.types";
 import {
   NotificationTrigger,
   resolveNotificationGroup,

@@ -1,6 +1,6 @@
 import { AppUserStatus } from "@app-types/user/user.types";
 import { UserRoleType } from "@app-types/user/role.types";
-import { ProviderId, ProviderType } from "@app-types/provider/provider.types";
+import { ProviderId } from "@app-types/provider/provider.types";
 import { CompactRecentEventItem } from "@app-types/features/event/event.item.types";
 
 /** Representação completa de um usuário para o painel admin */

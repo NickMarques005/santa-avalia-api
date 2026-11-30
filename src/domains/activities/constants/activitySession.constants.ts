@@ -1,6 +1,5 @@
 /**
- * Constantes da coalescência de sessões de edição contínua (RDN
- * "Coalescência de Atividades de Edição Contínua"). Centralizadas aqui
+ * Constantes da coalescência de sessões de edição contínua. Centralizadas aqui
  * para não espalhar números mágicos pelos call sites de recordEventActivity.
  */
 

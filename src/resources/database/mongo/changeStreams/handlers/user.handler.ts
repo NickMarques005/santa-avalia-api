@@ -4,8 +4,7 @@ import {
   ChangeStreamDeleteDocument,
   ChangeStreamDocument,
 } from "mongodb";
-import { IUser } from "@app-types/models/user.model.types";
-import { getSocketIO } from "@resources/socket";
+import { IUser } from "@domains/users/models/user.model.types";
 
 export const userHandlers = {
   onInsert: async (

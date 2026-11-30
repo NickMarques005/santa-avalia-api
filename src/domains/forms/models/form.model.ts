@@ -1,5 +1,5 @@
 import { Model, Schema, model } from "mongoose";
-import { FormDocument, IFormSection } from "@app-types/models/form.model.types";
+import { FormDocument, IFormSection } from "@domains/forms/models/form.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 import { lifecyclePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
 
@@ -356,7 +356,7 @@ const formSchema = new Schema<FormDocument>(
         // Sem `default`: se tivesse default null, o campo seria persistido como
         // null em todo form, entrando no índice esparso e colidindo entre si.
         viewToken: { type: String },
-        // Denormalizado — todo usuário que já editou este form (RDN Fase O, §3).
+        // Denormalizado — todo usuário que já editou este form.
         editorIds: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
         // Revisão com o form publicado — ver IForm.revision/revisionState/revisionDraft.
         revision: { type: Number, default: 0 },

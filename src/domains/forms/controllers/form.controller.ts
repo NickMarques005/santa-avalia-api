@@ -1,12 +1,12 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleError, handleSuccess } from "@utils/handlers/response/responseHandler";
-import { FormService } from "../services/form.services";
+import { FormService } from "../services/form.service";
 import { ForbiddenError } from "@utils/errors";
 import { getFormVideoPlayback } from "../services/formVideoPlayback.service";
-import { FormTemplateService } from "@domains/templates/form/services/form-template.service";
+import { FormTemplateService } from "@domains/templates/form/services/formTemplate.service";
 import { AttachToEventsDto, BulkFormIdsDto, CreateFormDto, DuplicateFormDto, UpdateFormDto } from "../dtos/form.dto";
-import { UseFormTemplateDto } from "@domains/templates/form/dtos/form-template.dto";
+import { UseFormTemplateDto } from "@domains/templates/form/dtos/formTemplate.dto";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";
 import { parseIdsFilter } from "@utils/helpers/parse/query/parseIdsFilter.helper";
 
@@ -307,7 +307,7 @@ export const formController = {
     return handleSuccess({ res, status: 201, message: "Formulário vinculado aos eventos selecionados", data: results });
   }),
 
-  // POST /forms/:id/view-link — get-or-create do link de visualização (RDN-3M §6)
+  // POST /forms/:id/view-link — get-or-create do link de visualização
   createOrGetViewLink: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
     const uid = req.user!.uid;

@@ -10,9 +10,9 @@ import {
   revokeActiveSharesByReportIds,
   trashReportsByIds,
 } from "../repositories/adminReportManagement.repository";
-import { buildAdminReportQuery } from "../helpers/adminReportQuery.helpers";
-import { findUserIdsBySearch, mapToAdminReportItems } from "../helpers/adminReport.helpers";
-import { calcSkip, clampLimit } from "../helpers/adminUser.helpers";
+import { buildAdminReportQuery } from "../helpers/adminReportQuery.helper";
+import { findUserIdsBySearch, mapToAdminReportItems } from "../helpers/adminReport.helper";
+import { calcSkip, clampLimit } from "../helpers/adminUser.helper";
 import {
   ADMIN_REPORT_MAX_PAGE_LIMIT,
   ADMIN_REPORT_SERIES_DAYS,

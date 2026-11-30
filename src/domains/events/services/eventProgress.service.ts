@@ -6,7 +6,7 @@ import { loadLiveDashboard } from "./eventLiveDashboard.service";
 import { summarizePendingEvaluations } from "./eventLifecycleNotifications.service";
 
 /** Janela de coalescência do `event:progress` por evento. */
-export const PROGRESS_THROTTLE_MS = 2_000;
+export const EVENT_UPDATE_THROTTLE_MS = 2_000;
 
 export const buildEventProgressPayload = async (eventId: string): Promise<EventProgressPayload> => {
   const [dashboard, pending] = await Promise.all([loadLiveDashboard(eventId), summarizePendingEvaluations(eventId)]);
@@ -25,7 +25,7 @@ export const emitEventProgress = async (eventId: string): Promise<void> => {
 };
 
 const throttle = createKeyedThrottle<string>({
-  intervalMs: PROGRESS_THROTTLE_MS,
+  intervalMs: EVENT_UPDATE_THROTTLE_MS,
   run: emitEventProgress,
   // O progresso é só um aviso: a verdade está no Mongo e o cliente refaz o fetch se perder um.
   onError: (eventId, error) => console.error(`(eventProgress) Falha ao emitir o progresso do evento ${eventId}:`, error),

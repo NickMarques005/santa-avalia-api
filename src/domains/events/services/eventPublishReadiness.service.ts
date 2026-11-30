@@ -76,7 +76,7 @@ export const computePublishSchedule = (
 };
 
 /**
- * Fonte única da prontidão de publicação (Fase 1.A). O front só consome o resultado; `publishEvent`
+ * Fonte única da prontidão de publicação. O front só consome o resultado; `publishEvent`
  * reexecuta esta função e recusa com 422 se houver blocker — nunca confia numa checagem client-side.
  */
 export const computeEventReadiness = async (
@@ -178,7 +178,7 @@ export const computeEventReadiness = async (
     if (formIds.length > 0) {
       const forms = await FormRepository.findStatusesByIds(formIds);
       const statusByForm = new Map(forms.map((f) => [String(f._id), f.status]));
-      // Informativo (não bloqueia): formulário sem nota não entra no resultado/ranking do evento (Fase 4b-6).
+      // Informativo (não bloqueia): formulário sem nota não entra no resultado/ranking do evento.
       const ungradedForms = forms.filter((f) => resolveGradeMode((f as { settings?: Parameters<typeof resolveGradeMode>[0] }).settings) === "none");
       if (ungradedForms.length > 0) {
         const allUngraded = ungradedForms.length === forms.length;

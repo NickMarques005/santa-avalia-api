@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { EventMembershipModel } from "@domains/events/models/eventMembership.model";
-import { DisciplineModel } from "@domains/discipline/models/discipline.model";
+import { DisciplineModel } from "@domains/disciplines/models/discipline.model";
 
 export interface ProfileDisciplineRow {
   name: string;

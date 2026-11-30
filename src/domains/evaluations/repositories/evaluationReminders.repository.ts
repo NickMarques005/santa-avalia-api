@@ -8,7 +8,7 @@ import { FormAssignmentModel } from "@domains/formAssignments/models/formAssignm
 import type { EventSettings } from "@app-types/features/event/event.settings.types";
 
 /**
- * Consultas dos avisos de avaliação ao avaliador (Fase 4a-7). Arquivo próprio porque são varreduras do loop de
+ * Consultas dos avisos de avaliação ao avaliador. Arquivo próprio porque são varreduras do loop de
  * manutenção, não CRUD de avaliação. Toda "reivindicação" é um `updateMany` que só casa avaliações SEM o marcador
  * (ou com ele vencido): quem grava o marcador é quem envia — duas instâncias da API nunca duplicam o aviso.
  */

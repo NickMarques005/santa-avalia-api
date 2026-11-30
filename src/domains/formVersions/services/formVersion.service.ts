@@ -6,11 +6,11 @@ import {
   FormVersionDetail,
   FormVersionListItem,
 } from "@app-types/features/formVersion/formVersion.types";
-import { IFormHeader, IFormSection, IFormSettings } from "@app-types/models/form.model.types";
+import { IFormHeader, IFormSection, IFormSettings } from "@domains/forms/models/form.model.types";
 import { BadRequestError, NotFoundError } from "@utils/errors";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import createEntityFormatter from "@utils/helpers/format/entityFormatter.helper";
-import { FormService } from "@domains/forms/services/form.services";
+import { FormService } from "@domains/forms/services/form.service";
 import * as userRepo from "@domains/users/repositories/user.repository";
 import { AssetService } from "@domains/assets/services/asset.service";
 import { extractImageIdsFromDocument } from "@domains/assets/helpers/extractImageIdsFromDocument.helper";
@@ -93,7 +93,7 @@ type VersionCreationDecision =
 /**
  * Decide se vale a pena persistir um novo checkpoint — espelha e IMPÕE no
  * servidor o que hoje só existe como debounce/dedupe em memória no client
- * (RDN Segurança Form Builder, P0.3 + P1.5). `latest` é a última versão do
+ *. `latest` é a última versão do
  * mesmo form, se existir.
  */
 const decideVersionCreation = (latest: any | null, input: CreateFormVersionInput): VersionCreationDecision => {
@@ -285,8 +285,7 @@ export const getFormVersionByIdService = async (
 };
 
 /**
- * Só `type:"single"` — forms `event` persistem estrutura via Y.Doc (RDN de
- * Colaboração) e o frontend já restaura sozinho via transação Yjs; um
+ * Só `type:"single"` — forms `event` persistem estrutura via Y.Doc e o frontend já restaura sozinho via transação Yjs; um
  * endpoint REST de restore não teria como aplicar a mudança nesse caminho.
  */
 export const restoreFormVersionService = async (

@@ -11,10 +11,10 @@ import { resolveEventDisplayMaxScore } from "../utils/consolidation/consolidatio
 import { resolveGradeMode, resolveMaxScore } from "../utils/scoring/gradeMode.helper";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { UserModel } from "@domains/users/models/user.model";
-import type { IProjectResult } from "@app-types/models/projectResult.model.types";
+import type { IProjectResult } from "@domains/evaluations/models/projectResult.model.types";
 
 /**
- * Consultas da consolidação (Fase 4b). Arquivo próprio — como `evaluationReminders.repository.ts` — porque lê várias
+ * Consultas da consolidação. Arquivo próprio — como `evaluationReminders.repository.ts` — porque lê várias
  * collections para montar o resultado e não é CRUD de avaliação.
  */
 
@@ -69,9 +69,9 @@ export interface ConsolidationEventRow {
     status: string;
     method: "simpleMean" | "weightedMean";
     outlierThresholdPoints: number | null;
-    /** Quando os resultados foram congelados no encerramento (Fase 5); `null` = ainda não. */
+    /** Quando os resultados foram congelados no encerramento; `null` = ainda não. */
     rankFrozenAt: Date | null;
-    /** Resultados publicados pelo organizador (Fase 6); ausente/`null` = não. */
+    /** Resultados publicados pelo organizador; ausente/`null` = não. */
     resultsPublishedAt?: Date | null;
     /** Escala da nota final de TODOS os projetos do evento (`resolveEventDisplayMaxScore`). */
     displayMaxScore: number;
@@ -161,7 +161,7 @@ export const findEvaluatorNames = async (evaluatorKeys: string[]): Promise<Map<s
 /**
  * Filtro do universo do ranking/relatórios: projeto não excluído nem arquivado que está publicado OU foi retirado do
  * evento em andamento (emergência) com ao menos 1 avaliação válida — o trabalho concluído segue contando até o
- * projeto ser arquivado (PLANO_TRAVAS_RECURSOS_EVENTO). Fonte única: não repetir `isPublished: true` nas consultas.
+ * projeto ser arquivado. Fonte única: não repetir `isPublished: true` nas consultas.
  */
 export const buildRankableProjectsQuery = async (eventId: string) => {
     const withGrades = await findProjectIdsWithGradedEvaluations(eventId);
@@ -272,7 +272,7 @@ export const setProjectTotalGrade = async (projectId: string, totalGrade: number
 };
 
 /**
- * Snapshot do encerramento (Fase 5): a nota de cada projeto naquele instante vira `closing*` e o contador de revisões
+ * Snapshot do encerramento: a nota de cada projeto naquele instante vira `closing*` e o contador de revisões
  * zera. Update por pipeline — copia o valor JÁ gravado, sem ler/escrever linha a linha. Idempotente.
  */
 export const snapshotClosingResults = async (eventId: string): Promise<void> => {
@@ -293,6 +293,8 @@ export const claimRankFreeze = async (eventId: string, now: Date): Promise<boole
     ).exec();
     return !!claimed;
 };
+
+export const deleteProjectResultsByEvent = (eventId: Types.ObjectId) => ProjectResultModel.deleteMany({ eventId }).exec();
 
 export const ProjectResultRepository = {
     findCompletedEvaluationsByAssignments,

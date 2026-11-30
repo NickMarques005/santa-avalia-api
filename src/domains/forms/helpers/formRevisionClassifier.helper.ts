@@ -1,5 +1,5 @@
 /**
- * Revisão do formulário com o evento em andamento (PLANO_REVISAO_FORM_EM_ANDAMENTO, R2) — decisão PURA, sem Mongo.
+ * Revisão do formulário com o evento em andamento — decisão PURA, sem Mongo.
  * Compara a versão publicada com o rascunho (casando por id de seção/questão/opção) contra o uso real das respostas
  * e devolve: o que mudou (prévia), o que é proibido (bloqueios) e o que a publicação precisa fazer (questões novas,
  * removidas com resposta, renotar). É a fonte única da prévia (`GET …/revision/diff`) e da publicação.
@@ -17,8 +17,8 @@ import type {
     IFormScoringConfig,
     IFormSection,
     IFormSettings,
-} from "@app-types/models/form.model.types";
-import type { EvaluationStatus, IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+} from "@domains/forms/models/form.model.types";
+import type { EvaluationStatus, IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
 import { isEmptyAnswer, OTHER_OPTION_ID, toOptionId } from "@domains/evaluations/utils/answerValidation.helper";
 import { resolveGradeMode, resolveMaxScore } from "@domains/evaluations/utils/scoring/gradeMode.helper";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";

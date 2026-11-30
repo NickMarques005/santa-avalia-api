@@ -1,11 +1,11 @@
-import { ReportDocument } from "@app-types/models/report.model.types";
+import { ReportDocument } from "@domains/reports/models/report.model.types";
 import { BadRequestError } from "@utils/errors";
 import { ReportContent } from "../documents/reportDocument.types";
 import { getReportTypeDefinition } from "../constants/reportCatalog.constants";
 import { getReportContext, reportContextOf } from "../contexts";
 
 /**
- * Monta o CONTEÚDO do relatório (seções já em PT-BR, só os blocos pedidos — D7.3). A agregação de cada tipo mora no
+ * Monta o CONTEÚDO do relatório (seções já em PT-BR, só os blocos pedidos). A agregação de cada tipo mora no
  * adaptador do contexto (evento × apresentação). Nunca lança "pendente": bloco sem dado vira seção "Sem dados"/"Não se
  * aplica". Falha real (origem/projeto sumiu) lança e o processor marca o relatório como `failed` com a mensagem.
  */

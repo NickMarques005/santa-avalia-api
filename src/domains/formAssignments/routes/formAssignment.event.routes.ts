@@ -7,7 +7,7 @@ import { requireEventNotFinished } from "@middlewares/requireEventPhase.middlewa
 /** Mounted em /events/:eventId/form-assignments. */
 const formAssignmentEventRouter = Router({ mergeParams: true });
 
-// Leitura: qualquer membro autenticado (RDN Sessões do Evento, checklist #1).
+// Leitura: qualquer membro autenticado.
 formAssignmentEventRouter.get("/", formAssignmentEventController.listFormAssignmentsForEvent);
 formAssignmentEventRouter.get("/:id/session", formAssignmentEventController.getSessionForFormAssignment);
 formAssignmentEventRouter.get("/:id", formAssignmentEventController.getFormAssignmentDetail);

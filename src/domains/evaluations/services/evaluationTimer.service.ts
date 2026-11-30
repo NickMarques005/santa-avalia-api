@@ -1,8 +1,8 @@
 import { Types, type FilterQuery } from "mongoose";
-import { EvaluationModel } from "../models/evaluation.model";
 import { toEvaluationTimerView, type EvaluationTimerView } from "../utils/evaluationTimer.helper";
-import type { EvaluationDocument } from "@app-types/models/evaluation.model.types";
+import type { EvaluationDocument } from "@domains/evaluations/models/evaluation.model.types";
 import { stopRunningTimersWhere } from "../repositories/evaluations.repository";
+import { findEvaluationForApplyEvaluationTimerAction, findEvaluationsForStopRunningEvaluationTimers, findEvaluationsForStopRunningEvaluationTimers2, updateEvaluationForApplyEvaluationTimerAction, updateEvaluationForApplyEvaluationTimerAction2, updateEvaluationForApplyEvaluationTimerAction3 } from "../repositories/evaluationTimer.repository";
 
 /**
  * Núcleo do cronômetro de uma avaliação (evento: "Tempo por avaliação"; apresentação: "Tempo por projeto"). Quem chama
@@ -45,15 +45,13 @@ export const applyEvaluationTimerAction = async (
   const stamp = actorStamp(actor.userId, actor.name);
   if (action === "start") {
     // Já rodando: nada a fazer.
-    await EvaluationModel.updateOne({ ...filter, $or: [{ timer: null }, { "timer.runningSince": null }] }, [
-      { $set: { timer: { runningSince: "$$NOW", accumulatedMs: { $ifNull: ["$timer.accumulatedMs", 0] }, ...stamp } } },
-    ]).exec();
+    await updateEvaluationForApplyEvaluationTimerAction(filter, stamp);
   } else if (action === "pause") {
-    await EvaluationModel.updateOne({ ...filter, "timer.runningSince": { $ne: null } }, stopUpdate(stamp)).exec();
+    await updateEvaluationForApplyEvaluationTimerAction2(filter, stopUpdate(stamp));
   } else {
-    await EvaluationModel.updateOne(filter, [{ $set: { timer: { runningSince: null, accumulatedMs: 0, ...stamp } } }]).exec();
+    await updateEvaluationForApplyEvaluationTimerAction3(filter, stamp);
   }
-  const updated = await EvaluationModel.findOne(filter).select("timer").lean().exec();
+  const updated = await findEvaluationForApplyEvaluationTimerAction(filter);
   return updated ? toEvaluationTimerView(updated.timer) : null;
 };
 
@@ -64,11 +62,11 @@ export const applyEvaluationTimerAction = async (
 export const stopRunningEvaluationTimers = async (
   filter: FilterQuery<EvaluationDocument>,
 ): Promise<Array<{ evaluationId: string; projectId: string; evaluatorId: string | null; timer: EvaluationTimerView | null }>> => {
-  const running = await EvaluationModel.find({ ...filter, "timer.runningSince": { $ne: null } }).select("_id").lean().exec();
+  const running = await findEvaluationsForStopRunningEvaluationTimers(filter);
   if (running.length === 0) return [];
   const ids = running.map((row) => row._id);
   await stopRunningTimersWhere({ _id: { $in: ids } });
-  const stopped = await EvaluationModel.find({ _id: { $in: ids } }).select("projectId evaluatorId timer").lean().exec();
+  const stopped = await findEvaluationsForStopRunningEvaluationTimers2(ids);
   return stopped.map((row) => ({
     evaluationId: String(row._id),
     projectId: String(row.projectId),

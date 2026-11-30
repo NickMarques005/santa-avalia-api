@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { NotFoundError } from "@utils/errors";
 import { accentInsensitiveRegex } from "@utils/helpers/search/accentInsensitiveRegex.helper";
-import * as disciplineRepo from "@domains/discipline/repositories/discipline.repository";
+import * as disciplineRepo from "@domains/disciplines/repositories/discipline.repository";
 import {
   ListPublicEventCollaboratorsQuery,
   ListPublicEventDisciplinesQuery,
@@ -50,7 +50,7 @@ import {
 const EVENT_NOT_FOUND = "Evento não encontrado.";
 
 /** Tamanhos dos recortes da landing (`/eventos`): hero, carrossel de próximos e grid de recentes. */
-const LANDING_IN_PROGRESS_LIMIT = 10;
+const LANDING_ONGOING_LIMIT = 10;
 const LANDING_UPCOMING_LIMIT = 12;
 const LANDING_RECENT_LIMIT = 16;
 
@@ -122,7 +122,7 @@ export async function getPublicEventsLandingService(
     });
 
   const [inProgress, upcoming, recent] = await Promise.all([
-    fetchSlice("in_progress", "eventDate", LANDING_IN_PROGRESS_LIMIT),
+    fetchSlice("in_progress", "eventDate", LANDING_ONGOING_LIMIT),
     fetchSlice("upcoming", "eventDate", LANDING_UPCOMING_LIMIT),
     fetchSlice("completed", "dateDesc", LANDING_RECENT_LIMIT),
   ]);

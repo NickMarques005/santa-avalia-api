@@ -1,5 +1,5 @@
-import type { IFormQuestion } from "@app-types/models/form.model.types";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import type { IFormQuestion } from "@domains/forms/models/form.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
 
 export const NO_ANSWER_TEXT = "(sem resposta)";
 

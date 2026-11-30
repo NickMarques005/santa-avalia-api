@@ -1,6 +1,6 @@
 import { GeneralTemplate } from "@app-types/features/template/template.types";
 import { FormSection, FormSettings, FormTheme } from "../form/form.types";
-import { IFormHeader } from "@app-types/models/form.model.types";
+import { IFormHeader } from "@domains/forms/models/form.model.types";
 
 export type FormTemplate = GeneralTemplate & {
   templateType: "form";

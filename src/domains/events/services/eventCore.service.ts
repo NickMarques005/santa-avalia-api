@@ -6,8 +6,8 @@ import { TEMP_FOLDER } from "@app-types/storage/storagePaths.types";
 import { Types } from "mongoose";
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
 import { AcademicEvent } from "@app-types/features/event/event.types";
-import { AcademicEventDocument } from "@app-types/models/event.model.types";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import { AcademicEventDocument } from "@domains/events/models/event.model.types";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import generateEventSlug, {
   extractSlugHash,
 } from "@utils/helpers/generate/generateResourceSlug.helper";

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Limpeza ao sair/ser removido do evento (Fase 4a-5), com repositórios SUBSTITUÍDOS: prova o que é apagado, o que é
+ * Limpeza ao sair/ser removido do evento, com repositórios SUBSTITUÍDOS: prova o que é apagado, o que é
  * preservado (concluídas e o peso delas), a ordem (avaliações antes dos vínculos) e que falha nunca propaga.
  */
 

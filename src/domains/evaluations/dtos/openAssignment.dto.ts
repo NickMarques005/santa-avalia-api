@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Evaluation } from "@app-types/features/evaluation/evaluation.types";
-import type { EvaluationLockReason, EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import type { EvaluationLockReason, EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import type { EvaluationTimerView } from "../utils/evaluationTimer.helper";
 
 /**

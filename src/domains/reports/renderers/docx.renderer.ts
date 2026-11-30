@@ -30,8 +30,8 @@ import {
 import { allocateColumnWidths, measureColumns, needsLandscape, splitTableColumns } from "../helpers/reportColumnLayout.helper";
 
 /**
- * Word (.docx) com a lib `docx` — mesma `ReportContent` dos outros formatos (D7.8). A página é A4 retrato com margens de
- * 2 cm (17 cm úteis) — paisagem (25,7 cm) quando alguma tabela tem muitas colunas; gráficos viram tabela com barra de blocos (`█`), já que não há rasterizador para embutir imagem (D7.7).
+ * Word (.docx) com a lib `docx` — mesma `ReportContent` dos outros formatos. A página é A4 retrato com margens de
+ * 2 cm (17 cm úteis) — paisagem (25,7 cm) quando alguma tabela tem muitas colunas; gráficos viram tabela com barra de blocos (`█`), já que não há rasterizador para embutir imagem.
  */
 
 const PORTRAIT_WIDTH_DXA = 9638; // 17 cm em twips (A4 retrato, margens de 2 cm)

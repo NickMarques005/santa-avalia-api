@@ -1,17 +1,13 @@
 import { BadRequestError, ForbiddenError, NotFoundError } from "@utils/errors";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { withFormSnapshotUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
-import { FormModel } from "@domains/forms/models/form.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
 import { ProjectSessionAssignmentRepository } from "@domains/eventSessions/repositories/projectSessionAssignment.repository";
 import { EventSessionRepository } from "@domains/eventSessions/repositories/eventSession.repository";
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import type { Evaluation } from "@app-types/features/evaluation/evaluation.types";
-import { UserModel } from "@domains/users/models/user.model";
-import { PresentationProjectModel } from "@domains/presentations/models/presentation-project.model";
 import {
     canRevisePresentationEvaluation,
     getPresentationEvaluationBlock,
@@ -20,8 +16,7 @@ import {
 } from "@domains/presentations/helpers/presentationEvaluationAccess.helper";
 import { loadPresentationForActor } from "@domains/presentations/helpers/presentationAccess.helper";
 import { toEvaluationTimerView } from "@domains/evaluations/utils/evaluationTimer.helper";
-import type { IEvaluationTimer } from "@app-types/models/evaluation.model.types";
-import { EvaluationModel } from "../models/evaluation.model";
+import type { IEvaluationTimer } from "@domains/evaluations/models/evaluation.model.types";
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import { deriveEvaluationStatus, evaluateAvailability, type SessionWindow } from "../utils/evaluationAvailability.helper";
 import { resolveEvaluationEditBlock } from "../utils/evaluationEditAccess.helper";
@@ -35,6 +30,7 @@ import {
     buildOccurrence,
     buildTeamMembers,
 } from "../utils/evaluationDetail.helper";
+import { findEvaluationsForPresentationEvaluationDetail, findFormForPresentationEvaluationDetail, findPresentationProjectForPresentationEvaluationDetail, findProjectForEvaluationDetail, findUsersForPresentationEvaluationDetail } from "../repositories/evaluationDetail.repository";
 
 const fmt = <T = unknown>(doc: unknown): T => formatEntityId(doc, { removeV: true, dateToIso: true, deep: true }) as T;
 
@@ -70,16 +66,14 @@ const getPresentationEvaluationDetail = async (found: FoundEvaluation, requester
             : ("needs_submission" as const);
 
     const [form, project, pairEvaluations] = await Promise.all([
-        FormModel.findById(found.formId).lean(),
-        PresentationProjectModel.findById(found.projectId).select("name description image.url groupMembers").lean(),
-        EvaluationModel.find({ formAssignmentId: found.formAssignmentId }).select("evaluatorId status discarded").lean(),
+        findFormForPresentationEvaluationDetail(found.formId),
+        findPresentationProjectForPresentationEvaluationDetail(found.projectId),
+        findEvaluationsForPresentationEvaluationDetail(found.formAssignmentId),
     ]);
     if (!form) throw new NotFoundError("Formulário desta avaliação não foi encontrado.");
     if (!project) throw new NotFoundError("Projeto desta avaliação não foi encontrado.");
 
-    const evaluators = await UserModel.find({ _id: { $in: pairEvaluations.map((row) => row.evaluatorId) } })
-        .select("name avatar role")
-        .lean();
+    const evaluators = await findUsersForPresentationEvaluationDetail(pairEvaluations);
     const { formAssignment, assignedEvaluators } = buildAssignmentView(
         {
             id: found.formAssignmentId,
@@ -177,7 +171,7 @@ const PROJECT_FIELDS = "name description image.url eventId disciplineIds isPubli
  * se não, por quê — a mesma decisão do autosave/submit) e `availability` (janela da sessão).
  *
  * Quem pede: o próprio avaliador (vê só a PRÓPRIA entrada no vínculo, sem pesos nem o motivo de um descarte) ou quem
- * gerencia avaliações do evento (vê tudo). Só avaliação de EVENTO; apresentação é a Fase C.
+ * gerencia avaliações do evento (vê tudo). Só avaliação de EVENTO.
  */
 export const getEvaluationDetailService = async (id: string, requesterUid: string) => {
     const found = await EvaluationsRepository.findEvaluationById(id);
@@ -195,8 +189,8 @@ export const getEvaluationDetailService = async (id: string, requesterUid: strin
 
     const formAssignmentId = String(found.formAssignmentId);
     const [form, project, assignment, sessionAssignment, assignmentEvaluations] = await Promise.all([
-        FormModel.findById(found.formId).lean(),
-        ProjectModel.findById(found.projectId).select(PROJECT_FIELDS).lean(),
+        findFormForPresentationEvaluationDetail(found.formId),
+        findProjectForEvaluationDetail(found.projectId, PROJECT_FIELDS),
         FormAssignmentRepository.findById(formAssignmentId),
         ProjectSessionAssignmentRepository.findByFormAssignmentId(formAssignmentId),
         EvaluationsRepository.findStatusesByFormAssignment(formAssignmentId),

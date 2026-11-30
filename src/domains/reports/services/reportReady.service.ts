@@ -1,11 +1,11 @@
 import { NotificationService } from "@domains/notifications/services/notification.service";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
 import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
-import { UserModel } from "@domains/users/models/user.model";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
+import { findUserForAnnounceReportReady } from "../repositories/reportReady.repository";
 
 /**
- * O que acontece quando um relatório fica pronto (Fase 7, D7.10) — tudo best-effort: o arquivo já está no storage e o
+ * O que acontece quando um relatório fica pronto — tudo best-effort: o arquivo já está no storage e o
  * documento já foi salvo, então falha de aviso nunca marca o relatório como `failed` nem repete a geração.
  *
  *  - activity "report-generated": só relatório que fica guardado (`persisted`) — o efêmero (1 h) é só "baixar e sair";
@@ -39,7 +39,7 @@ export const announceReportReady = async (report: ReportReadySource): Promise<vo
 
     if (eventId && report.status === "persisted") {
         try {
-            const owner = ownerId ? await UserModel.findById(ownerId).select("name username avatar").lean().exec() : null;
+            const owner = ownerId ? await findUserForAnnounceReportReady(ownerId) : null;
             await recordEventActivity({
                 eventId,
                 kind: "report-generated",

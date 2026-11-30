@@ -21,7 +21,7 @@ export interface EventInfoUpdatedSocketPayload {
 }
 
 /**
- * Contrato único de subtypes de ciclo de vida (Fase 1.B do plano do ciclo de vida) — o front
+ * Contrato único de subtypes de ciclo de vida — o front
  * espelha esta lista em `event.update.types.ts`. `started`/`closed` (encerrado) já são emitidos pelo
  * processador do agendador; `completed` (concluído: encerrado + tarefas principais 100%) é a promoção automática; `cancelled`/`extended`/`rescheduled` ficam declarados para os
  * controles manuais das Fases 2–3 (o contrato não muda de novo).
@@ -106,8 +106,8 @@ export interface EventMemberSocketPayload {
 
 /**
  * `kind: "resource"` cobre CRUD (e ciclo de vida) de projetos, disciplinas,
- * formulários, form-assignments e sessões do evento — Tarefa 3 / RDN
- * Sessões do Evento. Publicação de recurso usa o mesmo kind com sub-tipo
+ * formulários, form-assignments e sessões do evento.
+ * Publicação de recurso usa o mesmo kind com sub-tipo
  * próprio (não é "lifecycle", que é reservado para status do evento em si).
  */
 export type EventResourceType =
@@ -130,7 +130,7 @@ export type EventResourceSubType =
   | "form_unpublished"
   | "form_archived"
   | "form_restored"
-  // Revisão do form publicado (PLANO_REVISAO_FORM_EM_ANDAMENTO).
+  // Revisão do form publicado.
   | "form_revision_opened"
   | "form_revision_draft_updated"
   | "form_revision_discarded"

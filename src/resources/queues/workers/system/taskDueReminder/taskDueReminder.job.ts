@@ -8,7 +8,7 @@ export type TaskDueJobData = { taskId: string };
 let queue: Queue | null = null;
 
 /**
- * Fila do lembrete de prazo de Task (RDN de Tasks) — job delayed único,
+ * Fila do lembrete de prazo de Task — job delayed único,
  * disparado em `dueDate`, com `jobId` determinístico para permitir
  * reagendar/cancelar (mesmo padrão de eventScheduleLifecycle.job.ts).
  */

@@ -1,4 +1,4 @@
-import { AppRoles, UserRoleType } from "@app-types/user/role.types";
+import { AppRoles } from "@app-types/user/role.types";
 
 export const EVENT_STATUSES = [
   "draft",

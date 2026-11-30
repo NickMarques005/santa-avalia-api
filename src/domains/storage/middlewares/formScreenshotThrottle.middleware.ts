@@ -5,8 +5,7 @@ import { handleError } from "@utils/handlers/response/responseHandler";
 
 /**
  * Throttle dedicado pro contexto `form-screenshot` — captura "automática"
- * do client, nunca deveria vir em rajada de um usuário legítimo (RDN
- * Segurança Form Builder, P0.2). O `apiRateLimitMiddleware` genérico (60
+ * do client, nunca deveria vir em rajada de um usuário legítimo. O `apiRateLimitMiddleware` genérico (60
  * escritas/min) já cobre flood geral de `storage/upload`; este middleware
  * fecha o buraco específico de "recriar o mesmo screenshot em loop".
  *

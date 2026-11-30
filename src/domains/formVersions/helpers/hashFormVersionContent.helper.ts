@@ -28,7 +28,7 @@ type VersionContentInput = {
 
 /**
  * Hash do conteúdo "visível" de uma versão — usado pro dedupe no create
- * (RDN Segurança Form Builder, P1.5). Não inclui `title`/`trigger`/metadados:
+ *. Não inclui `title`/`trigger`/metadados:
  * só o que de fato muda a experiência do form.
  */
 export const hashFormVersionContent = (content: VersionContentInput): string => {

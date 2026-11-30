@@ -1,4 +1,4 @@
-import { EVALUATION_TERMINAL_STATUSES, type EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_TERMINAL_STATUSES, type EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 
 export interface EvaluationEditState {
     status: EvaluationStatus;
@@ -17,7 +17,7 @@ const TERMINAL_MESSAGE: Partial<Record<EvaluationStatus, string>> = {
 };
 
 /**
- * Guarda de ESTADO da avaliação sobre autosave/submit (Fase 4a-1): avaliação em status terminal ou descartada
+ * Guarda de ESTADO da avaliação sobre autosave/submit: avaliação em status terminal ou descartada
  * é imutável para o avaliador — reabrir é uma ação do organizador (`unlock`), que devolve o status para
  * `in_progress`. Vem depois da guarda de evento (a causa real de "evento encerrado" é mais útil) e antes do
  * bloqueio manual. `null` = o estado permite editar.

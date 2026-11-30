@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EVALUATION_STATUSES, EVALUATION_TERMINAL_STATUSES, type EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_STATUSES, EVALUATION_TERMINAL_STATUSES, type EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { decideDiscard, decideLock, decideNoShow, decideRestore, decideUnlock } from "./evaluationTransition.helper";
 
 describe("decideDiscard / decideRestore", () => {

@@ -1,5 +1,5 @@
 import { ConflictError } from "@utils/errors";
-import type { IFormSettings } from "@app-types/models/form.model.types";
+import type { IFormSettings } from "@domains/forms/models/form.model.types";
 
 /**
  * Estrutura (seções, perguntas, pontuação) só é editável enquanto o form está

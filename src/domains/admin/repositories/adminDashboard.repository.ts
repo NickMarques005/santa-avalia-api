@@ -4,11 +4,11 @@ import { AcademicEventModel } from "@domains/events/models/event.model";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { FormModel } from "@domains/forms/models/form.model";
 import { PresentationModel } from "@domains/presentations/models/presentation.model";
-import { PresentationProjectModel } from "@domains/presentations/models/presentation-project.model";
+import { PresentationProjectModel } from "@domains/presentations/models/presentationProject.model";
 import { ReportModel } from "@domains/reports/models/report.model";
 import { AppLogModel } from "@domains/logs/models/appLog.model";
 import { UsageHourlyModel } from "../models/usageHourly.model";
-import type { DashboardRange } from "../helpers/adminDashboard.helpers";
+import type { DashboardRange } from "../helpers/adminDashboard.helper";
 
 const DAY_MS = 24 * 3_600_000;
 const ACTIVE_EVENT = { isDeleted: { $ne: true }, isArchived: { $ne: true }, isPublished: true };

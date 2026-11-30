@@ -1,11 +1,11 @@
 import { ProjectStatus } from "@app-types/features/project/project.types";
-import { AcademicEventModel } from "@domains/events/models/event.model";
 import { tallyProjectEvaluations } from "@domains/events/helpers/eventLiveProjects.helper";
 import { evaluationByKey, LiveRawFormAssignment } from "@domains/events/helpers/eventLiveEvaluations.helper";
 import { toEvaluationSummary, toRawFormAssignment } from "@domains/events/services/eventLiveEvaluations.service";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
 import { isEventClosedStatus, resolveProjectStatus } from "../helpers/projectStatus.helper";
+import { findEventForProjectStatusResolver } from "../repositories/projectStatus.repository";
 
 /**
  * Prepara a leitura da situação (`ProjectStatus`) dos projetos de um evento: carrega vínculos e avaliações do evento
@@ -13,7 +13,7 @@ import { isEventClosedStatus, resolveProjectStatus } from "../helpers/projectSta
  */
 export const loadProjectStatusResolver = async (eventId: string): Promise<(projectId: string) => ProjectStatus> => {
   const [event, assignmentDocs, evaluationDocs] = await Promise.all([
-    AcademicEventModel.findById(eventId).select("status").lean().exec(),
+    findEventForProjectStatusResolver(eventId),
     FormAssignmentRepository.findRawByEvent(eventId),
     EvaluationsRepository.findSummariesByEvent(eventId),
   ]);

@@ -22,7 +22,7 @@ vi.mock("@domains/events/repositories/eventListing.repository", () => ({
 vi.mock("@domains/events/repositories/eventMembers.repository", () => ({ findEventIdsForMember: mocks.memberEventIds }));
 vi.mock("@domains/events/repositories/eventCore.repository", () => ({ findEventNamesByIds: mocks.eventNames }));
 vi.mock("@domains/projects/repositories/project.repository", () => ({ ProjectRepository: { findPaged: mocks.projects } }));
-vi.mock("@domains/forms/services/form.services", () => ({ listFormsService: mocks.forms }));
+vi.mock("@domains/forms/services/form.service", () => ({ listFormsService: mocks.forms }));
 vi.mock("@domains/reports/services/reportStatus.service", () => ({ listReportsService: mocks.reports }));
 
 import { searchService } from "./search.service";

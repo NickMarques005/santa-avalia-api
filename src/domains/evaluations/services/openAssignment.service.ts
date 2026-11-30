@@ -1,18 +1,15 @@
 import { Types } from "mongoose";
 import { ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
-import { EVALUATION_PENDING_STATUSES } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_PENDING_STATUSES } from "@domains/evaluations/models/evaluation.model.types";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
-import type { IFormAssignedEvaluator } from "@app-types/models/formAssignment.model.types";
+import type { IFormAssignedEvaluator } from "@domains/formAssignments/models/formAssignment.model.types";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
 import { ProjectSessionAssignmentRepository } from "@domains/eventSessions/repositories/projectSessionAssignment.repository";
 import { EventSessionRepository } from "@domains/eventSessions/repositories/eventSession.repository";
-import { FormModel } from "@domains/forms/models/form.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
-import { EvaluationModel } from "../models/evaluation.model";
 import { toEvaluationTimerView } from "../utils/evaluationTimer.helper";
-import type { IEvaluationTimer } from "@app-types/models/evaluation.model.types";
+import type { IEvaluationTimer } from "@domains/evaluations/models/evaluation.model.types";
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import * as userRepo from "@domains/users/repositories/user.repository";
 import { buildActivityActor } from "@domains/activities/helpers/buildActivityActor.helper";
@@ -39,6 +36,7 @@ import type {
     OpenAssignmentProjectDto,
     OpenAssignmentsDto,
 } from "../dtos/openAssignment.dto";
+import { deleteEvaluationForReleaseClaim, findEvaluationForClaimEvaluation, findEvaluationForReleaseClaim, findEvaluationsForOpenAssignments, findEvaluationsForOpenAssignments2, findFormForClaimEvaluation, findFormForSetOpenAssignmentsClosed, findFormsForOpenAssignments, findProjectForClaimEvaluation, findProjectForSetOpenAssignmentsClosed, findProjectsForOpenAssignments } from "../repositories/openAssignment.repository";
 
 /**
  * Vínculo "Aberto": quem tem `canGrade` cria a PRÓPRIA avaliação de um vínculo form×projeto. A elegibilidade vive em
@@ -70,12 +68,12 @@ export const claimEvaluationService = async (opts: {
         throw new NotFoundError("Vínculo formulário×projeto não encontrado neste evento.");
     }
 
-    const existing = await EvaluationModel.findOne({ formAssignmentId, evaluatorId: member.id }).lean();
+    const existing = await findEvaluationForClaimEvaluation(formAssignmentId, member.id);
     if (existing) return { evaluation: fmt(existing), created: false };
 
     const [project, form] = await Promise.all([
-        ProjectModel.findOne({ _id: assignment.projectId, eventId, isDeleted: false }).select("name isPublished groupMembers").lean(),
-        FormModel.findOne({ _id: assignment.formId, isDeleted: false }).select("status").lean(),
+        findProjectForClaimEvaluation(assignment.projectId, eventId),
+        findFormForClaimEvaluation(assignment.formId),
     ]);
     if (!project || !form) throw new NotFoundError("Projeto ou formulário do vínculo não encontrado.");
 
@@ -151,7 +149,7 @@ export const claimEvaluationService = async (opts: {
         created = await EvaluationsRepository.createEvaluation({ ...payload, createdBy: await resolveUserObjectId(uid) });
     } catch (err: any) {
         if (err?.code === 11000) {
-            const duplicate = await EvaluationModel.findOne({ formAssignmentId, evaluatorId: member.id }).lean();
+            const duplicate = await findEvaluationForClaimEvaluation(formAssignmentId, member.id);
             if (duplicate) return { evaluation: fmt(duplicate), created: false };
         }
         // Sem avaliação não pode sobrar o avaliador na lista (apareceria no live como "sem iniciar" para sempre).
@@ -239,26 +237,12 @@ export const listOpenAssignmentsService = async (opts: { event: ClaimEvent; uid:
 
     const assignmentIds = assignments.map((a) => String(a._id));
     const [projects, forms, mine, availability, conflicts, completedByOthers] = await Promise.all([
-        ProjectModel.find({ _id: { $in: [...new Set(assignments.map((a) => String(a.projectId)))] }, isPublished: true, isDeleted: false })
-            .select("name image.url")
-            .lean(),
-        FormModel.find({ _id: { $in: [...new Set(assignments.map((a) => String(a.formId)))] }, status: "published", isDeleted: false })
-            .select("title")
-            .lean(),
-        EvaluationModel.find({ formAssignmentId: { $in: assignmentIds }, evaluatorId: member.id })
-            .select("formAssignmentId status lockedAt lockReason startedLate discarded timer")
-            .lean(),
+        findProjectsForOpenAssignments(assignments),
+        findFormsForOpenAssignments(assignments),
+        findEvaluationsForOpenAssignments(assignmentIds, member.id),
         loadAvailabilityContext(assignmentIds),
         loadConflictedPairs(assignments.map((a) => ({ projectId: a.projectId, gradedEvaluators: [{ userId: member.id }] }))),
-        EvaluationModel.find({
-            formAssignmentId: { $in: assignmentIds },
-            evaluatorId: { $ne: member.id },
-            status: "completed",
-            discarded: { $ne: true },
-        })
-            .select("formAssignmentId evaluatorId")
-            .sort({ submittedAt: -1 })
-            .lean(),
+        findEvaluationsForOpenAssignments2(assignmentIds, member.id),
     ]);
 
     // "Já avaliaram": total por vínculo + avatares dos 5 mais recentes (externo sem conta só entra no total).
@@ -348,16 +332,14 @@ export const releaseClaimService = async (opts: { event: ClaimEvent; formAssignm
         throw new ConflictError("Só dá para desistir de um vínculo aberto — fale com a organização.", "ASSIGNMENT_NOT_OPEN");
     }
 
-    const evaluation = await EvaluationModel.findOne({ formAssignmentId, evaluatorId: member.id, invite: null })
-        .select("status")
-        .lean();
+    const evaluation = await findEvaluationForReleaseClaim(formAssignmentId, member.id);
     if (!evaluation) throw new NotFoundError("Você não tem avaliação neste vínculo.");
 
     const startedMessage = "Você já começou a responder — a avaliação fica registrada e não dá mais para desistir da vaga.";
     if (!EVALUATION_PENDING_STATUSES.includes(evaluation.status)) throw new ConflictError(startedMessage, "EVALUATION_ALREADY_STARTED");
 
     // O filtro pelo status fecha a corrida com o primeiro autosave (que muda para in_progress).
-    const deleted = await EvaluationModel.deleteOne({ _id: evaluation._id, status: { $in: EVALUATION_PENDING_STATUSES } });
+    const deleted = await deleteEvaluationForReleaseClaim(evaluation._id);
     if (deleted.deletedCount === 0) throw new ConflictError(startedMessage, "EVALUATION_ALREADY_STARTED");
     await FormAssignmentRepository.pullEvaluator([formAssignmentId], member.id);
 
@@ -412,8 +394,8 @@ export const setOpenAssignmentsClosedService = async (opts: {
     const single = targets.length === 1 ? targets[0] : null;
     const [project, form] = single
         ? await Promise.all([
-              ProjectModel.findById(single.projectId).select("name").lean(),
-              FormModel.findById(single.formId).select("title").lean(),
+              findProjectForSetOpenAssignmentsClosed(single.projectId),
+              findFormForSetOpenAssignmentsClosed(single.formId),
           ])
         : [null, null];
     const verb = closed ? "encerradas" : "reabertas";

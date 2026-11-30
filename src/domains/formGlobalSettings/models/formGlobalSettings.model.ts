@@ -1,5 +1,5 @@
 import mongoose, { Schema, Model } from "mongoose";
-import { FormGlobalSettingsDocument } from "@app-types/models/formGlobalSettings.model.types";
+import { FormGlobalSettingsDocument } from "@domains/formGlobalSettings/models/formGlobalSettings.model.types";
 
 // Um documento por usuário — auto-provisionado via upsert (ver repository), nunca criado explicitamente por um endpoint próprio.
 const FormGlobalSettingsSchema = new Schema<FormGlobalSettingsDocument>(

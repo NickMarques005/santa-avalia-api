@@ -1,8 +1,8 @@
-import { IFormSection } from "@app-types/models/form.model.types";
+import { IFormSection } from "@domains/forms/models/form.model.types";
 
 /**
  * Tipos brutos da Google Forms API (v1, método `forms.get`) — só os campos
- * usados pelo mapeamento (RDN Importação Google Forms §4). Loose de propósito:
+ * usados pelo mapeamento. Loose de propósito:
  * a API pode expor campos extras que não nos interessam aqui.
  */
 export interface GoogleFormRawOption {
@@ -109,7 +109,7 @@ export interface GoogleFormImportResult {
 /**
  * Tipos de saída pra Google Forms API v1 (`forms.create` +
  * `forms.batchUpdate`) — só os campos usados pelo mapeamento inverso
- * (RDN "Importacao e Exportacao Google Forms" §6-C, Parte C). Loose de
+ *. Loose de
  * propósito, mesmo espírito de `GoogleFormRaw*`.
  */
 export interface GoogleFormsOutChoiceOption {

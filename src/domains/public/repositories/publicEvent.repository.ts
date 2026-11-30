@@ -38,7 +38,7 @@ export interface PublicEventListRow {
   display?: EventDisplaySettings | null;
 }
 
-/** Publicação de resultados (Fase 6) e o que as configurações do evento permitem exibir das avaliações. */
+/** Publicação de resultados e o que as configurações do evento permitem exibir das avaliações. */
 export interface PublicEventResultsRow {
   resultsPublishedAt?: Date | null;
   rankFrozenAt?: Date | null;

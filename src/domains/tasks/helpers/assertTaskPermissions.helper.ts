@@ -41,7 +41,7 @@ export const assertTaskViewable = (
 /**
  * Edição/status/exclusão: dono (pessoal); criador, qualquer assignee atual,
  * ou organizador (evento/projeto) — decisão de negócio confirmada com o
- * usuário (ver RDN de sincronização). `assignees` já vem formatado como
+ * usuário. `assignees` já vem formatado como
  * ActivityActor[] (id = Mongo ObjectId em string).
  */
 export const assertTaskEditable = (
@@ -66,7 +66,7 @@ export const assertTaskEditable = (
   }
 };
 
-/** Criação em evento/projeto: qualquer membro do evento (RDN — tasks são livres). */
+/** Criação em evento/projeto: qualquer membro do evento. */
 export const assertCanCreateInEvent = (event: AcademicEvent | null, actorUid: string): void => {
   if (!event) throw new NotFoundError("Evento não encontrado.");
   if (!event.members?.some((m) => m.uid === actorUid)) {
@@ -83,7 +83,7 @@ export const assertEventNotArchivedForTask = (event: AcademicEvent | null): void
 /**
  * Assignees SEMPRE validados contra os membros do EVENTO — mesmo em
  * scope:"project", já que Project.groupMembers são snapshots do time
- * avaliado (nome/email/RA), sem vínculo com contas reais (ver RDN).
+ * avaliado (nome/email/RA), sem vínculo com contas reais.
  */
 export const validateAssigneesAreEventMembers = (event: AcademicEvent, assigneeIds: string[]): void => {
   const memberIdSet = new Set((event.members ?? []).map((m) => m.id));

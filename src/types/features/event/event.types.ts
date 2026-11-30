@@ -29,7 +29,7 @@ export interface AcademicEventBase {
    */
   effectiveStartAt?: string | null; // ISO 8601 completo, com hora
   effectiveEndAt?: string | null; // ISO 8601 completo, com hora
-  /** Fim prorrogado (Fase 2) — o fim que vale é `extendedEndAt` quando posterior a `effectiveEndAt`. */
+  /** Fim prorrogado — o fim que vale é `extendedEndAt` quando posterior a `effectiveEndAt`. */
   extendedEndAt?: string | null;
   /** Início/fim reais (automáticos ou manuais) — `null` enquanto a transição não aconteceu. */
   actualStartAt?: string | null;
@@ -39,9 +39,9 @@ export interface AcademicEventBase {
     lastTransitionError?: { kind: "start" | "complete"; message: string; at: string; attempts: number } | null;
     cancelledAt?: string | null;
     cancelReason?: string | null;
-    /** Resultados congelados no encerramento (Fase 5). */
+    /** Resultados congelados no encerramento. */
     rankFrozenAt?: string | null;
-    /** Resultados liberados ao público/participantes (Fase 6); ausente/`null` = não publicados. */
+    /** Resultados liberados ao público/participantes; ausente/`null` = não publicados. */
     resultsPublishedAt?: string | null;
     lastExtension?: { previousEndAt: string; newEndAt: string; reason: string; at: string } | null;
   };

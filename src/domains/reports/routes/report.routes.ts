@@ -10,7 +10,7 @@ import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
  * e `/tasks`: relatório é escopado por `filters.eventId`/`projectId`/
  * `evaluationId` no body/params, não por `:eventId` de rota — toda
  * autorização de evento acontece na camada de service
- * (`generateReportService`/`reportStatus.service.ts`, RDN §5.1).
+ *.
  */
 const reportRouter = Router();
 

@@ -15,7 +15,7 @@ import { computeReminderCutoffs, groupByEvaluator } from "../utils/evaluationRem
 import { resolveEventSettings } from "@domains/events/helpers/resolveEventSettings";
 
 /**
- * Varreduras do loop de manutenção para os avisos ao avaliador (Fase 4a-7): #15 "a sessão abriu" e #16 "lembrete de
+ * Varreduras do loop de manutenção para os avisos ao avaliador: #15 "a sessão abriu" e #16 "lembrete de
  * pendências". O Mongo é a fonte da verdade (marcadores nas próprias avaliações) e a reivindicação é atômica — só quem
  * grava o marcador envia; se enfileirar falhar, o claim volta e a próxima passada tenta de novo.
  */

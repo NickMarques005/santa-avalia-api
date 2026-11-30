@@ -3,8 +3,8 @@
  * feedback, comparação com a média, gráfico). Não sabem se a origem é evento ou apresentação: recebem `ProjectFormsView`.
  * Notas por avaliador ficam na escala do formulário, como na tela de avaliação.
  */
-import type { IFormSection } from "@app-types/models/form.model.types";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
 import { ReportBlockDefinition } from "@app-types/features/report/report.types";
 import type { GradeMode } from "@domains/evaluations/utils/scoring/gradeMode.helper";
 import { ReportPart, ReportRow, ReportSection, infoNote, mutedNote, noDataSection, notApplicableSection } from "../../documents/reportDocument.types";
@@ -49,7 +49,7 @@ export interface ProjectFormView {
 
 export interface ProjectFormsView {
     forms: ProjectFormView[];
-    /** Esconde quem avaliou e a hora do envio (D7.5). */
+    /** Esconde quem avaliou e a hora do envio. */
     anonymous: boolean;
     labelEvaluator: (evaluatorId: string) => string;
     /** Respostas de cada avaliação (por id) — só as que aparecem em `forms[].entries`. */

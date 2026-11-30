@@ -1,5 +1,5 @@
 import mongoose, { Schema, Model } from "mongoose";
-import { ActivityLastSeenDocument } from "@app-types/models/activityLastSeen.model.types";
+import { ActivityLastSeenDocument } from "@domains/activities/models/activityLastSeen.model.types";
 
 // Um documento por (userId, scope, eventId) — cada leitor escreve só no seu
 // próprio watermark, nunca no documento de conteúdo (EventActivity).

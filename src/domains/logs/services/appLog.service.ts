@@ -1,6 +1,8 @@
 import type { FilterQuery } from "mongoose";
-import { AppLogModel, type AppLogCategory, type AppLogDocument, type AppLogLevel } from "../models/appLog.model";
+import type { AppLogCategory, AppLogDocument, AppLogLevel } from "../models/appLog.model";
+import { APP_LOG_RETENTION_DAYS } from "../constants/appLog.constants";
 import { accentInsensitiveRegex } from "@utils/helpers/search/accentInsensitiveRegex.helper";
+import { aggregateAppLogsForLogSummary, aggregateAppLogsForLogSummary2, countAppLogsForLogs, createAppLogForRecordLog, findAppLogsForLogs } from "../repositories/appLog.repository";
 
 export interface RecordLogInput {
     level: AppLogLevel;
@@ -48,11 +50,7 @@ export const recordLog = (input: RecordLogInput): void => {
         if (!write) return;
 
         const details = { ...input.details, ...(suppressed > 0 ? { suppressedBefore: suppressed } : {}) };
-        void AppLogModel.create({
-            ...input,
-            message: truncate(input.message, MAX_MESSAGE_LENGTH),
-            details: Object.keys(details).length > 0 ? details : undefined,
-        }).catch((err) => console.error("(logs) Falha ao gravar registro:", err?.message ?? err));
+        void createAppLogForRecordLog(input, truncate(input.message, MAX_MESSAGE_LENGTH), details);
     } catch (err) {
         console.error("(logs) Falha ao preparar registro:", err);
     }
@@ -114,13 +112,8 @@ const buildFilter = (query: Pick<ListLogsQuery, "level" | "category" | "search" 
 export const listLogs = async (query: ListLogsQuery): Promise<{ items: AppLogItem[]; total: number }> => {
     const filter = buildFilter(query);
     const [docs, total] = await Promise.all([
-        AppLogModel.find(filter)
-            .sort({ createdAt: -1 })
-            .skip((query.page - 1) * query.limit)
-            .limit(query.limit)
-            .lean()
-            .exec(),
-        AppLogModel.countDocuments(filter).exec(),
+        findAppLogsForLogs(filter, query.page, query.limit),
+        countAppLogsForLogs(filter),
     ]);
 
     return {
@@ -148,26 +141,15 @@ export interface LogSummary {
 
 const SERIES_DAYS = 7;
 
-export const getLogSummary = async (retentionDays: number): Promise<LogSummary> => {
+export const getLogSummary = async (retentionDays = APP_LOG_RETENTION_DAYS): Promise<LogSummary> => {
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const sinceSeries = new Date();
     sinceSeries.setUTCHours(0, 0, 0, 0);
     sinceSeries.setUTCDate(sinceSeries.getUTCDate() - (SERIES_DAYS - 1));
 
     const [byLevel, byDay] = await Promise.all([
-        AppLogModel.aggregate<{ _id: AppLogLevel; count: number }>([
-            { $match: { createdAt: { $gte: since24h } } },
-            { $group: { _id: "$level", count: { $sum: 1 } } },
-        ]).exec(),
-        AppLogModel.aggregate<{ _id: { day: string; level: AppLogLevel }; count: number }>([
-            { $match: { createdAt: { $gte: sinceSeries } } },
-            {
-                $group: {
-                    _id: { day: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "UTC" } }, level: "$level" },
-                    count: { $sum: 1 },
-                },
-            },
-        ]).exec(),
+        aggregateAppLogsForLogSummary(since24h),
+        aggregateAppLogsForLogSummary2(sinceSeries),
     ]);
 
     const last24h: Record<AppLogLevel, number> = { info: 0, warn: 0, error: 0 };

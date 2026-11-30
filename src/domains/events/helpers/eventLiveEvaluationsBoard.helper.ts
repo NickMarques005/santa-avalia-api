@@ -1,4 +1,4 @@
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import {
   LiveDisciplineItem,
   LiveEvaluationGroup,

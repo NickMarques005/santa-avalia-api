@@ -1,6 +1,10 @@
 import { Types } from "mongoose";
 import { ActivityLastSeenModel } from "../models/activityLastSeen.model";
 import { ActivityLastSeenScope } from "@app-types/features/activity/activityLastSeen.types";
+import { AcademicEventModel } from "@domains/events/models/event.model";
+import { EventActivityModel } from "../models/eventActivity.model";
+import { AppActivityModel } from "../models/appActivity.model";
+import { UserActivityModel } from "../models/userActivity.model";
 
 const buildQuery = (userId: string, scope: ActivityLastSeenScope, eventId?: string) => ({
   userId,
@@ -92,3 +96,26 @@ export const toggleUnmarked = async (
 
   return ActivityLastSeenModel.findOneAndUpdate(query, update, { upsert: true, new: true });
 };
+
+export const findEventsForUserMemberEventIds = (userObjectId: string) =>
+    AcademicEventModel.find({ memberIds: userObjectId, isDeleted: false }).select("_id").lean();
+
+export const findEventForAssertScopeAccess = (eventId: string, userObjectId: string) =>
+    AcademicEventModel.findOne({ _id: eventId, memberIds: userObjectId, isDeleted: false })
+        .select("_id")
+        .lean();
+
+export const findEventActivityForAssertActivityAccess = (activityId: string) =>
+    EventActivityModel.findById(activityId).select("eventId createdAt").lean();
+
+export const findAppActivityForAssertActivityAccess = (activityId: string) =>
+    AppActivityModel.findById(activityId).select("createdAt").lean();
+
+export const findUserActivityForAssertActivityAccess = (activityId: string) =>
+    UserActivityModel.findById(activityId).select("_id").lean();
+
+export const findEventActivityForMarkAllSeen = (eventIds: string[]) =>
+    EventActivityModel.findOne({ eventId: { $in: eventIds } }).sort({ createdAt: -1 }).select("createdAt").lean();
+
+export const findAppActivityForMarkAllSeen = () =>
+    AppActivityModel.findOne({}).sort({ createdAt: -1 }).select("createdAt").lean();

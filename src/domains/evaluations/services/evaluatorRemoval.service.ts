@@ -1,7 +1,7 @@
 import { EvaluationsRepository } from "../repositories/evaluations.repository";
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
 import { scheduleEventProgress } from "@domains/events/services/eventProgress.service";
-import { EVALUATION_PENDING_STATUSES } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_PENDING_STATUSES } from "@domains/evaluations/models/evaluation.model.types";
 
 export interface EvaluatorRemovalResult {
     /** Avaliações que ainda não tinham começado e foram apagadas. */
@@ -13,7 +13,7 @@ export interface EvaluatorRemovalResult {
 }
 
 /**
- * O usuário saiu (ou foi removido) do evento — fecha o que era dele (Fase 4a-5), idempotente:
+ * O usuário saiu (ou foi removido) do evento — fecha o que era dele, idempotente:
  *  - avaliações `scheduled`/`available` são apagadas (nada a perder);
  *  - avaliações `in_progress` viram `not_evaluated` (terminal; as respostas ficam para auditoria);
  *  - avaliações `completed` ficam — o envio continua valendo (a consolidação decide, via `discarded`);

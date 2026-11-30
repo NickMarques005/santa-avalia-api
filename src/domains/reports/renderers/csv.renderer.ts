@@ -51,7 +51,7 @@ const partLines = (part: ReportPart): string[] => {
         case "note":
             return [textLine(part.text)];
         default:
-            // Gráficos não existem em CSV (RDN §3) — `resolveReportBlocks` já tira os blocos `chart`; isto cobre o resto.
+            // Gráficos não existem em CSV — `resolveReportBlocks` já tira os blocos `chart`; isto cobre o resto.
             return [];
     }
 };

@@ -1,14 +1,11 @@
 import { NotFoundError } from "@utils/errors";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { FormModel } from "@domains/forms/models/form.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { EvaluationModel } from "../models/evaluation.model";
 import type { MyEvaluationsSection } from "../dtos/myEvaluationsSection.dto";
 import { loadAvailabilityContext } from "./evaluation.service";
 import { deriveEvaluationStatus, evaluateAvailability, isNotStartedStatus } from "../utils/evaluationAvailability.helper";
 import { countAnsweredQuestions, countFormQuestions, resolveEventEndIso } from "../utils/evaluationListItem.helper";
 import { buildMyEvaluationsSection, type MyEvaluationsSectionRow } from "../utils/myEvaluationsSection.helper";
+import { findEvaluationsForMyEvaluationsSection, findEventsForMyEvaluationsSection, findFormsForMyEvaluationsSection, findProjectsForMyEvaluationsSection } from "../repositories/myEvaluationsSection.repository";
 
 const toIso = (value: Date | string | null | undefined) => (value ? new Date(value).toISOString() : null);
 
@@ -20,17 +17,14 @@ export const getMyEvaluationsSectionService = async (requesterUid: string): Prom
   const selfId = await resolveUserObjectId(requesterUid);
   if (!selfId) throw new NotFoundError("Usuário não encontrado.");
 
-  const evaluations = await EvaluationModel.find({ evaluatorId: selfId, contextType: "event", discarded: { $ne: true } }).lean().exec();
+  const evaluations = await findEvaluationsForMyEvaluationsSection(selfId);
   const unique = (pick: (e: (typeof evaluations)[number]) => unknown) =>
     Array.from(new Set(evaluations.map((e) => pick(e)).filter(Boolean).map(String)));
 
   const [projects, forms, events, availability] = await Promise.all([
-    ProjectModel.find({ _id: { $in: unique((e) => e.projectId) } }).select("name image.url").lean().exec(),
-    FormModel.find({ _id: { $in: unique((e) => e.formId) } }).select("title sections").lean().exec(),
-    AcademicEventModel.find({ _id: { $in: unique((e) => e.eventId) } })
-      .select("name status isDeleted isArchived effectiveStartAt effectiveEndAt extendedEndAt")
-      .lean()
-      .exec(),
+    findProjectsForMyEvaluationsSection(unique((e) => e.projectId)),
+    findFormsForMyEvaluationsSection(unique((e) => e.formId)),
+    findEventsForMyEvaluationsSection(unique((e) => e.eventId)),
     loadAvailabilityContext(evaluations.filter((e) => isNotStartedStatus(e.status)).map((e) => String(e.formAssignmentId))),
   ]);
   const projectById = new Map(projects.map((p) => [String(p._id), p]));

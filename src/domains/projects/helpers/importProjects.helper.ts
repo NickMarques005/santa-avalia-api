@@ -1,6 +1,6 @@
 import { userSafeMessage } from "@utils/errors";
 import { nameKey } from "@utils/helpers/search/accentInsensitiveRegex.helper";
-import { DisciplineService } from "@domains/discipline/services/discipline.services";
+import { DisciplineService } from "@domains/disciplines/services/discipline.service";
 
 export type ImportProjectsResult = {
   created: { index: number; id: string; name: string }[];

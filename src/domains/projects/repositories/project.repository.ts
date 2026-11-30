@@ -1,6 +1,6 @@
 import { Types, FilterQuery, SortOrder } from "mongoose";
 import { ProjectModel } from "../models/project.model";
-import { ProjectDocument } from "@app-types/models/project.model.types";
+import { ProjectDocument } from "@domains/projects/models/project.model.types";
 
 export const createProject = async (data: Partial<ProjectDocument>) => {
   return ProjectModel.create(data);
@@ -69,7 +69,7 @@ const buildProjectQuery = ({
 
 /**
  * Mapeia um sort canônico (recent/nameAsc/nameDesc) para o objeto usado pelo
- * mongoose .sort(). "grade" ordena por `totalGrade` (denormalizado pela consolidação — Fase 4b): maior nota primeiro,
+ * mongoose .sort(). "grade" ordena por `totalGrade`: maior nota primeiro,
  * sem nota por último. `status` é aceito mas sem efeito (derivado, não persistido).
  */
 const mapProjectSortToDatabase = (sort?: string | null): Record<string, SortOrder> | undefined => {
@@ -193,7 +193,82 @@ export const addDisciplineToProject = async (
   ).exec();
 };
 
+/** Leituras enxutas para outros domínios (a projeção vem de quem chama). */
+export const findProjectsByIdsSelect = (ids: Array<string | Types.ObjectId>, select: string) =>
+  ProjectModel.find({ _id: { $in: ids } }).select(select).lean().exec();
+
+export const findProjectByIdSelect = (id: string | Types.ObjectId, select: string) =>
+  ProjectModel.findById(id).select(select).lean().exec();
+
+/** Projeto não excluído deste evento. */
+export const findEventProjectSelect = (projectId: string | Types.ObjectId, eventId: string | Types.ObjectId, select: string) =>
+  ProjectModel.findOne({ _id: projectId, eventId, isDeleted: false }).select(select).lean().exec();
+
+export const isProjectPublished = (projectId: string | Types.ObjectId) =>
+  ProjectModel.exists({ _id: projectId, isPublished: true, isDeleted: false }).exec();
+
+/** Ids de projetos pelo nome (busca), opcionalmente só de um evento. */
+export const findProjectIdsByName = (regex: RegExp, opts: { eventId?: string; limit: number }) =>
+  ProjectModel.find({ name: regex, ...(opts.eventId && { eventId: new Types.ObjectId(opts.eventId) }) })
+    .select("_id")
+    .limit(opts.limit)
+    .lean()
+    .exec();
+
+/** Projeto não excluído (doc completo, lean). */
+export const findActiveProjectLean = (id: string | Types.ObjectId) =>
+  ProjectModel.findOne({ _id: id, isDeleted: false }).lean().exec();
+
+export const findActiveProjectSelect = (id: string | Types.ObjectId, select: string) =>
+  ProjectModel.findOne({ _id: id, isDeleted: false }).select(select).lean().exec();
+
+/** Projetos não excluídos deste evento, entre os ids pedidos. */
+export const findEventProjectsByIds = (ids: Array<string | Types.ObjectId>, eventId: string | Types.ObjectId) =>
+  ProjectModel.find({ _id: { $in: ids }, eventId, isDeleted: false }).lean().exec();
+
+// Project.formIds espelha os vínculos (FormAssignment); só o domínio de vínculos escreve aqui.
+export const addFormsToProject = (projectId: string | Types.ObjectId, formIds: Array<string | Types.ObjectId>) =>
+  ProjectModel.findByIdAndUpdate(projectId, {
+    $addToSet: { formIds: { $each: formIds.map((id) => new Types.ObjectId(String(id))) } },
+  }).exec();
+
+export const removeFormsFromProject = (projectId: string | Types.ObjectId, formIds: Array<string | Types.ObjectId>) =>
+  ProjectModel.findByIdAndUpdate(projectId, { $pullAll: { formIds: formIds.map((id) => new Types.ObjectId(String(id))) } }).exec();
+
+export const removeFormFromProjects = (projectIds: Array<string | Types.ObjectId>, formId: string | Types.ObjectId) =>
+  ProjectModel.updateMany({ _id: { $in: projectIds } }, { $pull: { formIds: new Types.ObjectId(String(formId)) } }).exec();
+
+/** Já existe projeto ativo no evento cujo nome casa com o padrão (regex sem acento/caixa)? */
+export const existsProjectNameInEvent = (eventId: string | Types.ObjectId, namePattern: string) =>
+  ProjectModel.exists({ eventId, isDeleted: false, name: { $regex: namePattern, $options: "i" } }).exec();
+
+export const findActiveProjectNamesByEvent = (eventId: string | Types.ObjectId) =>
+  ProjectModel.find({ eventId, isDeleted: false }).select("name").lean().exec();
+
+export const countActiveProjectsExcluding = (eventId: string | Types.ObjectId, excludeIds: string[]) =>
+  ProjectModel.countDocuments({
+    eventId,
+    isDeleted: false,
+    _id: { $nin: excludeIds.map((id) => new Types.ObjectId(id)) },
+  }).exec();
+
+export const countActiveProjectsByDiscipline = (disciplineId: string) =>
+  ProjectModel.countDocuments({ disciplineIds: disciplineId, isDeleted: false }).exec();
+
+export const findProjectIdsMatching = (filter: FilterQuery<ProjectDocument>) =>
+  ProjectModel.find(filter).select("_id").lean().exec();
+
+/** Tira a disciplina dos projetos (todos que a têm, ou só os ids passados). */
+export const pullDisciplineFromProjects = (disciplineId: string, projectIds?: string[]) =>
+  ProjectModel.updateMany(
+    projectIds ? { _id: { $in: projectIds } } : { disciplineIds: disciplineId },
+    { $pull: { disciplineIds: new Types.ObjectId(disciplineId) } },
+  ).exec();
+
 export const ProjectRepository = {
+  existsNameInEvent: existsProjectNameInEvent,
+  findActiveNamesByEvent: findActiveProjectNamesByEvent,
+  countActiveExcluding: countActiveProjectsExcluding,
   create: createProject,
   findById: findProjectById,
   findByIdLean: findProjectByIdLean,

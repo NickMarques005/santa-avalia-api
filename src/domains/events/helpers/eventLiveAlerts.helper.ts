@@ -1,4 +1,4 @@
-import { EvaluationStatus, isEvaluationTerminal } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus, isEvaluationTerminal } from "@domains/evaluations/models/evaluation.model.types";
 import { LiveEvaluationGroup } from "../dtos/eventLiveEvaluations.dto";
 import {
   EvaluationsOverdueAlert,

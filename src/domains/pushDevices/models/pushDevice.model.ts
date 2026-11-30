@@ -1,5 +1,5 @@
 import mongoose, { Schema, Model } from "mongoose";
-import { PushDeviceDocument } from "@app-types/models/pushDevice.model.types";
+import { PushDeviceDocument } from "@domains/pushDevices/models/pushDevice.model.types";
 
 // Tokens FCM inativos por ~270 dias expiram no lado do Google — o TTL abaixo
 // limpa o documento no mesmo prazo (lastSeenAt é renovado a cada registro).

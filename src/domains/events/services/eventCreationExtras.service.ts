@@ -7,7 +7,7 @@ import { createProjectService } from "@domains/projects/services/project.service
 import {
   applyDisciplineTemplateService,
   createDisciplineService,
-} from "@domains/discipline/services/discipline.services";
+} from "@domains/disciplines/services/discipline.service";
 import { notifyMembersAdded } from "./eventMembers.service";
 import { CreateEventInput } from "../dtos/eventCore.dto";
 

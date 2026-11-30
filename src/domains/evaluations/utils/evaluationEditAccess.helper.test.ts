@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import type { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { resolveEvaluationEditBlock, type EditAccessInput } from "./evaluationEditAccess.helper";
 
 const NOW = new Date("2026-10-10T12:00:00.000Z");

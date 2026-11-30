@@ -11,7 +11,7 @@ import {
   type RedisHealthFinding,
   type RedisHealthSnapshot,
 } from "@resources/maintenance/redisHealth";
-import { AppLogModel } from "@domains/logs/models/appLog.model";
+import { aggregateAppLogsForCountRecentLogs } from "../repositories/adminSystem.repository";
 
 export type SystemStatus = "healthy" | "warning" | "critical";
 export type ServiceStatus = "ok" | "slow" | "down";
@@ -125,10 +125,7 @@ const readSocketClients = (): number | null => {
 const countRecentLogs = async (): Promise<{ errors: number; warnings: number }> => {
   try {
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const rows = await AppLogModel.aggregate<{ _id: string; count: number }>([
-      { $match: { createdAt: { $gte: since }, level: { $in: ["error", "warn"] } } },
-      { $group: { _id: "$level", count: { $sum: 1 } } },
-    ]).exec();
+    const rows = await aggregateAppLogsForCountRecentLogs(since);
     return { errors: rows.find((row) => row._id === "error")?.count ?? 0, warnings: rows.find((row) => row._id === "warn")?.count ?? 0 };
   } catch {
     return { errors: 0, warnings: 0 };

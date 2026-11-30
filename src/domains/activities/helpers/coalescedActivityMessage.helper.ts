@@ -3,7 +3,7 @@ import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 
 /**
  * Kinds incrementais/contínuos (autosave) sujeitos à coalescência de sessão
- * (RDN "Coalescência de Atividades de Edição Contínua"). Kinds discretos
+ *. Kinds discretos
  * (form-created, form-submitted, evaluation-published, etc.) nunca entram
  * aqui — continuam 1 linha por ocorrência.
  */

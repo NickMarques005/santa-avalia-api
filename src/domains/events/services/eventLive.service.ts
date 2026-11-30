@@ -1,4 +1,4 @@
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { AcademicEvent } from "@app-types/features/event/event.types";
 import { EventSession } from "@app-types/features/eventSession/eventSession.types";
 import { eventPresence } from "@resources/socket/presence/eventPresence";

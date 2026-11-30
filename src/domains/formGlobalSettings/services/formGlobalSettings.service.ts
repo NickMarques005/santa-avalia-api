@@ -2,7 +2,7 @@ import { UnauthorizedError } from "@utils/errors";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { getOrCreate, updatePartial } from "../repositories/formGlobalSettings.repository";
 import { UpdateFormGlobalSettingsInput } from "../dtos/formGlobalSettings.dto";
-import { IFormGlobalSettings } from "@app-types/models/formGlobalSettings.model.types";
+import { IFormGlobalSettings } from "@domains/formGlobalSettings/models/formGlobalSettings.model.types";
 
 export type FormGlobalSettingsResponse = Omit<IFormGlobalSettings, "userId">;
 

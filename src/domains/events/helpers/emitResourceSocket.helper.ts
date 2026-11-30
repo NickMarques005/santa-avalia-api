@@ -8,8 +8,8 @@ import {
 
 /**
  * Emit puro (sem EventActivity) — reaproveitado por todos os domínios de
- * recurso do evento (disciplina/form/projeto/form-assignment/occurrence,
- * Tarefa 3). Cada call site decide, à parte, se a ação também vira
+ * recurso do evento (disciplina/form/projeto/form-assignment/occurrence).
+ * Cada call site decide, à parte, se a ação também vira
  * EventActivity.
  */
 export const emitResourceSocket = (

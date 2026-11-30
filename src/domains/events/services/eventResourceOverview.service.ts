@@ -1,19 +1,18 @@
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { DisciplineModel } from "@domains/discipline/models/discipline.model";
-import { FormModel } from "@domains/forms/models/form.model";
+import * as userRepo from "@domains/users/repositories/user.repository";
+import { AcademicEvent } from "@app-types/features/event/event.types";
+import { checkEventPermission } from "../helpers/checkEventPermission.helper";
 import { ProjectService } from "@domains/projects/services/project.service";
-import { DisciplineService } from "@domains/discipline/services/discipline.services";
-import { FormService } from "@domains/forms/services/form.services";
+import { DisciplineService } from "@domains/disciplines/services/discipline.service";
+import { FormService } from "@domains/forms/services/form.service";
 import { Project } from "@app-types/features/project/project.types";
 import { Discipline } from "@app-types/features/discipline/discipline.types";
 import { Form } from "@app-types/features/form/form.types";
 import { EvaluationListItem } from "@app-types/features/evaluation/evaluation.types";
 import { ReportItem } from "@app-types/features/report/report.types";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { listEventEvaluationsForManagementService } from "@domains/evaluations/services/evaluation.service";
-import { ReportModel } from "@domains/reports/models/report.model";
 import { listEventReportsForOverviewService } from "@domains/reports/services/reportStatus.service";
-import type { ReportListSort } from "@domains/reports/repositories/report.repository";
+import type { ReportListSort } from "@domains/reports/constants/reportList.constants";
+import { countDisciplinesForResourceOverviewSummary, countDisciplinesForResourceOverviewSummary2, countEvaluationsForResourceOverviewSummary, countEvaluationsForResourceOverviewSummary2, countFormsForResourceOverviewSummary, countFormsForResourceOverviewSummary2, countProjectsForResourceOverviewSummary, countProjectsForResourceOverviewSummary2, countReportsForResourceOverviewSummary, countReportsForResourceOverviewSummary2 } from "../repositories/eventResourceOverview.repository";
 
 export type OverviewResourceKind = "project" | "discipline" | "form" | "evaluation" | "report";
 
@@ -24,6 +23,16 @@ export interface OverviewAccess {
   evaluations: boolean;
   reports: boolean;
 }
+
+/** Avaliações e relatórios entram na Visão Geral só para quem tem a permissão da página deles (admin sempre). */
+export const resolveOverviewAccessService = async (event: AcademicEvent, uid: string): Promise<OverviewAccess> => {
+  const user = await userRepo.findUserByUid(uid);
+  const isAdmin = user?.role === "administrador";
+  return {
+    evaluations: isAdmin || checkEventPermission(event, uid, "canManageEvaluations"),
+    reports: isAdmin || checkEventPermission(event, uid, "canGenerateReports"),
+  };
+};
 
 export const resolveOverviewKinds = (access: OverviewAccess): OverviewResourceKind[] => [
   ...BASE_KINDS,
@@ -66,7 +75,7 @@ const toDomainSort = (kind: OverviewResourceKind, canonicalSort: string): string
  * um form editado há pouco mas criado há muito pode entrar antes de um
  * projeto/disciplina mais "createdAt-recente" do que ele deveria. Aceitável:
  * volume de recursos por evento é baixo, e é a mesma filosofia de aproximação
- * barata já usada em needsAttention/linkageGaps (ver PROGRESS/comentários
+ * barata já usada em needsAttention/linkageGaps (ver comentários
  * correlatos em computeProjectAttentionMessages.helper.ts, no frontend).
  */
 const getMergeKey = (entry: UnifiedResourceItem, canonicalSort: string): string | number => {
@@ -306,20 +315,20 @@ export const getResourceOverviewSummaryService = async (eventId: string, access:
     reportUpdatedThisWeek,
     overdueEvaluations,
   ] = await Promise.all([
-    ProjectModel.countDocuments(baseFilter),
-    DisciplineModel.countDocuments(baseFilter),
-    FormModel.countDocuments(baseFilter),
-    ProjectModel.countDocuments({ ...baseFilter, updatedAt: { $gte: cutoff } }),
-    DisciplineModel.countDocuments({ ...baseFilter, updatedAt: { $gte: cutoff } }),
-    FormModel.countDocuments({ ...baseFilter, updatedAt: { $gte: cutoff } }),
+    countProjectsForResourceOverviewSummary(baseFilter),
+    countDisciplinesForResourceOverviewSummary(baseFilter),
+    countFormsForResourceOverviewSummary(baseFilter),
+    countProjectsForResourceOverviewSummary2(baseFilter, cutoff),
+    countDisciplinesForResourceOverviewSummary2(baseFilter, cutoff),
+    countFormsForResourceOverviewSummary2(baseFilter, cutoff),
     ProjectService.listProjectsService({ eventId, needsAttention: true, page: 1, limit: GAP_SCAN_LIMIT }),
     FormService.listFormsService({ eventId, type: "event", needsAttention: true, page: 1, limit: GAP_SCAN_LIMIT }),
     DisciplineService.listDisciplinesService({ eventId, linkage: "unlinked", page: 1, limit: GAP_SCAN_LIMIT }),
     FormService.listFormsService({ eventId, page: 1, limit: GAP_SCAN_LIMIT }),
-    access.evaluations ? EvaluationModel.countDocuments(evaluationFilter) : zero,
-    access.evaluations ? EvaluationModel.countDocuments({ ...evaluationFilter, updatedAt: { $gte: cutoff } }) : zero,
-    access.reports ? ReportModel.countDocuments(reportFilter) : zero,
-    access.reports ? ReportModel.countDocuments({ ...reportFilter, createdAt: { $gte: cutoff } }) : zero,
+    access.evaluations ? countEvaluationsForResourceOverviewSummary(evaluationFilter) : zero,
+    access.evaluations ? countEvaluationsForResourceOverviewSummary2(evaluationFilter, cutoff) : zero,
+    access.reports ? countReportsForResourceOverviewSummary(reportFilter) : zero,
+    access.reports ? countReportsForResourceOverviewSummary2(reportFilter, cutoff) : zero,
     access.evaluations ? loadEvaluations(eventId, undefined, "recent") : Promise.resolve([] as EvaluationListItem[]),
   ]);
 

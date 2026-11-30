@@ -2,10 +2,11 @@ import { Types } from "mongoose";
 import { ReportModel } from "@domains/reports/models/report.model";
 import { ReportScheduleModel } from "@domains/reports/models/reportSchedule.model";
 import { ReportShareLinkModel } from "@domains/reports/models/reportShareLink.model";
-import { NOT_TRASHED, REPORT_SORT_QUERY, type ReportListSort } from "@domains/reports/repositories/report.repository";
+import { NOT_TRASHED, REPORT_SORT_QUERY } from "@domains/reports/repositories/report.repository";
+import type { ReportListSort } from "@domains/reports/constants/reportList.constants";
 import { REPORT_STUCK_AFTER_MS, REPORT_TRASHABLE_STATUSES } from "@domains/reports/constants/reportTrash.constants";
 import { ADMIN_REPORT_SERIES_DAYS, ADMIN_REPORT_TIMEZONE } from "../constants/adminReport.constants";
-import { ADMIN_REPORT_LIFECYCLE_STATUSES } from "../helpers/adminReportQuery.helpers";
+import { ADMIN_REPORT_LIFECYCLE_STATUSES } from "../helpers/adminReportQuery.helper";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

@@ -1,14 +1,11 @@
 import { Types } from "mongoose";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
-import { UserModel } from "@domains/users/models/user.model";
-import { PresentationProjectRepository } from "../repositories/presentation-project.repository";
+import { PresentationProjectRepository } from "../repositories/presentationProject.repository";
 import { PresentationRepository } from "../repositories/presentation.repository";
-import { PresentationProjectModel } from "../models/presentation-project.model";
 import { ForbiddenError } from "@utils/errors";
 import { toEvaluationTimerView } from "@domains/evaluations/utils/evaluationTimer.helper";
 import { formPairKey, listOpenFormPairs } from "../helpers/presentationOpenForms.helper";
-import type { IEvaluationTimer } from "@app-types/models/evaluation.model.types";
+import type { IEvaluationTimer } from "@domains/evaluations/models/evaluation.model.types";
 import { loadPresentationForActor } from "../helpers/presentationAccess.helper";
 import {
   evaluatorKeyOf,
@@ -17,6 +14,7 @@ import {
   memberEvaluatorIdOf,
   type EvaluatorIdentityRow,
 } from "@domains/evaluations/utils/evaluatorIdentity.helper";
+import { aggregateEvaluationsForMyPresentationEvaluations, aggregateEvaluationsForMyPresentationEvaluations2, aggregateEvaluationsForPresentationProjectProgress, countEvaluationsForMyPresentationEvaluations, findEvaluationsForMaterializePresentationEvaluations, findEvaluationsForPresentationEvaluations, findEvaluationsForPresentationProjectProgress, findEvaluationsForPresentationProjectProgress2, findPresentationProjectsForOrderedProjects, findUsersForToEvaluationItems } from "../repositories/presentationEvaluations.repository";
 
 const pairKey = (projectId: unknown, formId: unknown) => `${String(projectId)}:${String(formId)}`;
 
@@ -39,7 +37,7 @@ export const materializePresentationEvaluations = async (
 
   const [projects, existing] = await Promise.all([
     PresentationProjectRepository.findAllByPresentation(presentationId),
-    EvaluationModel.find({ presentationId }).select("projectId formId formAssignmentId").lean().exec(),
+    findEvaluationsForMaterializePresentationEvaluations(presentationId),
   ]);
 
   const linkIdByPair = new Map(existing.map((row) => [pairKey(row.projectId, row.formId), row.formAssignmentId]));
@@ -69,7 +67,7 @@ export const materializePresentationEvaluations = async (
   return { createdCount: created.length };
 };
 
-type EvaluationRow = EvaluatorIdentityRow & {
+export type EvaluationRow = EvaluatorIdentityRow & {
   _id: unknown;
   projectId: unknown;
   formId: unknown;
@@ -91,11 +89,7 @@ const pageMeta = (page: number, limit: number, total: number) => ({
 
 /** Projetos na mesma ordem da lista (mais novo primeiro), com os forms e quem avalia cada um. */
 const orderedProjects = async (presentationId: string) =>
-  PresentationProjectModel.find({ presentationId: new Types.ObjectId(presentationId) })
-    .sort({ createdAt: -1, _id: -1 })
-    .select("_id formIds formEvaluators")
-    .lean()
-    .exec();
+  findPresentationProjectsForOrderedProjects(presentationId);
 
 /** Pares projeto×form cuja vaga foi PEGA (não designada) — quem pegou pode desistir. */
 const claimedPairsOf = (projects: Awaited<ReturnType<typeof orderedProjects>>) =>
@@ -109,14 +103,7 @@ const claimedPairsOf = (projects: Awaited<ReturnType<typeof orderedProjects>>) =
 export const listPresentationEvaluationsService = async (uid: string, presentationId: string) => {
   const { userId, canManage } = await loadPresentationForActor(uid, presentationId, "view");
 
-  const rows = await EvaluationModel.find({
-    presentationId,
-    discarded: { $ne: true },
-    ...(canManage ? {} : { evaluatorId: new Types.ObjectId(userId) }),
-  })
-    .select(ROW_FIELDS)
-    .lean()
-    .exec();
+  const rows = await findEvaluationsForPresentationEvaluations(presentationId, canManage, userId, ROW_FIELDS);
 
   return toEvaluationItems(rows as EvaluationRow[], userId, canManage);
 };
@@ -151,17 +138,11 @@ export const listMyPresentationEvaluationsService = async (
 
   const [projects, byStatus, total] = await Promise.all([
     orderedProjects(presentationId),
-    EvaluationModel.aggregate<{ _id: string; n: number }>([{ $match: base }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
-    EvaluationModel.countDocuments(match),
+    aggregateEvaluationsForMyPresentationEvaluations(base),
+    countEvaluationsForMyPresentationEvaluations(match),
   ]);
   const projectIds = projects.map((project) => project._id);
-  const rows = await EvaluationModel.aggregate<EvaluationRow>([
-    { $match: match },
-    { $addFields: { _order: { $indexOfArray: [projectIds, "$projectId"] } } },
-    { $sort: { _order: 1, formId: 1, _id: 1 } },
-    { $skip: (page - 1) * limit },
-    { $limit: limit },
-  ]);
+  const rows = await aggregateEvaluationsForMyPresentationEvaluations2(match, projectIds, page, limit);
 
   const countOf = (statuses: string[]) =>
     byStatus.filter((row) => statuses.includes(row._id)).reduce((sum, row) => sum + row.n, 0);
@@ -196,17 +177,8 @@ export const listPresentationProjectProgressService = async (
   const presentationOid = new Types.ObjectId(presentationId);
   const [orderedList, pairs, perProject] = await Promise.all([
     orderedProjects(presentationId),
-    EvaluationModel.find({ presentationId: presentationOid, discarded: { $ne: true } }).select("projectId formId").lean().exec(),
-    EvaluationModel.aggregate<{ _id: Types.ObjectId; total: number; submitted: number }>([
-      { $match: { presentationId: presentationOid, discarded: { $ne: true } } },
-      {
-        $group: {
-          _id: "$projectId",
-          total: { $sum: 1 },
-          submitted: { $sum: { $cond: [{ $eq: ["$status", "completed"] }, 1, 0] } },
-        },
-      },
-    ]),
+    findEvaluationsForPresentationProjectProgress(presentationOid),
+    aggregateEvaluationsForPresentationProjectProgress(presentationOid),
   ]);
 
   const countsById = new Map(perProject.map((row) => [String(row._id), row]));
@@ -230,15 +202,7 @@ export const listPresentationProjectProgressService = async (
 
   const pageProjects = projects.slice((page - 1) * limit, page * limit);
   const rows = pageProjects.length
-    ? await EvaluationModel.find({
-        presentationId: presentationOid,
-        discarded: { $ne: true },
-        projectId: { $in: pageProjects.map((p) => new Types.ObjectId(p.projectId)) },
-      })
-        .select(ROW_FIELDS)
-        .sort({ formId: 1, _id: 1 })
-        .lean()
-        .exec()
+    ? await findEvaluationsForPresentationProjectProgress2(presentationOid, pageProjects, ROW_FIELDS)
     : [];
   const items = await toEvaluationItems(rows as EvaluationRow[], userId, true, claimedPairsOf(orderedList));
 
@@ -267,10 +231,7 @@ const toEvaluationItems = async (
   const memberIds = [
     ...new Set(rows.map(memberEvaluatorIdOf).filter((id): id is string => id !== null)),
   ];
-  const evaluators = await UserModel.find({ _id: { $in: memberIds } })
-    .select("name avatar")
-    .lean()
-    .exec();
+  const evaluators = await findUsersForToEvaluationItems(memberIds);
   const evaluatorById = new Map(evaluators.map((user) => [String(user._id), user]));
 
   return rows.map((row) => {

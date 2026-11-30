@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { generateOpaqueToken } from "@utils/helpers/token/opaqueToken.helper";
 
-/** API pública do externo (X3) com Mongo/Redis substituídos: token, freio por IP, contexto, alvo, conflito, criação. */
+/** API pública do externo com Mongo/Redis substituídos: token, freio por IP, contexto, alvo, conflito, criação. */
 
 const ids = vi.hoisted(() => ({
     event: "64b000000000000000000001",
@@ -70,7 +70,7 @@ vi.mock("@domains/evaluations/services/evaluation.service", async () => {
 });
 vi.mock("@domains/events/models/event.model", () => ({ AcademicEventModel: { findById: vi.fn(() => q(() => state.event)) } }));
 vi.mock("@domains/presentations/models/presentation.model", () => ({ PresentationModel: { findById: vi.fn() } }));
-vi.mock("@domains/presentations/models/presentation-project.model", () => ({ PresentationProjectModel: { find: vi.fn() } }));
+vi.mock("@domains/presentations/models/presentationProject.model", () => ({ PresentationProjectModel: { find: vi.fn() } }));
 vi.mock("@domains/projects/models/project.model", () => ({ ProjectModel: { find: vi.fn(() => q(() => [{ _id: ids.projB, name: "B" }])) } }));
 vi.mock("@domains/formAssignments/models/formAssignment.model", () => ({
     FormAssignmentModel: { findOne: vi.fn(() => q(() => ({ _id: ids.assignment }))) },

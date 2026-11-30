@@ -1,6 +1,6 @@
 import { WithAudit } from "@app-types/audit/audit.types";
 import { WithLifecycle } from "@app-types/lifecycle/lifecycle.types";
-import type { IFormCondition, ISectionFlow, IVisibilityRule } from "@app-types/models/form.model.types";
+import type { IFormCondition, ISectionFlow, IVisibilityRule } from "@domains/forms/models/form.model.types";
 
 export type FormStatus = "draft" | "published" | "archived" | "closed";
 

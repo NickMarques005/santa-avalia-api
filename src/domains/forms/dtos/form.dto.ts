@@ -64,8 +64,7 @@ export const CreateFormDto = z.object({
 
 /**
  * Estrutura completa (sections/content) — só entra no PATCH pra forms
- * `type:"single"` (RDN de Colaboração §2: `type:"event"` persiste via
- * Y.Doc, nunca por aqui). Shape solto por design, mesmo padrão de
+ * `type:"single"`. Shape solto por design, mesmo padrão de
  * `FormSettingsDto` — a validação real de estrutura já é feita pelo schema
  * Mongoose (`formSectionSchema`) no `updateById`.
  */

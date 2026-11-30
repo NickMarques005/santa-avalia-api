@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { AcademicEventModel } from "@domains/events/models/event.model";
 import { EventMembershipModel } from "@domains/events/models/eventMembership.model";
-import { EventInvitationModel } from "@domains/event-invitations/models/eventInvitation.model";
+import { EventInvitationModel } from "@domains/eventInvitations/models/eventInvitation.model";
 import { ExternalEvaluatorInviteModel } from "@domains/externalEvaluators/models/externalEvaluatorInvite.model";
 import { EventActivityModel } from "@domains/activities/models/eventActivity.model";
 import { ActivityLastSeenModel } from "@domains/activities/models/activityLastSeen.model";
@@ -10,10 +10,10 @@ import { FormAssignmentModel } from "@domains/formAssignments/models/formAssignm
 import { ProjectSessionAssignmentModel } from "@domains/eventSessions/models/projectSessionAssignment.model";
 import { EventSessionModel } from "@domains/eventSessions/models/eventSession.model";
 import { TaskModel } from "@domains/tasks/models/task.model";
-import { DisciplineModel } from "@domains/discipline/models/discipline.model";
+import { DisciplineModel } from "@domains/disciplines/models/discipline.model";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { escapeRegex } from "@domains/users/helpers/format.helpers";
+import { escapeRegex } from "@domains/users/helpers/format.helper";
 import { objectStorageService } from "@resources/storage/services/objectStorage.service";
 import { reportStorageService } from "@resources/storage/services/reportStorage.service";
 import { attachmentStorageService } from "@resources/storage/services/attachmentStorage.service";
@@ -74,7 +74,7 @@ export const restoreAllBinEvents = async () =>
   );
 
 /**
- * Exclusão permanente em cascata — decisão de produto (RDN item 8): o evento
+ * Exclusão permanente em cascata — decisão de produto: o evento
  * já passou pela lixeira antes disso, então não há razão pra bloquear por
  * depêndencias vivas. Apaga tudo que referencia o eventId; limpeza de imagens
  * no Cloudinary é best-effort e nunca bloqueia a exclusão.

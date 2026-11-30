@@ -1,4 +1,4 @@
-import formatEntityId, { FormatOpts } from "./formatEntityId.helpers";
+import formatEntityId, { FormatOpts } from "./formatEntityId.helper";
 
 const DEFAULT_OPTS: FormatOpts = { removeV: true, dateToIso: true, deep: true };
 

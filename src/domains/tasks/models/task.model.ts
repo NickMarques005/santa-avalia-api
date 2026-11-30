@@ -1,10 +1,10 @@
-import { TaskDocument } from "@app-types/models/task.model";
+import { TaskDocument } from "@domains/tasks/models/task.model.types";
 import { auditPlugin } from "@resources/database/mongo/plugins/audit.plugin";
 import { softDeletePlugin } from "@resources/database/mongo/plugins/lifycycle.plugin";
 import mongoose, { Model, Schema } from "mongoose";
 
 /**
- * TaskSchema — tarefas manuais (RDN de Tasks). Sem arquivamento (mesmo padrão
+ * TaskSchema — tarefas manuais. Sem arquivamento (mesmo padrão
  * de Discipline: só soft-delete). scope/eventId/projectId são imutáveis após
  * criação (garantido em task.service.ts, não no schema).
  */
@@ -56,7 +56,7 @@ const TaskSchema = new Schema<TaskDocument>(
     // refs vivas (não snapshots) — formatadas como ActivityActor na saída da API
     assignees: [{ type: Schema.Types.ObjectId, ref: "User", default: [] }],
     assignedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
-    // audit-only: nunca exibir como "concluído por X" (ver RDN de Tasks)
+    // audit-only: nunca exibir como "concluído por X"
     confirmedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
 
     related: { type: TaskRelatedSchema, default: null },

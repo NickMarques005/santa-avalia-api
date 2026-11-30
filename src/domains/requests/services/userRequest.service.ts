@@ -9,7 +9,7 @@ import { findUserByUid } from "@domains/users/repositories/user.repository";
 import { BadRequestError, NotFoundError, ConflictError } from "@utils/errors";
 import { APP_ROLE_KEYS } from "@app-types/user/role.types";
 import { RequestResponseDto } from "../dtos/response/request.dto";
-import { mapToRequestDto } from "../helpers/request.helpers";
+import { mapToRequestDto } from "../helpers/request.helper";
 import { Types } from "mongoose";
 
 const createRoleChangeRequest = async (

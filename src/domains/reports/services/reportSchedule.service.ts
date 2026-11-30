@@ -1,20 +1,19 @@
 import { Types } from "mongoose";
 import { CreateReportScheduleInput, UpdateReportScheduleInput } from "../dtos/reportSchedule.dto";
 import * as reportScheduleRepo from "../repositories/reportSchedule.repository";
-import { UserModel } from "@domains/users/models/user.model";
 import { getEventWithMembers } from "@domains/events/helpers/loadEventWithMembers.helper";
 import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { ConflictError, ForbiddenError, NotFoundError } from "@utils/errors";
-import { IReportSchedule, IReportScheduleConfig } from "@app-types/models/reportSchedule.model.types";
-import { AcademicEventModel } from "@domains/events/models/event.model";
+import { IReportSchedule, IReportScheduleConfig } from "@domains/reports/models/reportSchedule.model.types";
 import { isEventClosedStatus } from "@domains/projects/helpers/projectStatus.helper";
 import { generateReportService } from "./generateReport.service";
 import { GenerateReportInput } from "../dtos/generateReport.dto";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { ReportScheduleItem } from "@app-types/features/report/report.types";
 import { plainBlockParams } from "../helpers/plainBlockParams.helper";
 import { claimReportLogo, releaseReportLogo } from "../helpers/reportLogoAssets.helper";
+import { findEventForCreateReportSchedule, findUserForAssertCanManageReports, findUserForTriggerOnEventCompleteSchedules } from "../repositories/reportSchedule.repository";
 
 /**
  * `reportConfig.blockParams` é `{type: Map, of: Number}` — num Document
@@ -50,7 +49,7 @@ export const buildGenerateReportInputFromConfig = (reportConfig: IReportSchedule
 });
 
 const assertCanManageReports = async (eventId: string, requesterUid: string) => {
-    const requester = await UserModel.findOne({ uid: requesterUid }).select("role").lean().exec();
+    const requester = await findUserForAssertCanManageReports(requesterUid);
     if ((requester as any)?.role === "administrador") return;
 
     const event = await getEventWithMembers(eventId);
@@ -64,7 +63,7 @@ export const createReportScheduleService = async (input: CreateReportScheduleInp
     const eventId = input.eventId;
     await assertCanManageReports(eventId, requesterUid);
     // Evento já terminado nunca mais "encerra": o agendamento nunca dispararia (e o relatório se gera na hora).
-    const event = await AcademicEventModel.findById(eventId).select("status").lean().exec();
+    const event = await findEventForCreateReportSchedule(eventId);
     if (!event) throw new NotFoundError("Evento não encontrado.");
     if (isEventClosedStatus((event as { status?: string }).status)) {
         throw new ConflictError("O evento já terminou — gere o relatório agora em vez de agendar.", "EVENT_CLOSED");
@@ -140,7 +139,7 @@ export const deleteReportScheduleService = async (id: string, requesterUid: stri
 /**
  * Chamado por `eventScheduleLifecycleProcessor` (job `event-end`) DEPOIS da
  * transição in_progress -> completed já ter sido persistida — nunca em
- * paralelo (RDN §9). Dispara as `ReportSchedule` com frequency
+ * paralelo. Dispara as `ReportSchedule` com frequency
  * "on_event_complete" cadastradas pelo organizador para aquele evento. Não
  * inclui geração automática de um relatório default sem schedule
  * configurado — isso é uma decisão de produto separada (provisionar
@@ -151,7 +150,7 @@ export const triggerOnEventCompleteSchedulesService = async (eventId: string): P
 
     for (const schedule of schedules) {
         try {
-            const owner = schedule.createdBy ? await UserModel.findById(schedule.createdBy).select("uid").lean().exec() : null;
+            const owner = schedule.createdBy ? await findUserForTriggerOnEventCompleteSchedules(schedule.createdBy) : null;
             if (!owner?.uid) continue;
 
             const input = buildGenerateReportInputFromConfig(schedule.reportConfig);

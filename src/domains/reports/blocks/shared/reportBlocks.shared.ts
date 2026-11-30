@@ -1,9 +1,9 @@
 /**
- * Peças comuns aos construtores de seção (Fase 7): montagem na ordem do catálogo, ranking do escopo do relatório e
+ * Peças comuns aos construtores de seção: montagem na ordem do catálogo, ranking do escopo do relatório e
  * leitura das avaliações válidas por projeto. Tudo PURO — o que vem do Mongo chega por parâmetro.
  */
 import { ReportBlockDefinition } from "@app-types/features/report/report.types";
-import { ReportContext } from "@app-types/models/report.model.types";
+import { ReportContext } from "@domains/reports/models/report.model.types";
 import { ReportColumn, ReportKeyValueEntry, ReportRow, ReportSection } from "../../documents/reportDocument.types";
 import {
     ConsolidationMethod,
@@ -62,14 +62,14 @@ export interface RankingBase {
     displayScore: number | null;
     displayMaxScore: number;
     evaluationsCount: number;
-    /** A nota mudou depois do encerramento (descartar/restaurar avaliação) — Fase 5. */
+    /** A nota mudou depois do encerramento (descartar/restaurar avaliação). */
     revised: boolean;
     disciplineIds: string[];
 }
 
 export type RankingRow = RankingBase & { rank: number | null; tied: boolean };
 
-/** Mesmo critério da tela de resultados (Fase 4b): maior percentual primeiro, empate divide a posição ("1, 1, 3"). */
+/** Mesmo critério da tela de resultados: maior percentual primeiro, empate divide a posição ("1, 1, 3"). */
 export const rankRows = (rows: RankingBase[]): RankingRow[] => rankResults(rows).map(({ item, rank, tied }) => ({ ...item, rank, tied }));
 
 /** Escala de exibição comum a todos os projetos com nota — `null` quando misturam escalas (aí só o percentual é comparável). */
@@ -146,7 +146,7 @@ export interface EffectiveEvaluationRow {
 }
 
 /**
- * Avaliações que ENTRAM na nota (válidas), por projeto — a mesma seleção da consolidação (Fase 4b). Base do desvio padrão e da comparação por critério do comparativo.
+ * Avaliações que ENTRAM na nota (válidas), por projeto — a mesma seleção da consolidação. Base do desvio padrão e da comparação por critério do comparativo.
  */
 export const validEvaluationsByProject = (rows: EffectiveEvaluationRow[]): Map<string, EffectiveEvaluationRow[]> => {
     const result = new Map<string, EffectiveEvaluationRow[]>();

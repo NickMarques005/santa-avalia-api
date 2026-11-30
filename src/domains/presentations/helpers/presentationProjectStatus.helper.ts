@@ -1,6 +1,6 @@
 import { PresentationModel } from "../models/presentation.model";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { PresentationProjectModel } from "../models/presentation-project.model";
+import { PresentationProjectModel } from "../models/presentationProject.model";
 import { countOpenFormsByProject } from "./presentationOpenForms.helper";
 import type {
   PresentationProjectStatus,

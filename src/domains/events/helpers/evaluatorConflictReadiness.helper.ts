@@ -1,7 +1,7 @@
 import { conflictKey } from "@domains/evaluations/utils/evaluatorConflict.helper";
 
 /**
- * Itens do blocker `evaluator_is_project_member` da prontidão de publicação (Fase 4a-5): avaliadores integrantes do
+ * Itens do blocker `evaluator_is_project_member` da prontidão de publicação: avaliadores integrantes do
  * grupo do projeto que avaliariam. A criação/edição do vínculo já barra; isto pega dado anterior à regra ou grupo
  * que ganhou o avaliador depois. Função PURA — `conflicts` vem de `loadConflictedPairs`.
  */

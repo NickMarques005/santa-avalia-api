@@ -1,10 +1,10 @@
-import type { IFormSection } from "@app-types/models/form.model.types";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
 import { calculateFormScore } from "@domains/evaluations/utils/scoring/scoreCalculator";
 import type { GradeMode } from "@domains/evaluations/utils/scoring/gradeMode.helper";
 import { ReportSection, infoNote, noDataSection, notApplicableSection } from "../../documents/reportDocument.types";
 import { roundTo } from "../../helpers/reportStats.helper";
-import { ReportContext } from "@app-types/models/report.model.types";
+import { ReportContext } from "@domains/reports/models/report.model.types";
 import { getReportBlockCatalog } from "../../constants/reportCatalog.constants";
 import { BlockBuilder, ORIGIN_NOUN, assembleSections, kv } from "./reportBlocks.shared";
 import { buildEvaluationDetailParts } from "./evaluationDetail.helper";
@@ -16,7 +16,7 @@ export interface EvaluationReportInput {
     /** Nome do evento ou da apresentação. */
     originName: string;
     projectName: string;
-    /** Já anonimizado quando o evento é anônimo (D7.5). */
+    /** Já anonimizado quando o evento é anônimo. */
     evaluatorLabel: string;
     anonymous: boolean;
     formTitle: string | null;

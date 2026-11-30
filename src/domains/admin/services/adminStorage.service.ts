@@ -1,35 +1,13 @@
 import mongoose from "mongoose";
-import { GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { ENV } from "../../../config/environment";
 import { r2Client } from "@resources/storage/config/r2Client.config";
 import { objectStorageService } from "@resources/storage/services/objectStorage.service";
-import { AssetModel } from "@domains/assets/models/asset.model";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { ReportModel } from "@domains/reports/models/report.model";
-import { FormModel } from "@domains/forms/models/form.model";
-import { UserModel } from "@domains/users/models/user.model";
 import { BadRequestError } from "@utils/errors";
-import {
-  DEFAULT_FILE_LIST_LIMIT,
-  DOCUMENT_EXTENSIONS,
-  FILE_LIST_SORTS,
-  IMAGE_EXTENSIONS,
-  MAX_DELETE_KEYS,
-  MAX_LIST_LIMIT,
-  ORPHAN_CACHE_MS,
-  ORPHAN_GRACE_MS,
-  OVERVIEW_CACHE_MS,
-  PRIVATE_PREFIXES,
-  REFERENCE_SCAN_IGNORED_COLLECTIONS,
-  SIGNED_URL_TTL_SECONDS,
-  STORAGE_GROUPS,
-  STORAGE_ROOT,
-  TEMP_PREFIX,
-  VIDEO_EXTENSIONS,
-} from "../constants/adminStorage.constants";
+import { DEFAULT_FILE_LIST_LIMIT, DOCUMENT_EXTENSIONS, FILE_LIST_SORTS, IMAGE_EXTENSIONS, MAX_DELETE_KEYS, ORPHAN_CACHE_MS, ORPHAN_GRACE_MS, OVERVIEW_CACHE_MS, PRIVATE_PREFIXES, REFERENCE_SCAN_IGNORED_COLLECTIONS, SIGNED_URL_TTL_SECONDS, STORAGE_GROUPS, STORAGE_ROOT, TEMP_PREFIX, VIDEO_EXTENSIONS } from "../constants/adminStorage.constants";
+import { deleteAssetsForDeleteFiles } from "../../assets/repositories/asset.repository";
+import { existsAssetForUsages, findAssetsForCollectReferencedKeys, findEvaluationForFileLabels, findEvaluationsForEvaluationLabels, findEventsForEventLabels, findFormsForUsages, findProjectsForProjectLabels, findUsersForEvaluationLabels, findReportTitlesByStorageKeys } from "../repositories/adminStorage.repository";
 
 const bucket = () => process.env.R2_BUCKET_NAME!;
 
@@ -196,21 +174,21 @@ type LabelMap = Map<string, string>;
 const validIds = (ids: string[]) => [...new Set(ids)].filter((id) => mongoose.isValidObjectId(id));
 
 const eventLabels = async (ids: string[]): Promise<LabelMap> => {
-  const docs = await AcademicEventModel.find({ _id: { $in: validIds(ids) } }).select("name").lean().exec();
+  const docs = await findEventsForEventLabels(validIds(ids));
   return new Map(docs.map((doc) => [String(doc._id), doc.name]));
 };
 
 const projectLabels = async (ids: string[]): Promise<LabelMap> => {
-  const docs = await ProjectModel.find({ _id: { $in: validIds(ids) } }).select("name").lean().exec();
+  const docs = await findProjectsForProjectLabels(validIds(ids));
   return new Map(docs.map((doc) => [String(doc._id), doc.name]));
 };
 
 /** "Projeto · Avaliador" (externo pelo nome do convite). */
 const evaluationLabels = async (ids: string[]): Promise<LabelMap> => {
-  const evaluations = await EvaluationModel.find({ _id: { $in: validIds(ids) } }).select("projectId evaluatorId external.name").lean().exec();
+  const evaluations = await findEvaluationsForEvaluationLabels(validIds(ids));
   const [projects, users] = await Promise.all([
     projectLabels(evaluations.map((evaluation) => String(evaluation.projectId))),
-    UserModel.find({ _id: { $in: evaluations.flatMap((evaluation) => (evaluation.evaluatorId ? [evaluation.evaluatorId] : [])) } }).select("name").lean().exec(),
+    findUsersForEvaluationLabels(evaluations),
   ]);
   const userNames = new Map(users.map((user) => [String(user._id), user.name]));
   return new Map(
@@ -240,7 +218,7 @@ const fileLabels = async (prefix: string, keys: string[]): Promise<LabelMap> => 
 
   if (prefix.startsWith(REPORTS_PREFIX) && !prefix.startsWith(`${REPORTS_PREFIX}logos/`)) {
     const mainKey = (key: string) => (key.endsWith(PREVIEW_SUFFIX) ? key.slice(0, -PREVIEW_SUFFIX.length) : key);
-    const reports = await ReportModel.find({ storageKey: { $in: [...new Set(keys.map(mainKey))] } }).select("title storageKey").lean().exec();
+    const reports = await findReportTitlesByStorageKeys([...new Set(keys.map(mainKey))]);
     const titles = new Map(reports.map((report) => [report.storageKey, report.title]));
     return new Map(
       keys.flatMap((key): [string, string][] => {
@@ -253,7 +231,7 @@ const fileLabels = async (prefix: string, keys: string[]): Promise<LabelMap> => 
   if (prefix.startsWith(ATTACHMENTS_PREFIX)) {
     const evaluationId = prefix.slice(ATTACHMENTS_PREFIX.length).split("/")[0];
     if (!mongoose.isValidObjectId(evaluationId)) return new Map();
-    const evaluation = await EvaluationModel.findById(evaluationId).select("attachments.id attachments.name").lean().exec();
+    const evaluation = await findEvaluationForFileLabels(evaluationId);
     const names = new Map((evaluation?.attachments ?? []).map((attachment) => [attachment.id, attachment.name]));
     return new Map(
       keys.flatMap((key): [string, string][] => {
@@ -364,7 +342,7 @@ const collectReferencedKeys = async (): Promise<{ keys: Set<string>; documents: 
   }
 
   // Formulários guardam imagens com contagem de referência; contagem > 0 também protege (o documento pode estar só no Y.Doc).
-  const tracked = await AssetModel.find({ reference_count: { $gt: 0 } }).select("public_id").lean().exec();
+  const tracked = await findAssetsForCollectReferencedKeys();
   tracked.forEach((asset) => keys.add(asset.public_id));
 
   return { keys, documents };
@@ -487,7 +465,7 @@ export const adminStorageService = {
     const formIds = list.filter((place) => place.type === "Form" && !place.name).map((place) => place.id!);
     const evaluationIds = list.filter((place) => place.type === "Evaluation").map((place) => place.id!);
     const [forms, evaluations] = await Promise.all([
-      formIds.length ? FormModel.find({ _id: { $in: validIds(formIds) } }).select("title").lean().exec() : [],
+      formIds.length ? findFormsForUsages(validIds(formIds)) : [],
       evaluationIds.length ? evaluationLabels(evaluationIds) : new Map<string, string>(),
     ]);
     const formTitles = new Map(forms.map((form) => [String(form._id), form.title]));
@@ -497,7 +475,7 @@ export const adminStorageService = {
     }
 
     // Imagens de formulário protegidas só pela contagem de referência (o documento pode estar apenas no Y.Doc).
-    if (list.length === 0 && (await AssetModel.exists({ public_id: key, reference_count: { $gt: 0 } }))) {
+    if (list.length === 0 && (await existsAssetForUsages(key))) {
       return { total: 1, places: [{ type: "Form", typeLabel: "Formulário", id: null, name: "Em edição (ainda não salvo)" }] };
     }
     return { total: list.length, places: list.slice(0, MAX_USAGE_PLACES) };
@@ -541,7 +519,7 @@ export const adminStorageService = {
 
     const result = await objectStorageService.deleteObjects(allowed);
     if (result.deleted.length > 0) {
-      await AssetModel.deleteMany({ public_id: { $in: result.deleted } }).exec();
+      await deleteAssetsForDeleteFiles(result.deleted);
     }
 
     overviewCache = null;

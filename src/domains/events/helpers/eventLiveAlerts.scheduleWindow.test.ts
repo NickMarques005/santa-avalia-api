@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { LiveEvaluationGroup } from "../dtos/eventLiveEvaluations.dto";
 import { LiveAlertsInput, deriveLiveAlerts } from "./eventLiveAlerts.helper";
 

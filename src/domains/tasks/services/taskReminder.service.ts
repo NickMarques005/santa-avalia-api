@@ -1,6 +1,6 @@
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
-import { TaskModel } from "../models/task.model";
 import { addNotificationJob } from "@resources/queues/workers/notifications/notification.job";
+import { findTasksForReconcileTaskReminders, updateTaskForClaimTaskReminder, updateTaskForSendTaskDueReminder } from "../repositories/taskReminder.repository";
 
 /**
  * Lembrete de prazo de tarefa — o Mongo é a fonte da verdade (`dueReminderSentAt`), o BullMQ é só o "acelerador".
@@ -18,7 +18,7 @@ const SWEEP_LIMIT = 200;
 const DUE_TOLERANCE_MS = 2_000;
 const CLOSED_STATUSES = ["done", "cancelled"];
 
-type ReminderTask = {
+export type ReminderTask = {
   _id: unknown;
   title: string;
   dueDate: Date;
@@ -33,20 +33,7 @@ type ReminderTask = {
  * adiado não dispara cedo nem "queima" o lembrete do prazo novo) e nada foi enviado ainda. Devolve a tarefa ou null.
  */
 const claimTaskReminder = (taskId: string, now: Date) =>
-  TaskModel.findOneAndUpdate(
-    {
-      _id: taskId,
-      isDeleted: false,
-      status: { $nin: CLOSED_STATUSES },
-      dueDate: { $ne: null, $lte: new Date(now.getTime() + DUE_TOLERANCE_MS) },
-      dueReminderSentAt: null,
-    },
-    { $set: { dueReminderSentAt: now } },
-    { new: true },
-  )
-    .select("title dueDate scope eventId assignees createdBy")
-    .lean<ReminderTask>()
-    .exec();
+  updateTaskForClaimTaskReminder(taskId, CLOSED_STATUSES, now, DUE_TOLERANCE_MS);
 
 /**
  * Notifica o(s) responsável(is) pelo prazo da tarefa, uma única vez. Retorna `true` se ESTA chamada enviou.
@@ -85,7 +72,7 @@ export const sendTaskDueReminder = async (taskId: string, now: Date = new Date()
 
   if (results.every((result) => result.status === "rejected")) {
     // Nenhum aviso entrou na fila: libera o claim (só se ainda for o nosso) e o varredor tenta de novo.
-    await TaskModel.updateOne({ _id: taskId, dueReminderSentAt: now }, { $set: { dueReminderSentAt: null } }).exec();
+    await updateTaskForSendTaskDueReminder(taskId, now);
     console.error(`(taskReminder) Não foi possível enfileirar o lembrete da tarefa ${taskId}; será tentado de novo.`);
     return false;
   }
@@ -99,16 +86,7 @@ export interface TaskReminderSweepReport {
 
 /** Passada do loop de manutenção: envia os lembretes vencidos que ficaram sem aviso (Redis perdeu o job, API fora…). */
 export const reconcileTaskReminders = async (now: Date = new Date()): Promise<TaskReminderSweepReport> => {
-  const candidates = await TaskModel.find({
-    isDeleted: false,
-    status: { $nin: CLOSED_STATUSES },
-    dueDate: { $lte: now, $gte: new Date(now.getTime() - TASK_REMINDER_SWEEP_WINDOW_MS) },
-    dueReminderSentAt: null,
-  })
-    .select("_id")
-    .limit(SWEEP_LIMIT)
-    .lean()
-    .exec();
+  const candidates = await findTasksForReconcileTaskReminders(CLOSED_STATUSES, now, TASK_REMINDER_SWEEP_WINDOW_MS, SWEEP_LIMIT);
 
   let sent = 0;
   for (const candidate of candidates) {

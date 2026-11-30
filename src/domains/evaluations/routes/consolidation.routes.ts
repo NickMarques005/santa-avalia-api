@@ -4,8 +4,8 @@ import { loadEvent } from "@middlewares/loadEvent.middleware";
 import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
 
 /**
- * Consolidação das avaliações (Fase 4b) — leitura, só para quem gerencia avaliações (ou organiza o evento). O avaliador
- * NÃO vê a nota dos outros; a publicação de resultados é a Fase 6.
+ * Consolidação das avaliações — leitura, só para quem gerencia avaliações (ou organiza o evento). O avaliador
+ * NÃO vê a nota dos outros.
  *
  *  - `eventResultsRouter`   mounted em /events/:eventId/results
  *  - `projectResultRouter`  mounted em /events/:eventId/projects/:projectId/result

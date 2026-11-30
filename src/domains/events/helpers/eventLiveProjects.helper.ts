@@ -1,4 +1,4 @@
-import { isEvaluationTerminal } from "@app-types/models/evaluation.model.types";
+import { isEvaluationTerminal } from "@domains/evaluations/models/evaluation.model.types";
 import { LiveDisciplineItem, LiveEvaluationSummary } from "../dtos/eventLiveEvaluations.dto";
 import {
   LiveFilterTargets,

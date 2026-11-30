@@ -1,5 +1,5 @@
 import mongoose, { Schema, Model } from "mongoose";
-import { NotificationPreferenceDocument } from "@app-types/models/notificationPreference.model.types";
+import { NotificationPreferenceDocument } from "@domains/notificationPreferences/models/notificationPreference.model.types";
 import {
   ChannelPreferences,
   NOTIFICATION_CATEGORIES,

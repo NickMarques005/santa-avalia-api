@@ -1,8 +1,8 @@
 import { EventLocation } from "@app-types/features/event/event.structure.types";
 import { EventPeriod } from "@app-types/features/period/period.types";
 import { ProjectGroupMember } from "@app-types/features/project/project.types";
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
-import { ReportFormatType, ReportStatus, ReportType } from "@app-types/models/report.model.types";
+import { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
+import { ReportFormatType, ReportStatus, ReportType } from "@domains/reports/models/report.model.types";
 
 export interface EventViewProjectItem {
   id: string;

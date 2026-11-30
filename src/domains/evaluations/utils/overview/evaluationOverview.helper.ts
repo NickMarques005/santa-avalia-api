@@ -1,6 +1,6 @@
 import { isEventFinished } from "@app-types/features/event/event.structure.types";
 import { DateTime } from "luxon";
-import { EVALUATION_NO_GRADE_STATUSES, EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_NO_GRADE_STATUSES, EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { DEFAULT_EVENT_TIMEZONE } from "@domains/events/helpers/effectiveEventDates.helper";
 import {
   EvaluationOverviewBannerItem,

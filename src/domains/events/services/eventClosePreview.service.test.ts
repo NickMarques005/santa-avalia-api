@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Pré-visualização do encerramento (Fase 5) com as fontes SUBSTITUÍDAS: prova a montagem (projetos sem nota,
+ * Pré-visualização do encerramento com as fontes SUBSTITUÍDAS: prova a montagem (projetos sem nota,
  * ranking esperado, "antes do previsto", contagens) — o que cada fonte devolve é testado nos próprios serviços.
  */
 

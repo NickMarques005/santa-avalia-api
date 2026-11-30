@@ -44,7 +44,7 @@ export const findSavedEventIdsForUser = async (
 /**
  * Lista paginada dos eventos salvos pelo usuário, ordenada por "salvos
  * recentemente" (createdAt desc). Eventos soft-deletados são filtrados no
- * join, sem exigir limpeza ativa da coleção SavedEvent (RDN §5).
+ * join, sem exigir limpeza ativa da coleção SavedEvent.
  */
 export const findSavedEventsPaginated = async (
   userId: Types.ObjectId,

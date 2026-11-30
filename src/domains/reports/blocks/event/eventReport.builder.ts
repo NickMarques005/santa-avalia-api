@@ -33,7 +33,7 @@ export type EventEvaluationRecord = ScopeEvaluationRecord;
 
 export interface EventReportInput {
     eventName: string;
-    /** `evaluation.anonymous` — os nomes dos avaliadores saem como "Avaliador N" nas listas de notas (D7.5). */
+    /** `evaluation.anonymous` — os nomes dos avaliadores saem como "Avaliador N" nas listas de notas. */
     anonymous?: boolean;
     /** Só é carregado quando o bloco `evaluations_list` foi pedido. */
     evaluationRecords?: EventEvaluationRecord[];
@@ -41,7 +41,7 @@ export interface EventReportInput {
     method: ConsolidationMethod;
     frozenAt: string | null;
     resultsPublishedAt: string | null;
-    /** Resultado consolidado de TODOS os projetos do evento (a Fase 4b) — o escopo (disciplina) é aplicado aqui dentro. */
+    /** Resultado consolidado de TODOS os projetos do evento — o escopo (disciplina) é aplicado aqui dentro. */
     items: EventResultItemDto[];
     projects: EventReportProject[];
     disciplines: DisciplineRef[];
@@ -49,7 +49,7 @@ export interface EventReportInput {
     filterDiscipline: DisciplineRef | null;
     groupBy: "project" | "discipline" | null;
     evaluationRows: EvaluationCountRow[];
-    /** Nome por avaliador. Em `evaluator_participation` NÃO é anonimizado (D7.5). */
+    /** Nome por avaliador. Em `evaluator_participation` NÃO é anonimizado. */
     evaluatorNames: Map<string, string | null>;
     /** Notas por formulário de cada projeto — base do bloco de atenção. */
     perFormScoresByProject: Map<string, { formId: string; score: number }[]>;

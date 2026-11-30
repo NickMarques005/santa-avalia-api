@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { ExternalEvaluatorInviteModel } from "../models/externalEvaluatorInvite.model";
+import type { ExternalEvaluatorInviteModel } from "../models/externalEvaluatorInvite.model";
 import {
     deriveInviteStatus,
     InviteTargetPair,
@@ -8,8 +8,7 @@ import {
     pairKey,
     resolveInviteTargets,
 } from "./externalInvite.service";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { withFormRevisionPause } from "@domains/evaluations/repositories/evaluations.repository";
+import { insertPreparedEvaluation, withFormRevisionPause } from "@domains/evaluations/repositories/evaluations.repository";
 import {
     assertEvaluationEditable,
     EvaluationDoc,
@@ -19,29 +18,22 @@ import {
 } from "@domains/evaluations/services/evaluation.service";
 import { resolveEvaluationEditBlock } from "@domains/evaluations/utils/evaluationEditAccess.helper";
 import { buildEvaluationFormView } from "@domains/evaluations/utils/evaluationDetail.helper";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { PresentationModel } from "@domains/presentations/models/presentation.model";
 import { getPresentationTurnBlock, isPresentationProjectReleased, type PresentationTurnState } from "@domains/presentations/helpers/presentationEvaluationAccess.helper";
-import { PresentationProjectModel } from "@domains/presentations/models/presentation-project.model";
-import { ProjectModel } from "@domains/projects/models/project.model";
-import { FormAssignmentModel } from "@domains/formAssignments/models/formAssignment.model";
-import { FormModel } from "@domains/forms/models/form.model";
 import { getFormVideoPlayback } from "@domains/forms/services/formVideoPlayback.service";
 import { sendExternalEvaluationCopy } from "./externalEvaluatorMail.service";
 import { getRateLimiter } from "@resources/rateLimiter/rateLimiter.config";
-import { hashOpaqueToken } from "@utils/helpers/token/opaqueToken.helper";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { withFormSnapshotUrl } from "@utils/helpers/image/resolveAvatarUrl.helper";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyRequestsError } from "@utils/errors";
-import { UserModel } from "@domains/users/models/user.model";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
+import { findEvaluationForEnsureExternalEvaluation, findEvaluationForFindExternalEvaluation, findEvaluationForFindExternalEvaluation2, findEvaluationsForExternalInviteOverview, findEventForPublicContext, findExternalEvaluatorInviteForActiveInvite, findFormAssignmentForEnsureExternalEvaluation, findFormForExternalFormVideoUrl, findFormForExternalTarget, findFormsForExternalInviteOverview, findPresentationForPublicContext, findPresentationProjectsForFindProjectCards, findProjectsForFindProjectCards, findUserForIdentity, updateExternalEvaluatorInviteForExternalInviteOverview } from "../repositories/externalEvaluationPublic.repository";
 
 /**
- * API pública do avaliador externo (magic link, X3). Sem login: o token é a credencial. Em TODA requisição: token
+ * API pública do avaliador externo (magic link). Sem login: o token é a credencial. Em TODA requisição: token
  * válido (hash), convite ativo e não vencido, contexto em andamento, alvo liberado pelo convite e sem conflito.
  * Token inválido/revogado/vencido = 404 genérico (não revela se existiu) e consome 1 tentativa do IP.
  *
- * Identidade (PLANO_CONVITE_AVALIACAO_V2, Parte B): o token AUTORIZA; quem avalia é decidido no acesso. Se o e-mail do
+ * Identidade: o token AUTORIZA; quem avalia é decidido no acesso. Se o e-mail do
  * convite tem conta, exige login com ESSA conta e a avaliação é gravada nela (`evaluatorId` + `invite`); sem conta,
  * segue anônima (`external`). Nunca identifica só pelo e-mail — sem login, quem tivesse o link avaliaria "como" a conta.
  */
@@ -67,7 +59,7 @@ const loadActiveInvite = async (token: string, ip: string): Promise<InviteDoc> =
     }
     if (!TOKEN_PATTERN.test(token)) return rejectToken(ip);
 
-    const invite = await ExternalEvaluatorInviteModel.findOne({ tokenHash: hashOpaqueToken(token) }).exec();
+    const invite = await findExternalEvaluatorInviteForActiveInvite(token);
     if (!invite || deriveInviteStatus(invite) !== "active") return rejectToken(ip);
     return invite;
 };
@@ -86,11 +78,7 @@ const maskEmail = (email: string) => {
 
 const resolveIdentity = async (invite: InviteDoc, requesterUid: string | null): Promise<Identity> => {
     // E-mail do User não é normalizado no cadastro: compara sem caixa (o do convite já é minúsculo).
-    const account = (await UserModel.findOne({ email: invite.email })
-        .collation({ locale: "en", strength: 2 })
-        .select("_id uid name")
-        .lean()
-        .exec()) as { _id: Types.ObjectId; uid: string; name: string } | null;
+    const account = (await findUserForIdentity(invite.email)) as { _id: Types.ObjectId; uid: string; name: string } | null;
     if (!account) return { mode: "anonymous" };
     const maskedEmail = maskEmail(invite.email);
     if (!requesterUid) return { mode: "account", status: "login_required", maskedEmail };
@@ -117,7 +105,7 @@ const assertIdentity = (identity: Identity) => {
         : new ForbiddenError(`Este convite é para ${identity.maskedEmail} — entre com essa conta para avaliar.`, "EXTERNAL_WRONG_ACCOUNT");
 };
 
-interface PublicContext {
+export interface PublicContext {
     type: "event" | "presentation";
     id: string;
     name: string;
@@ -149,7 +137,7 @@ const toContextView = (ctx: PublicContext) => ({
 
 const loadPublicContext = async (invite: InviteDoc): Promise<PublicContext> => {
     if (invite.contextType === "event") {
-        const event = (await AcademicEventModel.findById(invite.eventId).select("name status isArchived isDeleted shortDescription image effectiveEndAt extendedEndAt").lean().exec()) as {
+        const event = (await findEventForPublicContext(invite.eventId)) as {
             _id: unknown;
             name: string;
             status?: string | null;
@@ -181,7 +169,7 @@ const loadPublicContext = async (invite: InviteDoc): Promise<PublicContext> => {
         };
     }
 
-    const presentation = (await PresentationModel.findById(invite.presentationId).select("name status isDeleted description image period settings.evaluation currentProjectId presentedProjectIds").lean().exec()) as PresentationTurnState & {
+    const presentation = (await findPresentationForPublicContext(invite.presentationId)) as PresentationTurnState & {
         _id: unknown;
         name: string;
         status?: string;
@@ -242,10 +230,10 @@ const pairFilter = (ctx: PublicContext, pair: InviteTargetPair) => ({
  */
 const findExternalEvaluation = async (invite: InviteDoc, ctx: PublicContext, pair: InviteTargetPair, identity: Identity) => {
     if (isAccount(identity)) {
-        const own = await EvaluationModel.findOne({ ...pairFilter(ctx, pair), evaluatorId: identity.userId }).exec();
+        const own = await findEvaluationForFindExternalEvaluation(pairFilter(ctx, pair), identity.userId);
         if (own) return own;
     }
-    return EvaluationModel.findOne({ ...pairFilter(ctx, pair), "external.inviteId": invite._id }).exec();
+    return findEvaluationForFindExternalEvaluation2(pairFilter(ctx, pair), invite._id);
 };
 
 /**
@@ -290,17 +278,11 @@ const ensureExternalEvaluation = async (
 
     let formAssignmentId: Types.ObjectId | null = null;
     if (ctx.type === "event") {
-        const assignment = await FormAssignmentModel.findOne({ eventId: ctx.id, projectId: pair.projectId, formId: pair.formId })
-            .select("_id")
-            .lean()
-            .exec();
+        const assignment = await findFormAssignmentForEnsureExternalEvaluation(ctx.id, pair.projectId, pair.formId);
         if (!assignment) throw new NotFoundError("Este projeto não está liberado para você avaliar.");
         formAssignmentId = assignment._id as Types.ObjectId;
     } else {
-        const sibling = await EvaluationModel.findOne({ presentationId: ctx.id, projectId: pair.projectId, formId: pair.formId })
-            .select("formAssignmentId")
-            .lean()
-            .exec();
+        const sibling = await findEvaluationForEnsureExternalEvaluation(ctx.id, pair.projectId, pair.formId);
         formAssignmentId = (sibling?.formAssignmentId as Types.ObjectId | undefined) ?? new Types.ObjectId();
     }
 
@@ -318,7 +300,7 @@ const ensureExternalEvaluation = async (
             answers: [],
             status: "available" as const,
         }]);
-        return await EvaluationModel.create(payload);
+        return await insertPreparedEvaluation(payload);
     } catch (err) {
         // Duas abas salvando ao mesmo tempo: o índice único (vínculo, convite) barra a 2ª — usa a que ganhou.
         if ((err as { code?: number }).code === 11000) {
@@ -337,8 +319,8 @@ const findProjectCards = async (ctx: PublicContext, projectIds: string[]): Promi
     const fields = "name description image";
     return (
         ctx.type === "event"
-            ? await ProjectModel.find(filter).select(fields).lean().exec()
-            : await PresentationProjectModel.find(filter).select(fields).lean().exec()
+            ? await findProjectsForFindProjectCards(filter, fields)
+            : await findPresentationProjectsForFindProjectCards(filter, fields)
     ) as ProjectCardRow[];
 };
 
@@ -378,7 +360,7 @@ const editState = (ctx: PublicContext, evaluation: EvaluationDoc | null, project
 export const getExternalInviteOverviewService = async (token: string, ip: string, requesterUid: string | null) => {
     const invite = await loadActiveInvite(token, ip);
     const [ctx, identity] = await Promise.all([loadPublicContext(invite), resolveIdentity(invite, requesterUid)]);
-    await ExternalEvaluatorInviteModel.updateOne({ _id: invite._id }, { $inc: { accessCount: 1 }, $set: { lastAccessAt: new Date() } });
+    await updateExternalEvaluatorInviteForExternalInviteOverview(invite._id);
 
     // Login exigido / conta errada: diz só para quem é o convite (e-mail mascarado), sem a lista de projetos.
     if (identity.mode === "account" && identity.status !== "ok") {
@@ -395,11 +377,8 @@ export const getExternalInviteOverviewService = async (token: string, ip: string
         ? { $or: [{ "external.inviteId": invite._id }, { evaluatorId: identity.userId }] }
         : { "external.inviteId": invite._id };
     const [evaluations, forms, projects] = await Promise.all([
-        EvaluationModel.find({ ...contextFilter(ctx), ...ownFilter })
-            .select("projectId formId status submittedAt evaluatorId invite")
-            .lean()
-            .exec(),
-        FormModel.find({ _id: { $in: [...new Set(targets.map((t) => t.formId))] } }).select("title").lean().exec(),
+        findEvaluationsForExternalInviteOverview(contextFilter(ctx), ownFilter),
+        findFormsForExternalInviteOverview(targets),
         findProjectCards(ctx, [...new Set(targets.map((t) => t.projectId))]),
     ]);
     // A da conta vence a anônima antiga do mesmo par (a anônima vira da conta no próximo salvamento).
@@ -441,7 +420,7 @@ export const getExternalInviteOverviewService = async (token: string, ip: string
 export const getExternalTargetService = async (token: string, ip: string, projectId: string, formId: string, requesterUid: string | null) => {
     const { invite, identity, ctx, pair } = await loadTarget(token, ip, projectId, formId, requesterUid);
     const [form, evaluation, project] = await Promise.all([
-        FormModel.findById(pair.formId).lean().exec(),
+        findFormForExternalTarget(pair.formId),
         findExternalEvaluation(invite, ctx, pair, identity),
         loadProjectCard(ctx, pair.projectId),
     ]);
@@ -518,6 +497,6 @@ export const getExternalFormVideoUrlService = async (
     requesterUid: string | null,
 ) => {
     const { pair } = await loadTarget(token, ip, projectId, formId, requesterUid);
-    const form = await FormModel.findById(pair.formId).select("sections").lean().exec();
+    const form = await findFormForExternalFormVideoUrl(pair.formId);
     return getFormVideoPlayback(form?.sections, videoFile);
 };

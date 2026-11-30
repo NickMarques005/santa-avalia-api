@@ -6,7 +6,7 @@ const objectIdField = z.string().refine((v) => Types.ObjectId.isValid(v), {
 });
 
 // `null` explícito limpa o override (volta a herdar do slot); campo ausente
-// não mexe no valor atual — distinção intencional (RDN §1).
+// não mexe no valor atual — distinção intencional.
 export const UpdateEventSessionDto = z
   .object({
     title: z.string().nullable().optional(),
@@ -22,7 +22,7 @@ export const AssignFormAssignmentsDto = z.object({
   formAssignmentIds: z.array(objectIdField).min(1, "Informe ao menos um formAssignmentId."),
 });
 
-// Mesmos três estados de `getSessionStatus.helper.ts` no frontend (RDN §2/§4).
+// Mesmos três estados de `getSessionStatus.helper.ts` no frontend.
 export const EventSessionStatusEnum = z.enum(["upcoming", "ongoing", "ended"]);
 
 export const ListEventSessionsQueryDto = z.object({

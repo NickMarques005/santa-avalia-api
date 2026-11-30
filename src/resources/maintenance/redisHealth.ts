@@ -1,15 +1,14 @@
 /**
  * Saúde do Redis (somente LEITURA: `INFO memory` e `INFO persistence`). O plano gratuito do Redis Cloud não
- * permite mudar a política de memória nem ligar persistência, então o app precisa ENXERGAR o risco em vez de
+ * permite mudar a política de memória, então o app precisa ENXERGAR o risco em vez de
  * descobri-lo quando as escritas começarem a falhar com OOM:
  *  - política diferente de `noeviction`: o BullMQ perde chaves em silêncio sob pressão de memória;
  *  - uso de memória alto: com `noeviction`, cheio = publicar evento/notificar/gerar relatório param de funcionar;
- *  - sem persistência efetiva: um reinício do Redis apaga as filas (o Mongo reconstrói o resto).
  * O Redis Cloud NÃO informa `maxmemory` no INFO, por isso o teto vem de `REDIS_MAX_MEMORY_MB`.
  */
 
 export type RedisHealthLevel = "info" | "warn" | "critical";
-export type RedisHealthCode = "policy_not_noeviction" | "memory_high" | "memory_critical" | "no_persistence";
+export type RedisHealthCode = "policy_not_noeviction" | "memory_high" | "memory_critical";
 
 export interface RedisHealthSnapshot {
   policy: string | null;
@@ -29,8 +28,6 @@ export interface RedisHealthFinding {
 
 export const MEMORY_WARN_RATIO = 0.75;
 export const MEMORY_CRITICAL_RATIO = 0.9;
-/** Snapshot RDB mais antigo que isto conta como "sem persistência efetiva". */
-export const RDB_STALE_MS = 24 * 60 * 60 * 1000;
 /** O mesmo aviso não é repetido antes disto (a não ser que piore de nível). */
 export const HEALTH_LOG_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -77,7 +74,7 @@ export const buildRedisHealthSnapshot = (
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-export const evaluateRedisHealth = (snapshot: RedisHealthSnapshot, now: Date = new Date()): RedisHealthFinding[] => {
+export const evaluateRedisHealth = (snapshot: RedisHealthSnapshot): RedisHealthFinding[] => {
   const findings: RedisHealthFinding[] = [];
 
   if (snapshot.policy && snapshot.policy !== "noeviction") {
@@ -104,17 +101,6 @@ export const evaluateRedisHealth = (snapshot: RedisHealthSnapshot, now: Date = n
         message: `Memória do Redis alta: ${detail}. Revise a retenção das filas ou aumente o plano.`,
       });
     }
-  }
-
-  const rdbFresh = snapshot.rdbLastSaveAt !== null && now.getTime() - snapshot.rdbLastSaveAt.getTime() < RDB_STALE_MS;
-  if (snapshot.aofEnabled === false && !rdbFresh) {
-    findings.push({
-      code: "no_persistence",
-      level: "info",
-      message:
-        "Redis sem persistência efetiva (AOF desligado e sem snapshot recente): um reinício apaga as filas. " +
-        "Eventos, tarefas e relatórios se reconstroem a partir do Mongo; notificações na fila no instante da perda não.",
-    });
   }
 
   return findings;
@@ -174,7 +160,7 @@ export const createRedisHealthMonitor = (opts: {
     }
 
     const at = now();
-    const findings = evaluateRedisHealth(snapshot, at);
+    const findings = evaluateRedisHealth(snapshot);
     for (const finding of findings) {
       if (!shouldLogFinding(logged.get(finding.code), finding, at.getTime())) continue;
       logged.set(finding.code, { level: finding.level, loggedAt: at.getTime() });

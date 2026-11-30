@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 
 /**
  * Página de pós-evento (`GET /events/:id/post-event[/projects]`). Complementa a casca do live (`GET /live`, que já traz

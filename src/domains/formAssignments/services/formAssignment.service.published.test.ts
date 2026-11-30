@@ -51,13 +51,13 @@ vi.mock("@domains/eventSessions/repositories/eventSession.repository", () => ({
 vi.mock("@domains/evaluations/repositories/evaluations.repository", () => ({
   EvaluationsRepository: { findStartedEvaluatorIdsByFormAssignment: vi.fn(async () => state.startedIds) },
 }));
-vi.mock("@domains/forms/models/form.model", () => ({
-  FormModel: { findById: vi.fn(() => ({ select: () => ({ lean: async () => ({ title: "Rubrica" }) }) })) },
+vi.mock("@domains/forms/repositories/form.repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@domains/forms/repositories/form.repository")>()),
+  findFormByIdSelect: vi.fn(async () => ({ title: "Rubrica" })),
 }));
-vi.mock("@domains/projects/models/project.model", () => ({
-  ProjectModel: {
-    findOne: vi.fn(() => ({ select: () => ({ lean: async () => ({ ...state.project, _id: PROJECT_ID }) }) })),
-  },
+vi.mock("@domains/projects/repositories/project.repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@domains/projects/repositories/project.repository")>()),
+  findActiveProjectSelect: vi.fn(async () => ({ ...state.project, _id: PROJECT_ID })),
 }));
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({ resolveUserObjectId: vi.fn(async () => null) }));
 vi.mock("@domains/users/repositories/user.repository", () => ({ findUserByUid: vi.fn(async () => null) }));

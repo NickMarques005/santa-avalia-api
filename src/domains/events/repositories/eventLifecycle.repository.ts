@@ -86,7 +86,7 @@ export const unpublishEvent = async (eventId: string | Types.ObjectId) => {
   ).exec();
 };
 
-// ─── Ciclo de vida agendado (Fase 2) ───────────────────────────────────────────────────────────────────
+// ─── Ciclo de vida agendado ───────────────────────────────────────────────────────────────────
 // Todas as transições são findOneAndUpdate com o estado de origem no filtro: só UM executor vence a corrida
 // (job × reconciliador × endpoint manual) e os perdedores recebem null.
 
@@ -195,7 +195,7 @@ export const claimEndEffects = (eventId: string | Types.ObjectId, now: Date) =>
   ).exec();
 
 /**
- * Libera os resultados (Fase 6). CAS: só UM executor vence e só com o evento encerrado, congelado, vivo (não
+ * Libera os resultados. CAS: só UM executor vence e só com o evento encerrado, congelado, vivo (não
  * arquivado/removido) e ainda não publicado — o caller distingue o motivo da recusa relendo o snapshot.
  */
 export const claimResultsPublication = (eventId: string | Types.ObjectId, now: Date, by: Types.ObjectId | null) =>

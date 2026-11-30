@@ -13,10 +13,10 @@ import {
 } from "@domains/externalEvaluators/services/externalEvaluationPublic.service";
 
 /**
- * Magic link do avaliador externo (X3) — público, SEM auth: o token da URL é a credencial. O front abre
+ * Magic link do avaliador externo — público, SEM auth: o token da URL é a credencial. O front abre
  * `/avaliar/:token` e chama estas rotas. Token inválido/revogado/vencido = 404 genérico; 10 falhas/IP/hora = 429
  * (no serviço). O limite "public" por IP cobre o tráfego normal (lista + autosave). `optionalAuthMiddleware` só
- * identifica quem está logado: se o e-mail do convite tem conta, o serviço exige ESSA conta (PLANO_CONVITE_AVALIACAO_V2).
+ * identifica quem está logado: se o e-mail do convite tem conta, o serviço exige ESSA conta.
  */
 const evaluationPublicRouter = Router();
 evaluationPublicRouter.use(rateLimitMiddleware("public", "ip"));

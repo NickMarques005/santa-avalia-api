@@ -1,9 +1,9 @@
 import { userSafeMessage } from "@utils/errors";
 import { batchUpdateGoogleForm, createGoogleForm, fetchGoogleForm } from "@resources/googleForms/googleFormsClient";
-import { FormService } from "@domains/forms/services/form.services";
-import { FormTemplateService } from "@domains/templates/form/services/form-template.service";
+import { FormService } from "@domains/forms/services/form.service";
+import { FormTemplateService } from "@domains/templates/form/services/formTemplate.service";
 import { mapFormToGoogleForm, mapGoogleFormToForm } from "../helpers/googleFormsMapper.helper";
-import { IFormContent, IFormSection } from "@app-types/models/form.model.types";
+import { IFormContent, IFormSection } from "@domains/forms/models/form.model.types";
 import {
   GoogleFormExportResult,
   GoogleFormImportDraftResult,

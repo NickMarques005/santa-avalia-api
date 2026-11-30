@@ -15,15 +15,17 @@ const release = vi.hoisted(() => vi.fn());
 vi.mock("../models/event.model", () => ({
     AcademicEventModel: { find: () => ({ select: () => ({ lean: () => ({ exec: async () => state.events }) }) }) },
 }));
-vi.mock("@domains/eventSessions/models/eventSession.model", () => ({
-    EventSessionModel: {
+// As escritas de sessão moram no repository do domínio eventSessions, que importa o model como default.
+vi.mock("@domains/eventSessions/models/eventSession.model", () => {
+    const EventSessionModel = {
         find: (query: Record<string, unknown>) => ({
             lean: () => ({ exec: async () => ("startedActivityAt" in query ? state.sessions.filter((s) => !s.started) : []) }),
         }),
         findOneAndUpdate: (...args: unknown[]) => ({ lean: () => ({ exec: async () => (claim(...args), state.claimed ? { _id: "s1" } : null) }) }),
         updateOne: (...args: unknown[]) => ({ exec: async () => release(...args) }),
-    },
-}));
+    };
+    return { EventSessionModel, default: EventSessionModel };
+});
 vi.mock("@domains/activities/services/eventActivity.service", () => ({ recordEventActivity: record }));
 vi.mock("./eventLiveNotifications.service", () => ({ notifyLiveEvent: notify }));
 

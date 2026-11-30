@@ -8,7 +8,7 @@ import { REPORT_TABLE_THEMES, ReportTableThemeId } from "../constants/reportTabl
  * por seção, com os números como NÚMEROS de verdade (o professor filtra, soma e faz fórmula em cima). Mesmo padrão da
  * exportação de listas do app (`shared/lib/export/drivers/xlsxDriver.ts`): título e linha de metadados no topo, tabela
  * com cabeçalho na cor do tema, zebra, bordas, cabeçalho congelado e largura de coluna que acompanha o conteúdo.
- * ExcelJS não escreve gráfico nativo: os gráficos viram tabela + barra de dados (formatação condicional) — D7.7. Para
+ * ExcelJS não escreve gráfico nativo: os gráficos viram tabela + barra de dados (formatação condicional). Para
  * volumes muito grandes, `ExcelJS.stream.xlsx.WorkbookWriter` mantém a memória baixa; no tamanho de dado atual não é preciso.
  */
 

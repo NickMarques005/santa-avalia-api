@@ -11,7 +11,7 @@ export interface TemplatePermissionSubject {
 }
 
 /**
- * Enforcement real da tabela de permissões do RDN de Templates (seção 4.2).
+ * Enforcement real da tabela de permissões dos templates.
  * Backend é a fonte de verdade — frontend só usa os campos pra esconder/
  * mostrar botões. `actorId` já deve estar resolvido pro mesmo formato de
  * `template.ownerId` (string do _id do Mongo), nunca o uid do Firebase cru.

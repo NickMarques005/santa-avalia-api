@@ -34,7 +34,10 @@ vi.mock("../models/evaluation.model", () => ({
     },
 }));
 vi.mock("@domains/projects/models/project.model", () => ({ ProjectModel: { findOne: vi.fn(() => chain(() => state.project)) } }));
-vi.mock("@domains/forms/models/form.model", () => ({ FormModel: { findOne: vi.fn(() => chain(() => state.form)) } }));
+vi.mock("@domains/forms/models/form.model", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@domains/forms/models/form.model")>()),
+    FormModel: { findOne: vi.fn(() => chain(() => state.form)) },
+}));
 vi.mock("@domains/formAssignments/repositories/formAssignment.repository", () => ({
     FormAssignmentRepository: {
         findById: vi.fn(async () => (calls.push.mock.calls.length > 0 && state.fresh ? state.fresh : state.assignment)),

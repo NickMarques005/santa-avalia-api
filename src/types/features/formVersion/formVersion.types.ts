@@ -5,8 +5,8 @@ import {
   IFormSection,
   IFormSettings,
   IFormTheme,
-} from "@app-types/models/form.model.types";
-import { FormVersionTrigger } from "@app-types/models/formVersion.model.types";
+} from "@domains/forms/models/form.model.types";
+import { FormVersionTrigger } from "@domains/formVersions/models/formVersion.model.types";
 import { AppUser } from "@app-types/user/user.types";
 
 export interface FormVersionBase {

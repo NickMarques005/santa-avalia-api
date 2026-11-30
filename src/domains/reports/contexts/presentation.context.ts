@@ -1,8 +1,8 @@
 import { Types } from "mongoose";
 import { PresentationModel } from "@domains/presentations/models/presentation.model";
-import { PresentationProjectModel } from "@domains/presentations/models/presentation-project.model";
+import { PresentationProjectModel } from "@domains/presentations/models/presentationProject.model";
 import { loadPresentationForActor } from "@domains/presentations/helpers/presentationAccess.helper";
-import { DisciplineModel } from "@domains/discipline/models/discipline.model";
+import { DisciplineModel } from "@domains/disciplines/models/discipline.model";
 import { HttpError, NotFoundError } from "@utils/errors";
 import {
     aggregatePresentationEvaluationReport,
@@ -28,8 +28,8 @@ export const presentationReportContext: ReportContextAdapter = {
     },
 
     /**
-     * Só a gestão (criador, participante com `canManage` ou admin) gera — não há autoatendimento do avaliador (D2).
-     * Só com a apresentação encerrada (D3): o relatório é a foto do resultado final.
+     * Só a gestão (criador, participante com `canManage` ou admin) gera — não há autoatendimento do avaliador.
+     * Só com a apresentação encerrada: o relatório é a foto do resultado final.
      */
     authorize: async ({ origin, input, requesterUid }) => {
         const { doc } = await loadPresentationForActor(requesterUid, origin.id, "manage");

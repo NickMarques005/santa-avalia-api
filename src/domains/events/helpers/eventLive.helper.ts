@@ -2,7 +2,7 @@ import { AcademicEvent, EventMember } from "@app-types/features/event/event.type
 import { EventSettings } from "@app-types/features/event/event.settings.types";
 import { EventPeriod, SlotMeta } from "@app-types/features/period/period.types";
 import { EventSession } from "@app-types/features/eventSession/eventSession.types";
-import { EvaluationStatus } from "@app-types/models/evaluation.model.types";
+import { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { SessionWindow, deriveEvaluationStatus, evaluateAvailability } from "@domains/evaluations/utils/evaluationAvailability.helper";
 import { checkEventPermission } from "./checkEventPermission.helper";
 import { countSlotsLeft } from "@domains/evaluations/utils/openAssignmentClaim.helper";

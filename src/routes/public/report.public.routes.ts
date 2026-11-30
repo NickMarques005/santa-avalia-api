@@ -4,8 +4,8 @@ import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import { resolvePublicReportShareService } from "@domains/reports/services/reportShare.service";
 
 /**
- * Rota pública do magic link (RDN Relatórios §10) — sem middlewares de
- * auth. `https://app.../relatorio/{token}` (RDN) é a página do FRONTEND;
+ * Rota pública do magic link — sem middlewares de
+ * auth. `https://app.../relatorio/{token}` é a página do FRONTEND;
  * ela chama este endpoint pra resolver o token numa signed URL e então
  * redireciona/baixa. Resposta genérica em qualquer falha — nunca revela se
  * o token existiu (tratado dentro do service via NotFoundError uniforme).

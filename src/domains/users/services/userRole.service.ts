@@ -1,5 +1,5 @@
-import { UserModel } from "../models/user.model";
 import { UserRoleType } from "@app-types/user/role.types";
+import { findUserForUserRoleByUid } from "../repositories/userRole.repository";
 
 export type UserAuthInfo = {
   role: UserRoleType;
@@ -9,9 +9,7 @@ export type UserAuthInfo = {
 export const getUserRoleByUid = async (
   uid: string,
 ): Promise<UserAuthInfo | null> => {
-  const user = await UserModel.findOne({ uid, isDeleted: false })
-    .select("role status")
-    .lean();
+  const user = await findUserForUserRoleByUid(uid);
 
   if (!user) return null;
 

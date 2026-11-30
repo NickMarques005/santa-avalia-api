@@ -1,12 +1,9 @@
 import { HttpError } from "@utils/errors";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { EventActivityModel } from "../models/eventActivity.model";
-import { AppActivityModel } from "../models/appActivity.model";
-import { UserActivityModel } from "../models/userActivity.model";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import * as lastSeenRepo from "../repositories/activityLastSeen.repository";
 import * as userActivityRepo from "../repositories/userActivity.repository";
 import { ActivityLastSeen, ActivityLastSeenScope } from "@app-types/features/activity/activityLastSeen.types";
+import { findAppActivityForAssertActivityAccess, findAppActivityForMarkAllSeen, findEventActivityForAssertActivityAccess, findEventActivityForMarkAllSeen, findEventForAssertScopeAccess, findEventsForUserMemberEventIds, findUserActivityForAssertActivityAccess } from "../repositories/activityLastSeen.repository";
 
 export class ActivityAccessError extends HttpError {
   constructor(message: string, statusCode = 403) {
@@ -16,7 +13,7 @@ export class ActivityAccessError extends HttpError {
 
 /** Eventos onde o usuário é membro — mesma fonte usada por tasks/taskQueries.service.ts. */
 const getUserMemberEventIds = async (userObjectId: string): Promise<string[]> => {
-  const events = await AcademicEventModel.find({ memberIds: userObjectId, isDeleted: false }).select("_id").lean();
+  const events = await findEventsForUserMemberEventIds(userObjectId);
   return events.map((e) => String(e._id));
 };
 
@@ -27,9 +24,7 @@ const assertScopeAccess = async (
 ): Promise<void> => {
   if (scope !== "event") return;
   if (!eventId) throw new ActivityAccessError("eventId obrigatório para scope 'event'.", 400);
-  const event = await AcademicEventModel.findOne({ _id: eventId, memberIds: userObjectId, isDeleted: false })
-    .select("_id")
-    .lean();
+  const event = await findEventForAssertScopeAccess(eventId, userObjectId);
   if (!event) throw new ActivityAccessError("Acesso restrito a membros do evento.", 403);
 };
 
@@ -47,7 +42,7 @@ const assertActivityAccess = async (
   eventId: string | undefined,
   activityId: string,
 ): Promise<Date> => {
-  const eventActivity = await EventActivityModel.findById(activityId).select("eventId createdAt").lean();
+  const eventActivity = await findEventActivityForAssertActivityAccess(activityId);
   if (eventActivity) {
     const activityEventId = String(eventActivity.eventId);
     if (scope === "event") {
@@ -59,13 +54,13 @@ const assertActivityAccess = async (
     return eventActivity.createdAt as Date;
   }
 
-  const appActivity = await AppActivityModel.findById(activityId).select("createdAt").lean();
+  const appActivity = await findAppActivityForAssertActivityAccess(activityId);
   if (appActivity) {
     if (scope === "event") throw new ActivityAccessError("Atividade não pertence a este evento.", 400);
     return appActivity.createdAt as Date;
   }
 
-  const userActivity = await UserActivityModel.findById(activityId).select("_id").lean();
+  const userActivity = await findUserActivityForAssertActivityAccess(activityId);
   if (userActivity) {
     throw new ActivityAccessError(
       "UserActivity usa isRead próprio, não ActivityLastSeen — use PATCH /activities/mine/:id/read.",
@@ -140,9 +135,9 @@ export const markAllSeenService = async (
   const eventIds = scope === "event" ? [eventId as string] : await getUserMemberEventIds(userObjectId);
   const [latestEvent, latestApp] = await Promise.all([
     eventIds.length
-      ? EventActivityModel.findOne({ eventId: { $in: eventIds } }).sort({ createdAt: -1 }).select("createdAt").lean()
+      ? findEventActivityForMarkAllSeen(eventIds)
       : null,
-    scope === "global" ? AppActivityModel.findOne({}).sort({ createdAt: -1 }).select("createdAt").lean() : null,
+    scope === "global" ? findAppActivityForMarkAllSeen() : null,
   ]);
 
   const candidates = [latestEvent?.createdAt, latestApp?.createdAt].filter((d): d is Date => !!d);

@@ -4,12 +4,10 @@ import { ProjectResultModel } from "@domains/evaluations/models/projectResult.mo
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { AcademicEventModel } from "@domains/events/models/event.model";
-import { checkEventPermission, toPermissionEvent } from "@domains/events/helpers/checkEventPermission.helper";
-import { getUserRoleByUid } from "@domains/users/services/userRole.service";
 import type { PublicEvaluationSource, PublicRankingSource } from "../helpers/publicResults.helper";
 
 /**
- * Leituras de RESULTADOS da área pública (Fase 6). Whitelist de campos: só o que o DTO público precisa — respostas
+ * Leituras de RESULTADOS da área pública. Whitelist de campos: só o que o DTO público precisa — respostas
  * (`answers`), motivo de descarte, ids de quem descartou e dados de contato nunca saem do banco.
  * Quem chama já conferiu `isResultsPublic(evento)`; aqui só lê o resultado FINAL (`status: "final"`).
  */
@@ -95,31 +93,13 @@ export const findProjectGroupEmails = async (projectId: Types.ObjectId): Promise
   return (project as { groupMembers?: { email?: string | null }[] } | null)?.groupMembers ?? [];
 };
 
-/** Gestão das avaliações do evento: organizador, `canManageEvaluations` ou admin global. Membros/papéis nunca saem na resposta. */
 // Só o que `checkEventPermission` lê (+ arquivamento): membros vêm de `memberIds` populado, como no `loadEvent`.
-const findPermissionEventDoc = (eventId: Types.ObjectId) =>
+export const findPermissionEventDoc = (eventId: Types.ObjectId) =>
   AcademicEventModel.findById(eventId)
     .select("organizerIds memberIds settings.roles isArchived")
     .populate({ path: "memberIds", select: "_id uid role" })
     .lean()
     .exec();
-
-export const isEventEvaluationsManager = async (eventId: Types.ObjectId, uid: string): Promise<boolean> => {
-  const doc = await findPermissionEventDoc(eventId);
-  if (doc && checkEventPermission(toPermissionEvent(doc), uid, "canManageEvaluations")) return true;
-  return (await getUserRoleByUid(uid))?.role === "administrador";
-};
-
-/** Mesmas regras das rotas de configurações (`canManageSettings`) e de publicar resultados (`canPublish`): sem bypass de admin e nada com o evento arquivado. */
-export const findEventManageActions = async (
-  eventId: Types.ObjectId,
-  uid: string,
-): Promise<{ canManageSettings: boolean; canPublish: boolean }> => {
-  const doc = await findPermissionEventDoc(eventId);
-  if (!doc || (doc as { isArchived?: boolean }).isArchived === true) return { canManageSettings: false, canPublish: false };
-  const ev = toPermissionEvent(doc);
-  return { canManageSettings: checkEventPermission(ev, uid, "canManageSettings"), canPublish: checkEventPermission(ev, uid, "canPublish") };
-};
 
 export interface PublicRankingProjectRow {
   _id: Types.ObjectId;

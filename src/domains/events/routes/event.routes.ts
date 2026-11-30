@@ -23,9 +23,9 @@ import { requireEventNotFinished } from "@middlewares/requireEventPhase.middlewa
 import { requireEventMember } from "@middlewares/requireEventMember.middleware";
 import { checkRoleMiddleware } from "@middlewares/checkRole.middleware";
 import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
-import { eventInvitationSubRouter } from "@domains/event-invitations/routes/eventInvitation.routes";
+import { eventInvitationSubRouter } from "@domains/eventInvitations/routes/eventInvitation.routes";
 import projectEventRouter from "@domains/projects/routes/project.event.routes";
-import disciplineEventRouter from "@domains/discipline/routes/discipline.event.routes";
+import disciplineEventRouter from "@domains/disciplines/routes/discipline.event.routes";
 import formEventRouter from "@domains/forms/routes/form.event.routes";
 import formAssignmentEventRouter from "@domains/formAssignments/routes/formAssignment.event.routes";
 import eventSessionEventRouter from "@domains/eventSessions/routes/eventSession.event.routes";
@@ -100,7 +100,7 @@ eventRouter.get("/:id/general", loadEvent, requireEventMember, eventGeneralContr
 // Atualizar informacoes basicas do evento — Básico + Período + Local (apenas com permissao canEditEvent, evento não arquivado)
 eventRouter.patch("/:id/info", loadEvent, requireEventPermission("canEditEvent"), requireEventNotArchived, eventCoreController.updateEventInfo);
 
-// Mantido por compatibilidade — mesmo handler de /:id/info (path anterior ao contrato RDN 1.1)
+// Mantido por compatibilidade — mesmo handler de /:id/info
 eventRouter.patch("/:id", loadEvent, requireEventPermission("canEditEvent"), requireEventNotArchived, eventCoreController.updateEventInfo);
 
 // Atualizar configuracoes do evento (deep merge, apenas com permissao canManageSettings, evento não arquivado)
@@ -109,15 +109,13 @@ eventRouter.patch("/:id/settings", loadEvent, requireEventPermission("canManageS
 // Toggle de destaque do evento (apenas administrador)
 eventRouter.patch("/:id/featured", loadEvent, checkRoleMiddleware(["administrador"]), eventFeaturedController.toggleEventFeatured);
 
-// (O PUT /:id legado foi removido na Fase 1.E: aceitava `status`/`isPublished`/`period` crus sem checar
-// permissão nem evento arquivado, contornando publish/unpublish. Nenhum caller do front o usava —
-// edição de info é sempre PATCH /:id/info; publicação, POST /:id/publish.)
+//
 
 // Arquivar / desarquivar evento (reversível, apenas com permissao canEditEvent)
 eventRouter.patch("/:id/archive", loadEvent, requireEventPermission("canEditEvent"), eventLifecycleController.archiveEvent);
 eventRouter.patch("/:id/unarchive", loadEvent, requireEventPermission("canEditEvent"), eventLifecycleController.unarchiveEvent);
 
-// Publicar / despublicar evento (RDN 3.5, Fase 6a) — canPublish para o fluxo normal;
+// Publicar / despublicar evento — canPublish para o fluxo normal;
 // override de emergência é ação de risco elevado, organizer/admin.
 // Prontidão de publicação (blockers/warnings) — qualquer membro vê o que falta; é a mesma checagem que o publish reexecuta.
 eventRouter.get("/:id/publish-readiness", loadEvent, requireEventMember, eventLifecycleController.retrievePublishReadiness);
@@ -125,9 +123,9 @@ eventRouter.post("/:id/publish", loadEvent, requireEventPermission("canPublish")
 eventRouter.post("/:id/unpublish", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.unpublishEvent);
 eventRouter.post("/:id/unpublish/emergency-override", loadEvent, requireOrganizerOrAdmin, eventLifecycleController.emergencyUnpublishEvent);
 
-// Ciclo de vida agendado (Fase 2). O início/fim automáticos vêm do agendador; estas são as ações MANUAIS do
+// Ciclo de vida agendado. O início/fim automáticos vêm do agendador; estas são as ações MANUAIS do
 // organizador (mesmo EventTransitionService do job). `lifecycle` (leitura) mostra horários reais, pendências e
-// o que dá pra fazer agora — base dos botões da Fase 3.
+// o que dá pra fazer agora — base dos botões de ciclo de vida.
 eventRouter.get("/:id/lifecycle", loadEvent, requireEventMember, eventLifecycleController.retrieveLifecycle);
 eventRouter.post("/:id/start", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.startEvent);
 eventRouter.get("/:id/close-preview", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.retrieveClosePreview);
@@ -135,11 +133,11 @@ eventRouter.post("/:id/complete", loadEvent, requireEventPermission("canPublish"
 eventRouter.post("/:id/extend", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.extendEvent);
 eventRouter.post("/:id/cancel", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.cancelEvent);
 eventRouter.post("/:id/reopen", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.reopenEvent);
-// Pós-evento (Fase 6): liberar/retirar os resultados do público. Retirar vale mesmo arquivado (é desfazer).
+// Pós-evento: liberar/retirar os resultados do público. Retirar vale mesmo arquivado (é desfazer).
 eventRouter.post("/:id/results/publish", loadEvent, requireEventPermission("canPublish"), requireEventNotArchived, eventLifecycleController.publishResults);
 eventRouter.post("/:id/results/unpublish", loadEvent, requireEventPermission("canPublish"), eventLifecycleController.unpublishResults);
 
-// Evento em andamento (Fase 3): casca do live num fetch só — evento, permissões do usuário, painel, presença, sessões.
+// Evento em andamento: casca do live num fetch só — evento, permissões do usuário, painel, presença, sessões.
 eventRouter.get("/:id/live", loadEvent, requireEventMember, eventLiveController.retrieveLive);
 eventRouter.get("/:id/live/evaluation-groups", loadEvent, requireEventMember, eventLiveController.retrieveEvaluationGroups);
 eventRouter.get("/:id/live/evaluations", loadEvent, requireEventMember, eventLiveController.retrieveEvaluations);
@@ -206,7 +204,7 @@ eventRouter.delete("/:id/leave", loadEvent, eventMembersController.leaveEvent);
 
 // Salvar / remover evento salvo — qualquer evento visível, independente de
 // papel (checagem de visibilidade fica no service, não em middleware de
-// permissão) e mesmo arquivado (RDN — Salvar Evento §5).
+// permissão) e mesmo arquivado.
 eventRouter.post("/:id/save", loadEvent, savedEventController.saveEvent);
 eventRouter.delete("/:id/save", loadEvent, savedEventController.unsaveEvent);
 
@@ -219,7 +217,7 @@ eventRouter.use("/:eventId/disciplines", disciplineEventRouter);
 eventRouter.use("/:eventId/forms", formEventRouter);
 eventRouter.use("/:eventId/form-assignments", formAssignmentEventRouter);
 eventRouter.use("/:eventId/sessions", eventSessionEventRouter);
-// Avaliações (Tarefa 4, Fase A) — só a visão de GESTÃO de 1 evento (lista
+// Avaliações — só a visão de GESTÃO de 1 evento (lista
 // todas as evaluations dele). Ações individuais vivem em /evaluations (flat,
 // ver routesRegistry.ts) — mesma decisão de arquitetura do domínio `tasks`.
 eventRouter.use("/:eventId/evaluations", evaluationEventRouter);
@@ -227,7 +225,7 @@ eventRouter.use("/:eventId/evaluations", evaluationEventRouter);
 eventRouter.use("/:eventId/open-assignments", openAssignmentRouter);
 // Convites de avaliador externo (magic link).
 eventRouter.use("/:eventId/external-invites", eventExternalInviteRouter);
-// Resultado consolidado do evento (ranking) — Fase 4b, só leitura para a gestão de avaliações.
+// Resultado consolidado do evento (ranking), só leitura para a gestão de avaliações.
 eventRouter.use("/:eventId/results", eventResultsRouter);
 
 // Feed de EventActivity do evento (paginado, com filtros) + estatísticas

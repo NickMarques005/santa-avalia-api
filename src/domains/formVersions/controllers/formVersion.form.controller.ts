@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "@utils/handlers/async/asyncHandler";
 import { handleSuccess } from "@utils/handlers/response/responseHandler";
-import { FormService } from "@domains/forms/services/form.services";
+import { FormService } from "@domains/forms/services/form.service";
 import { FormVersionService } from "../services/formVersion.service";
 import { CreateFormVersionDto } from "../dtos/formVersion.dto";
 import { parsePageLimit } from "@utils/helpers/parse/query/parsePagination.helper";

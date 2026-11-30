@@ -1,4 +1,4 @@
-import { IFormSection } from "@app-types/models/form.model.types";
+import { IFormSection } from "@domains/forms/models/form.model.types";
 import { FormRepository } from "@domains/forms/repositories/form.repository";
 import { FormModel } from "@domains/forms/models/form.model";
 import { syncSectionImages } from "@domains/forms/helpers/syncSectionImages.helper";
@@ -76,8 +76,8 @@ export async function flushFormPersistence(doc: WSSharedDoc): Promise<void> {
 
 /**
  * `weight` (ISectionWeight, e `weight`/`rubric`/`gridWeights` por questão)
- * SÃO campos normais do Y.Doc — decisão fechada em `progress/RDN - Form
- * Builder Completo.md` §7, ver comentário em `formYjsSchema.ts`. `sections
+ * SÃO campos normais do Y.Doc (ver
+ * comentário em `formYjsSchema.ts`). `sections
  * FromDoc` já vem com o `weight` que o(s) cliente(s) configuraram; grava-se
  * como está, sem reaplicar um valor antigo do Mongo por cima (fazer isso
  * descartava toda configuração de scoring feita no builder a cada ciclo de

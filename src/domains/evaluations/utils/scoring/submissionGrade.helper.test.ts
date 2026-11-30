@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
 import { rescoreSubmittedGrade, resolveSubmissionGrade, type SubmissionGradeForm } from "./submissionGrade.helper";
 
 const question = (id: string, overrides: Record<string, unknown> = {}) =>

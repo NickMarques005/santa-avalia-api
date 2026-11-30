@@ -1,6 +1,6 @@
-import { FormTemplateService } from "@domains/templates/form/services/form-template.service";
-import { TemplateDisciplineService } from "@domains/templates/discipline/services/template-discipline.service";
-import { ReportTemplateService } from "@domains/templates/report/services/report-template.service";
+import { FormTemplateService } from "@domains/templates/form/services/formTemplate.service";
+import { TemplateDisciplineService } from "@domains/templates/discipline/services/templateDiscipline.service";
+import { ReportTemplateService } from "@domains/templates/report/services/reportTemplate.service";
 import { FormTemplate } from "@app-types/features/formTemplate/formTemplate.types";
 import { TemplateDiscipline } from "@app-types/features/template/template.types";
 import { ReportTemplate } from "@app-types/features/reportTemplate/reportTemplate.types";

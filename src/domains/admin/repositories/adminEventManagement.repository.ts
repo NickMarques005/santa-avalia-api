@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { AcademicEventModel } from "@domains/events/models/event.model";
-import { escapeRegex } from "@domains/users/helpers/format.helpers";
+import { escapeRegex } from "@domains/users/helpers/format.helper";
 import { EventStatus } from "@app-types/features/event/event.structure.types";
 
 interface FindAdminEventsOpts {
@@ -75,7 +75,7 @@ export const unarchiveAdminEventById = async (id: string) =>
     { new: true },
   ).lean();
 
-/** Arquiva em lote — não exige estado prévio (idempotente por design, RDN item 4). */
+/** Arquiva em lote — não exige estado prévio. */
 export const archiveAdminEventsByIds = async (
   ids: string[],
   archivedBy?: Types.ObjectId | null,

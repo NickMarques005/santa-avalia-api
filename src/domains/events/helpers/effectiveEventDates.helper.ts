@@ -124,7 +124,7 @@ export function computeEventEffectiveEndAt(period?: EventPeriod | null): Date | 
 /**
  * Valida que `effectiveStartDate`/`effectiveEndDate` de cada slot caem
  * dentro de `period.startDate`/`endDate`, quando ambos os lados existem
- * (RDN Sessões do Evento, checklist de backend #6). Slots `single` não têm
+ *. Slots `single` não têm
  * esses limites relevantes por si só (a data é fixa em `slot.date`).
  */
 export function validatePeriodSlotBounds(period?: EventPeriod | null): void {

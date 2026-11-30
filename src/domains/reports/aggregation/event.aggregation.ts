@@ -1,4 +1,4 @@
-/** Agregação dos relatórios de EVENTO: lê a consolidação oficial (D7.1) e monta a entrada dos builders do evento. */
+/** Agregação dos relatórios de EVENTO: lê a consolidação oficial e monta a entrada dos builders do evento. */
 import { Types } from "mongoose";
 import { evaluatorKeyOf } from "@domains/evaluations/utils/evaluatorIdentity.helper";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
@@ -18,9 +18,9 @@ import {
     findProjectResultsByEvent,
 } from "@domains/evaluations/repositories/projectResult.repository";
 import { resolveGradeMode, resolveMaxScore } from "@domains/evaluations/utils/scoring/gradeMode.helper";
-import type { IFormSection } from "@app-types/models/form.model.types";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
-import { ReportDocument } from "@app-types/models/report.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
+import { ReportDocument } from "@domains/reports/models/report.model.types";
 import { NotFoundError } from "@utils/errors";
 import { ReportSection } from "../documents/reportDocument.types";
 import { makeEvaluatorLabeler, mean } from "../helpers/reportStats.helper";
@@ -29,7 +29,7 @@ import { buildComparativeReportSections } from "../blocks/event/comparativeRepor
 import { buildProjectReportSections, ProjectReportForm } from "../blocks/event/projectReport.builder";
 import { EffectiveEvaluationRow, readBlockParam, validPercentagesByProject } from "../blocks/shared/reportBlocks.shared";
 import { averageSectionScores } from "../blocks/shared/sectionAverages.helper";
-import type { IEvaluationTimer } from "@app-types/models/evaluation.model.types";
+import type { IEvaluationTimer } from "@domains/evaluations/models/evaluation.model.types";
 import { aggregateEvaluationReport, timedElapsedMs, loadCriteriaForms, loadDisciplineRefs, namesAsNullable, oid, referencesOf, wantsBlock } from "./aggregation.shared";
 
 type EventLike = { name?: string; settings?: { evaluation?: { anonymous?: boolean; evaluationTimerMinutes?: number | null } } } | null;
@@ -48,7 +48,7 @@ const requireEventName = (report: ReportDocument, fallback?: string): string => 
 // Evento / comparativo
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Tudo que `event` e `comparative` leem — o resultado oficial vem da consolidação (D7.1), nunca de uma média própria. */
+/** Tudo que `event` e `comparative` leem — o resultado oficial vem da consolidação, nunca de uma média própria. */
 /** Avaliações válidas do evento que usaram o cronômetro — base do "Tempo de avaliação" da visão geral. */
 const loadEventTimes = async (eventId: string, projects: { _id: unknown; name: string }[], limitMinutes: number | null) => {
     const projectNames = new Map(projects.map((project) => [String(project._id), project.name]));

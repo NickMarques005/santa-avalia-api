@@ -1,16 +1,16 @@
 import * as reportRepo from "../repositories/report.repository";
 import { reportStorageService } from "@resources/storage/services/reportStorage.service";
-import { UserModel } from "@domains/users/models/user.model";
 import { getReportContext, reportContextOf } from "../contexts";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { ForbiddenError, NotFoundError, BadRequestError } from "@utils/errors";
-import formatEntityId from "@utils/helpers/format/formatEntityId.helpers";
+import formatEntityId from "@utils/helpers/format/formatEntityId.helper";
 import { ReportDownloadResponse, ReportItem } from "@app-types/features/report/report.types";
-import { ReportContext, ReportDocument, ReportFormatType, ReportType } from "@app-types/models/report.model.types";
+import { ReportContext, ReportDocument, ReportFormatType, ReportType } from "@domains/reports/models/report.model.types";
 import { buildReportDownloadName } from "../helpers/reportFormat.helper";
 import { REPORT_TRASHABLE_STATUSES } from "../constants/reportTrash.constants";
 import type { ReportContent } from "../documents/reportDocument.types";
-import type { ReportListOrigin, ReportListSort } from "../repositories/report.repository";
+import type { ReportListOrigin, ReportListSort } from "../constants/reportList.constants";
+import { findUserForAssertCanAccessReport, findUserForReportStatus } from "../repositories/reportStatus.repository";
 
 /** `storageKey` é a chave interna do objeto no R2 — nunca sai na resposta (a rota de download já resolve signed URL server-side). */
 export const fmt = (doc: unknown): ReportItem => {
@@ -22,7 +22,7 @@ export const fmt = (doc: unknown): ReportItem => {
 
 /** Dono do relatório, admin, ou a gestão da origem (evento: canGenerateReports; apresentação: canManage) — mesma régua de quem pode gerar. */
 export const assertCanAccessReport = async (report: Pick<ReportDocument, "createdBy" | "context" | "eventId" | "presentationId">, requesterUid: string) => {
-    const requester = await UserModel.findOne({ uid: requesterUid }).select("role").lean().exec();
+    const requester = await findUserForAssertCanAccessReport(requesterUid);
     if ((requester as any)?.role === "administrador") return;
 
     const requesterObjectId = await resolveUserObjectId(requesterUid);
@@ -40,7 +40,7 @@ export const getReportStatusService = async (reportId: string, requesterUid: str
     if (!report) throw new NotFoundError("Relatório não encontrado.");
     await assertCanAccessReport(report, requesterUid);
 
-    const creator = report.createdBy ? await UserModel.findById(report.createdBy).select("name").lean().exec() : null;
+    const creator = report.createdBy ? await findUserForReportStatus(report.createdBy) : null;
     return { ...fmt(report), createdByName: creator?.name ?? null };
 };
 
@@ -64,7 +64,7 @@ export const getReportDownloadService = async (reportId: string, requesterUid: s
     }
     if (!report.storageKey) throw new BadRequestError("Relatório sem arquivo associado.");
 
-    // Nunca cacheia além do TTL — nova signed URL a cada chamada (RDN §12).
+    // Nunca cacheia além do TTL — nova signed URL a cada chamada.
     const ttlSeconds = 15 * 60;
     const downloadUrl = await reportStorageService.getSignedDownloadUrl(report.storageKey, ttlSeconds, buildReportDownloadName(report.title, report.format));
     await reportRepo.markReportDownloaded(reportId);
@@ -92,7 +92,7 @@ export interface ListReportsParams extends ReportOriginScope {
 /** Escopo de leitura da biblioteca: 1 origem (com permissão) ou, sem origem, os relatórios do próprio dono (admin vê todos). */
 const resolveReportListScope = async (requesterUid: string, { eventId, presentationId }: ReportOriginScope) => {
     if (eventId && presentationId) throw new BadRequestError("Filtre por evento OU por apresentação.");
-    const requester = await UserModel.findOne({ uid: requesterUid }).select("role").lean().exec();
+    const requester = await findUserForAssertCanAccessReport(requesterUid);
     const isAdmin = (requester as any)?.role === "administrador";
     const scoped: { context: ReportContext; originId: string } | null = eventId
         ? { context: "event", originId: eventId }
@@ -118,7 +118,7 @@ export const getReportCountsService = async (params: ReportOriginScope & { reque
     return reportRepo.countReportsByFacets(scope);
 };
 
-/** Biblioteca de relatórios persistidos — cross-evento pro dono, ou escopado a 1 evento com permissão (RDN §12). */
+/** Biblioteca de relatórios persistidos — cross-evento pro dono, ou escopado a 1 evento com permissão. */
 export const listReportsService = async (params: ListReportsParams) => {
     const scope = await resolveReportListScope(params.requesterUid, params);
     const result = await reportRepo.findReportsPaged({
@@ -140,7 +140,7 @@ export const deleteReportService = async (reportId: string, requesterUid: string
     const report = await reportRepo.findActiveReportById(reportId).exec();
     if (!report) throw new NotFoundError("Relatório não encontrado.");
 
-    const requester = await UserModel.findOne({ uid: requesterUid }).select("role").lean().exec();
+    const requester = await findUserForAssertCanAccessReport(requesterUid);
     const requesterObjectId = await resolveUserObjectId(requesterUid);
     const isOwner = report.createdBy && requesterObjectId && String(report.createdBy) === String(requesterObjectId);
     const isAdmin = (requester as any)?.role === "administrador";

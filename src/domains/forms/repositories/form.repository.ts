@@ -1,9 +1,11 @@
-import { FormDocument, IForm } from "@app-types/models/form.model.types";
+import { FormDocument, IForm } from "@domains/forms/models/form.model.types";
 import { FormModel } from "../models/form.model";
 import { FilterQuery, Types } from "mongoose";
 import { mapFormSortToDatabase } from "../helpers/mapFormSortToDatabase";
 import { buildFormAttentionClause } from "../helpers/formAttention.helper";
 import { FORM_TRASH_RETENTION_MS } from "../constants/formTrash.constants";
+import { computeFormContentHash } from "../../presentations/helpers/presentationFormSync.helper";
+import type { FlattenMaps } from "mongoose";
 
 export const createForm = async (
   payload: Partial<IForm> & { createdBy?: Types.ObjectId | null },
@@ -31,7 +33,7 @@ type FormQueryOpts = {
   /** "Em atenção": `linkedFormIds` = forms com vínculo a projeto no evento (resolvido pelo service). */
   needsAttention?: { linkedFormIds: string[] } | null;
   ids?: string[] | null;
-  /** Forms onde este usuário já participou de pelo menos uma edição (RDN Fase O, §3). */
+  /** Forms onde este usuário já participou de pelo menos uma edição. */
   editorId?: string | null;
   /** Com `status: "draft"`: inclui também os publicados com revisão aberta ("Continuando de onde você parou"). */
   withOpenRevision?: boolean | null;
@@ -187,11 +189,11 @@ export const findAllFormsForComputedSort = async (opts: FormQueryOpts) => {
 
 /**
  * Feed global de formulários editados recentemente — cross-usuário e
- * cross-tipo, dentro da janela de `cutoff` (RDN Fase O, §2). Exclui
+ * cross-tipo, dentro da janela de `cutoff`. Exclui
  * arquivados sempre; privados só entram quando `uid` é dono/criador/editor
  * do form (a maioria dos forms nasce `visibility: "private"` — ver
  * DEFAULT_FORM_SETTINGS —, então excluir privados sem essa exceção deixava
- * o feed praticamente sempre vazio). A exclusão por evento privado (§2,
+ * o feed praticamente sempre vazio). A exclusão por evento privado (o privado
  * "vaza" pro form dentro dele) é feita no service, que precisa consultar o
  * model de evento. Sem `limit` — a janela de tempo já é o filtro principal,
  * e o corte final acontece no service, depois do filtro de evento privado.
@@ -261,7 +263,7 @@ export const findFormItemsForImport = async (
   return FormModel.find(query).select("_id title description type sections header").lean();
 };
 
-/** `$addToSet` em `editorIds` — nunca remove, só acumula quem já editou (RDN Fase O, §3). */
+/** `$addToSet` em `editorIds` — nunca remove, só acumula quem já editou. */
 export const addFormEditors = async (formId: string, editorIds: Types.ObjectId[]) => {
   if (editorIds.length === 0) return;
   await FormModel.updateOne({ _id: formId }, { $addToSet: { editorIds: { $each: editorIds } } }).exec();
@@ -376,6 +378,23 @@ const findCopiesByOriginIds = async (originIds: string[]) =>
         .select("_id originFormId")
         .lean();
 
+/** Leituras para outros domínios — incluem forms excluídos (a avaliação guarda o vínculo mesmo assim). */
+export const findFormsByIdsSelect = (ids: Array<string | Types.ObjectId>, select: string) =>
+  FormModel.find({ _id: { $in: ids } }).select(select).lean().exec();
+
+export const findFormByIdSelect = (id: string | Types.ObjectId, select: string) =>
+  FormModel.findById(id).select(select).lean().exec();
+
+export const findFormByIdAnyStateLean = (id: string | Types.ObjectId) => FormModel.findById(id).lean().exec();
+
+/** Forms de evento não excluídos deste evento, entre os ids pedidos. */
+export const findEventFormsByIds = (ids: Array<string | Types.ObjectId>, eventId: string | Types.ObjectId) =>
+  FormModel.find({ _id: { $in: ids }, eventId, type: "event", isDeleted: false }).lean().exec();
+
+/** Dos forms pedidos, os que estão com a coleta de respostas pausada por revisão. */
+export const findFormsWithPausedResponses = (ids: Array<string | Types.ObjectId>) =>
+  FormModel.find({ _id: { $in: ids }, "revisionState.pauseResponses": true }).select("_id revisionState.startedById").lean().exec();
+
 export const FormRepository = {
   findStatusesByIds: findFormStatusesByIds,
   findCopiesByOriginIds,
@@ -397,3 +416,6 @@ export const FormRepository = {
   softDeleteById: softDeleteFormById,
   unsetViewToken: unsetFormViewToken,
 };
+
+export const updateFormForCreatePresentationCopy = (copyId: string, origin: FlattenMaps<FormDocument> & Required<{ _id: Types.ObjectId; }> & { __v: number; }) =>
+    FormModel.updateOne({ _id: copyId }, { $set: { originContentHash: computeFormContentHash(origin as never) } }).exec();

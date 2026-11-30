@@ -10,7 +10,6 @@ import {
   deleteManyRequestsByIds,
 } from "../repositories/request.repository";
 import { findUserByUid, findUserById } from "@domains/users/repositories/user.repository";
-import { UserModel } from "@domains/users/models/user.model";
 import { NotFoundError, BadRequestError } from "@utils/errors";
 import { addNotificationJob } from "@resources/queues/workers/notifications/notification.job";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
@@ -19,7 +18,8 @@ import { APP_ROLE_KEYS } from "@app-types/user/role.types";
 import { FindRequestsOpts } from "../types/request.local.types";
 import { ListRequestsQueryDto } from "../dtos/request/request.dto";
 import { ListRequestsResponseDto, RequestResponseDto } from "../dtos/response/request.dto";
-import { mapToRequestDto } from "../helpers/request.helpers";
+import { mapToRequestDto } from "../helpers/request.helper";
+import { updateUserForExecuteApprovalSideEffects, updateUserForExecuteApprovalSideEffects2 } from "../../users/repositories/user.repository";
 
 // Valida entidades referenciadas e executa side effects de aprovação.
 // Lança antes de qualquer mutação — updateRequestStatus nunca é chamado se isso falhar.
@@ -29,13 +29,13 @@ const executeApprovalSideEffects = async (request: any): Promise<void> => {
   if (request.type === "account_validation") {
     const user = await findUserById(requesterId);
     if (!user) throw new NotFoundError("Usuário solicitante não encontrado.");
-    await UserModel.findByIdAndUpdate(requesterId, { $set: { status: "active" } });
+    await updateUserForExecuteApprovalSideEffects(requesterId);
   }
 
   if (request.type === "account_reactivation") {
     const user = await findUserById(requesterId);
     if (!user) throw new NotFoundError("Usuário solicitante não encontrado.");
-    await UserModel.findByIdAndUpdate(requesterId, { $set: { status: "active" } });
+    await updateUserForExecuteApprovalSideEffects(requesterId);
     addTransactionalEmailJob({
       type: "account-restored",
       payload: { name: user.name, email: user.email },
@@ -48,7 +48,7 @@ const executeApprovalSideEffects = async (request: any): Promise<void> => {
     }
     const user = await findUserById(requesterId);
     if (!user) throw new NotFoundError("Usuário solicitante não encontrado.");
-    await UserModel.findByIdAndUpdate(requesterId, { $set: { role: request.requestedRole } });
+    await updateUserForExecuteApprovalSideEffects2(requesterId, request.requestedRole);
   }
 };
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Pausa da revisão do form (PLANO_REVISAO_FORM_EM_ANDAMENTO) com o Mongo SUBSTITUÍDO: avaliação criada ou reaberta
+ * Pausa da revisão do form com o Mongo SUBSTITUÍDO: avaliação criada ou reaberta
  * enquanto a revisão pausa as respostas já nasce/continua na pausa — senão o avaliador responderia a versão antiga.
  */
 

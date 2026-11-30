@@ -1,7 +1,7 @@
 import { objectStorageService, isStorageNotFoundError } from "@resources/storage/services/objectStorage.service";
 import { videoStorageService } from "@resources/storage/services/videoStorage.service";
 import { TEMP_FOLDER, UploadContext, VIDEO_FOLDER_MAP, VIDEO_TEMP_FOLDER } from "@app-types/storage/storagePaths.types";
-import { IChoiceOptionItem, IFormContent, IFormHeader, IFormSection, IInlineImageData, IVideoData } from "@app-types/models/form.model.types";
+import { IChoiceOptionItem, IFormContent, IFormHeader, IFormSection, IInlineImageData, IVideoData } from "@domains/forms/models/form.model.types";
 import { incrementAssetReference, decrementAssetReference } from "@domains/assets/services/asset.service";
 
 /**

@@ -11,7 +11,7 @@ import {
 } from "@app-types/features/notification/notification.types";
 
 /**
- * Política central de notificações (docs/plans/PLANO_CICLO_DE_VIDA_EVENTO.md, D3/D4).
+ * Política central de notificações.
  *
  * Regras:
  * - `inApp` (inbox) é a fonte da verdade: toda push tem um registro in-app correspondente.
@@ -71,7 +71,7 @@ export const NOTIFICATION_POLICY = {
   /** Marco/fase do checklist do evento concluído: informativo, sem ação nem prazo — só in-app (o toast sai pelo front). */
   event_progress: { category: "event", priority: "P3", channels: IN_APP },
 
-  // ── Avaliações (Fase 4) ──────────────────────────────────────────────────
+  // ── Avaliações ──────────────────────────────────────────────────
   evaluation_assigned: { category: "evaluation", priority: "P1", channels: IN_APP_PUSH },
   evaluation_available: { category: "evaluation", priority: "P1", channels: IN_APP_PUSH },
   evaluation_pending_reminder: { category: "evaluation", priority: "P1", channels: IN_APP_PUSH, pushTtlSeconds: 6 * 3600 },

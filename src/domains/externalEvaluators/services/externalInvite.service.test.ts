@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Types } from "mongoose";
 import { hashOpaqueToken } from "@utils/helpers/token/opaqueToken.helper";
 
-/** Regras do convite de avaliador externo (X2) com Mongo substituído: contexto, limite, alvos, conflito, token. */
+/** Regras do convite de avaliador externo com Mongo substituído: contexto, limite, alvos, conflito, token. */
 
 const ids = vi.hoisted(() => ({
     event: "64b000000000000000000001",
@@ -56,7 +56,7 @@ vi.mock("@domains/users/models/user.model", () => ({
     UserModel: { exists: vi.fn(async () => state.userExists), findOne: vi.fn(() => lean(() => ({ name: "Ana" }))) },
 }));
 vi.mock("@domains/evaluations/models/evaluation.model", () => ({ EvaluationModel: { aggregate: vi.fn(async () => []) } }));
-vi.mock("@domains/presentations/repositories/presentation-project.repository", () => ({ PresentationProjectRepository: {} }));
+vi.mock("@domains/presentations/repositories/presentationProject.repository", () => ({ PresentationProjectRepository: {} }));
 vi.mock("@domains/presentations/helpers/presentationAccess.helper", () => ({ loadPresentationForActor: vi.fn() }));
 vi.mock("@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job", () => ({ addTransactionalEmailJob: calls.mail }));
 vi.mock("@utils/helpers/user/resolveUserObjectId.helper", () => ({

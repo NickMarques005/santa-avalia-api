@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { ITask } from "@app-types/models/task.model";
+import { ITask } from "@domains/tasks/models/task.model.types";
 import { ActivityActor, EventActivityKind } from "@app-types/features/activity/activity.types";
 import { EventResourceSubType } from "@app-types/features/event/event.socket.types";
 import { Task, TaskStatus } from "@app-types/features/task/task.types";

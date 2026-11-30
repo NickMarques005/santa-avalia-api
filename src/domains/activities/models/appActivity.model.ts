@@ -1,5 +1,5 @@
 import mongoose, { Schema, Model } from "mongoose";
-import { AppActivityDocument } from "@app-types/models/appActivity.model.types";
+import { AppActivityDocument } from "@domains/activities/models/appActivity.model.types";
 
 const AppActivityEntitySchema = new Schema(
   {

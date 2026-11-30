@@ -11,7 +11,7 @@ import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
  * Rotas flat (`/evaluations/...`), NÃO aninhadas em `/events/:eventId/evaluations`
  * — mesma decisão de arquitetura do domínio `tasks` (ver `task.routes.ts`):
  * Evaluation é cross-evento pro próprio avaliador ("Minhas Avaliações"/
- * "visão geral") e cross-contexto (evento hoje, apresentação na Fase C).
+ * "visão geral") e cross-contexto.
  * Sem `loadEvent`/`requireEventPermission` aqui: toda checagem de
  * evento/permissão acontece na camada de service
  * (`assertCanManageEvaluation` em evaluation.service.ts), já que não há

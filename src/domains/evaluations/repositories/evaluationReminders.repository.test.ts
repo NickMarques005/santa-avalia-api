@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Consultas dos avisos ao avaliador (Fase 4a-7) com o Mongo SUBSTITUÍDO: prova os filtros exatos — são eles que garantem
+ * Consultas dos avisos ao avaliador com o Mongo SUBSTITUÍDO: prova os filtros exatos — são eles que garantem
  * "só evento em andamento", "só vínculo restrito", "só quem ainda não foi avisado" e a reivindicação atômica.
  */
 

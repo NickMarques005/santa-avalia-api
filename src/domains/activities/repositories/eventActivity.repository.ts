@@ -1,5 +1,5 @@
 import { FilterQuery, Types } from "mongoose";
-import { EventActivityDocument } from "@app-types/models/eventActivity.model.types";
+import { EventActivityDocument } from "@domains/activities/models/eventActivity.model.types";
 import { EventActivityModel } from "../models/eventActivity.model";
 import {
   ActivityActor,
@@ -40,8 +40,7 @@ export type UpsertCoalescedEventActivityData = CreateEventActivityData & {
 };
 
 /**
- * Upsert atômico de uma sessão de edição coalescida (RDN "Coalescência de
- * Atividades de Edição Contínua"): busca uma sessão aberta (mesmo
+ * Upsert atômico de uma sessão de edição coalescida: busca uma sessão aberta (mesmo
  * eventId+kind+resourceKey, `sessionExpiresAt` ainda no futuro) e a
  * "bumpa" (occurrenceCount++, contributors += actor, janela renovada); se
  * não achar (primeira edição ou sessão anterior expirada), cria uma nova

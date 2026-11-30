@@ -1,4 +1,4 @@
-import { WithDocument } from "@app-types/models/generic.model.types";
+import { WithDocument } from "@app-types/mongoose/withDocument.types";
 import { Types } from "mongoose";
 
 export type RequestType =

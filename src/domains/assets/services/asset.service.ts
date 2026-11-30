@@ -1,6 +1,6 @@
-import { AssetModel } from "../models/asset.model";
 import { UploadContext, VideoContext } from "@app-types/storage/storagePaths.types";
 import { ExtractedImageRef } from "../helpers/extractImageIdsFromDocument.helper";
+import { updateAssetForDecrementAssetReference, updateAssetForDecrementAssetReference2, updateAssetForIncrementAssetReference } from "../repositories/asset.repository";
 
 /**
  * Incrementa (upsert atômico) a contagem de referências de um asset. Sempre
@@ -13,15 +13,7 @@ export const incrementAssetReference = async (
     publicId: string,
     context: UploadContext | VideoContext,
 ): Promise<void> => {
-    await AssetModel.findOneAndUpdate(
-        { public_id: publicId },
-        {
-            $inc: { reference_count: 1 },
-            $set: { status: "active", pending_deletion_at: null },
-            $setOnInsert: { public_id: publicId, scope: context === "report-logo" ? "report" : "form", context },
-        },
-        { upsert: true, new: true },
-    );
+    await updateAssetForIncrementAssetReference(publicId, context);
 };
 
 /**
@@ -36,11 +28,7 @@ export const incrementAssetReference = async (
  * é um no-op silencioso, não um erro: nunca deleta nem falha por isso.
  */
 export const decrementAssetReference = async (publicId: string): Promise<void> => {
-    const updated = await AssetModel.findOneAndUpdate(
-        { public_id: publicId, reference_count: { $gt: 0 } },
-        { $inc: { reference_count: -1 } },
-        { new: true },
-    );
+    const updated = await updateAssetForDecrementAssetReference(publicId);
 
     if (!updated) {
         console.warn(
@@ -54,10 +42,7 @@ export const decrementAssetReference = async (publicId: string): Promise<void> =
         // decremento acima e este update — um incrementAssetReference
         // concorrente já teria voltado o status pra "active", e o filtro
         // abaixo (reference_count: 0, status: "active") não bateria.
-        await AssetModel.updateOne(
-            { _id: updated._id, reference_count: 0, status: "active" },
-            { $set: { status: "pending_deletion", pending_deletion_at: new Date() } },
-        );
+        await updateAssetForDecrementAssetReference2(updated._id);
     }
 };
 

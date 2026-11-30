@@ -2,10 +2,8 @@ import { Types } from "mongoose";
 import { NotificationRepository } from "../repositories/notification.repository";
 import type { NotificationTrigger } from "../policy/notificationPolicy";
 import { formatNotifications } from "@utils/helpers/format/formatNotification.helper";
-import { PresentationModel } from "@domains/presentations/models/presentation.model";
-import { AcademicEventModel } from "@domains/events/models/event.model";
-import { UserModel } from "@domains/users/models/user.model";
-import type { INotification } from "@app-types/models/notification.model.types";
+import type { INotification } from "@domains/notifications/models/notification.model.types";
+import { findEventsForUnseenPopups, findPresentationsForUnseenPopups, findUserForUnseenPopups } from "../repositories/popupNotifications.repository";
 
 /**
  * Avisos que o front mostra como popup (uma vez; o popup marca como lido ao dispensar, via read-batch). O "evento
@@ -46,18 +44,12 @@ export const listUnseenPopups = async (userId: Types.ObjectId) => {
 
   const [presentations, events, user] = await Promise.all([
     presentationIds.size
-      ? PresentationModel.find({
-          _id: { $in: [...presentationIds] },
-          isDeleted: { $ne: true },
-          $or: [{ creatorId: userId }, { "participants.userId": userId }],
-        })
-          .select("status")
-          .lean()
+      ? findPresentationsForUnseenPopups(presentationIds, userId)
       : [],
     eventIds.size
-      ? AcademicEventModel.find({ _id: { $in: [...eventIds] }, isDeleted: { $ne: true } }).select("status").lean()
+      ? findEventsForUnseenPopups(eventIds)
       : [],
-    UserModel.findById(userId).select("role").lean(),
+    findUserForUnseenPopups(userId),
   ]);
   const presentationStatus = new Map(presentations.map((p: any) => [String(p._id), p.status as string]));
   const eventStatus = new Map(events.map((e: any) => [String(e._id), e.status as string]));

@@ -1,7 +1,7 @@
 import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluations.repository";
 import { FormAssignmentRepository } from "@domains/formAssignments/repositories/formAssignment.repository";
 import { findActiveProjectIdsByEventId } from "@domains/projects/repositories/project.repository";
-import { EVALUATION_STATUSES } from "@app-types/models/evaluation.model.types";
+import { EVALUATION_STATUSES } from "@domains/evaluations/models/evaluation.model.types";
 import { EventLiveDashboardStats } from "../dtos/eventLive.dto";
 import { loadAvailabilityContext } from "@domains/evaluations/services/availabilityContext.service";
 import {

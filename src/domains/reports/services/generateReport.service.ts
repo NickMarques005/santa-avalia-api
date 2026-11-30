@@ -5,16 +5,13 @@ import { reportTitleRoot, resolveUniqueReportTitle } from "../helpers/uniqueRepo
 import { resolveReportBlocks } from "./reportBlockCatalog.service";
 import { createReport, findReportTitlesByOrigin, updateReportStatus } from "../repositories/report.repository";
 import { enqueueGenerateReportJob } from "@resources/queues/workers/reports/generateReport/generateReport.job";
-import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
-import { UserModel } from "@domains/users/models/user.model";
-import { DisciplineModel } from "@domains/discipline/models/discipline.model";
-import { FormModel } from "@domains/forms/models/form.model";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { BadRequestError, ForbiddenError, HttpError, NotFoundError } from "@utils/errors";
-import { ReportGenerationOrigin } from "@app-types/models/report.model.types";
+import { ReportGenerationOrigin } from "@domains/reports/models/report.model.types";
 import { ReportGenerateResponse } from "@app-types/features/report/report.types";
 import { getReportTypeDefinition } from "../constants/reportCatalog.constants";
 import { ReportContextAdapter, getReportContext } from "../contexts";
+import { findDisciplineForSubjectName, findEvaluationForOriginId, findEvaluationForSubjectName, findFormForSubjectName, findUserForGenerateReport } from "../repositories/generateReport.repository";
 
 export interface GenerateReportParams {
     input: GenerateReportInput;
@@ -25,7 +22,7 @@ export interface GenerateReportParams {
 
 /**
  * Resolve a origem efetiva (evento ou apresentação) do filtro pedido — nem todo tipo carrega o id da origem direto
- * (RDN §2). A autorização e o gate são checados contra a origem devolvida aqui, então o recurso pedido (projeto/
+ *. A autorização e o gate são checados contra a origem devolvida aqui, então o recurso pedido (projeto/
  * avaliação) TEM que pertencer a ela: sem essa checagem, quem gerencia a origem A leria dados da origem B mandando o id
  * de A junto com o `projectId`/`evaluationId` de B.
  */
@@ -39,7 +36,7 @@ const resolveOriginId = async (adapter: ReportContextAdapter, input: GenerateRep
     }
 
     if (input.type === "evaluation" && input.filters.evaluationId) {
-        const evaluation = await EvaluationModel.findById(input.filters.evaluationId).select(adapter.evaluationOriginKey).lean().exec();
+        const evaluation = await findEvaluationForOriginId(input.filters.evaluationId, adapter.evaluationOriginKey);
         if (!evaluation) throw new NotFoundError("Avaliação não encontrada.");
         const originId = evaluation[adapter.evaluationOriginKey];
         if (!originId) throw new BadRequestError("A avaliação não pertence a este tipo de origem.");
@@ -69,17 +66,17 @@ const resolveSubjectName = async (adapter: ReportContextAdapter, input: Generate
     }
 
     if (type === "evaluation" && filters.evaluationId) {
-        const evaluation = await EvaluationModel.findById(filters.evaluationId).select("formId projectId").lean().exec();
+        const evaluation = await findEvaluationForSubjectName(filters.evaluationId);
         if (!evaluation) return null;
         const [form, project] = await Promise.all([
-            FormModel.findById(evaluation.formId).select("title").lean().exec(),
+            findFormForSubjectName(evaluation.formId),
             adapter.findProject(String(evaluation.projectId)),
         ]);
         return [form?.title, project?.name].filter(Boolean).join(" · ") || null;
     }
 
     if (hasRanking && filters.disciplineId) {
-        const discipline = await DisciplineModel.findById(filters.disciplineId).select("name").lean().exec();
+        const discipline = await findDisciplineForSubjectName(filters.disciplineId);
         return discipline?.name ?? null;
     }
 
@@ -89,7 +86,7 @@ const resolveSubjectName = async (adapter: ReportContextAdapter, input: Generate
 /**
  * Orquestra autorização + gate de status (no adaptador do contexto) + validação de blocks + criação do `Report` +
  * enfileiramento do job de geração. Único service pros dois caminhos (ad-hoc via controller, agendado ao encerrar o
- * evento — `triggerOnEventCompleteSchedulesService`) — só `origin` muda (spec técnica §3).
+ * evento — `triggerOnEventCompleteSchedulesService`) — só `origin` muda.
  */
 export const generateReportService = async (params: GenerateReportParams): Promise<ReportGenerateResponse> => {
     const { input, requesterUid, origin: trigger, scheduleId } = params;
@@ -97,7 +94,7 @@ export const generateReportService = async (params: GenerateReportParams): Promi
     const definition = getReportTypeDefinition(adapter.context, input.type);
     if (!definition) throw new BadRequestError(`O tipo "${input.type}" não existe neste contexto.`);
 
-    const requester = await UserModel.findOne({ uid: requesterUid }).select("role").lean().exec();
+    const requester = await findUserForGenerateReport(requesterUid);
     if (!requester) throw new ForbiddenError("Usuário não encontrado.");
 
     const origin = await adapter.loadOrigin(await resolveOriginId(adapter, input));
@@ -109,7 +106,7 @@ export const generateReportService = async (params: GenerateReportParams): Promi
         trigger,
     });
 
-    // A disciplina do filtro tem que ser DESTA origem — senão o relatório sairia vazio sem explicação (D7.6).
+    // A disciplina do filtro tem que ser DESTA origem — senão o relatório sairia vazio sem explicação.
     if (input.filters.disciplineId && !(await adapter.disciplineBelongs(origin.id, input.filters.disciplineId))) {
         throw new BadRequestError("A disciplina informada não pertence a esta origem.", "DISCIPLINE_NOT_IN_EVENT");
     }
@@ -138,7 +135,7 @@ export const generateReportService = async (params: GenerateReportParams): Promi
             disciplineId: oidOrNull(input.filters.disciplineId),
             dateRange: null,
         },
-        // Override do request — o default da origem é resolvido pelo worker no momento da geração (spec técnica §5).
+        // Override do request — o default da origem é resolvido pelo worker no momento da geração.
         appearance: (await claimReportLogo(input.appearance)) ?? null,
         ...adapter.originFields(origin),
         subjectName: await resolveSubjectName(adapter, input, definition.hasRanking),

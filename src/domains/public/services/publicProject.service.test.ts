@@ -46,13 +46,15 @@ vi.mock("../repositories/publicResults.repository", () => ({
   findPublicEvaluationsByProject: mocks.findPublicEvaluationsByProject,
   findProjectGroupEmails: mocks.findProjectGroupEmails,
   findPublicProjectsByIds: mocks.findPublicProjectsByIds,
+}));
+vi.mock("./publicEventPermissions.service", () => ({
   isEventEvaluationsManager: mocks.isEventEvaluationsManager,
   findEventManageActions: mocks.findEventManageActions,
 }));
 vi.mock("@domains/evaluations/repositories/projectResult.repository", () => ({
   ProjectResultRepository: { findRankableProjects: mocks.findRankableProjects },
 }));
-vi.mock("@domains/discipline/repositories/discipline.repository", () => ({
+vi.mock("@domains/disciplines/repositories/discipline.repository", () => ({
   countDisciplines: mocks.countDisciplines,
   findDisciplines: mocks.findDisciplines,
 }));
@@ -345,7 +347,7 @@ describe("getPublicProjectRankingService", () => {
   });
 });
 
-// ─── Fase 6: resultados publicados ──────────────────────────────────────────────────────────────────────
+// ─── Resultados publicados ──────────────────────────────────────────────────────────────────────
 const T0 = new Date("2026-10-10T12:00:00.000Z");
 const published = (n: number, extra: Record<string, unknown> = {}) =>
   eventRef(n, { status: "completed", resultsPublishedAt: T0, rankFrozenAt: T0, ...extra });

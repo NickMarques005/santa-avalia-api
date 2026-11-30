@@ -5,9 +5,9 @@ import {
     ReportFormatType,
     ReportStatus,
     ReportType,
-} from "@app-types/models/report.model.types";
-import { ScheduleFrequency } from "@app-types/models/reportSchedule.model.types";
-import { ReportShareStatus } from "@app-types/models/reportShareLink.model.types";
+} from "@domains/reports/models/report.model.types";
+import { ScheduleFrequency } from "@domains/reports/models/reportSchedule.model.types";
+import { ReportShareStatus } from "@domains/reports/models/reportShareLink.model.types";
 
 export interface ReportFilters {
     eventId?: string;
@@ -25,12 +25,12 @@ export interface ReportAppearance {
     showLogo?: boolean | null;
 }
 
-/** Item do catálogo estático por tipo (RDN §2) — não é persistido, é `const` no backend. */
+/** Item do catálogo estático por tipo — não é persistido, é `const` no backend. */
 export interface ReportBlockDefinition {
     id: string;
     label: string;
     description: string;
-    /** Omitido automaticamente quando format === "csv" (RDN §3). */
+    /** Omitido automaticamente quando format === "csv". */
     chart: boolean;
     param?: { key: string; type: "int"; default: number; min: number; max: number };
 }

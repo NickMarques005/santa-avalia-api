@@ -1,6 +1,6 @@
 /**
- * Estatística e agrupamentos PUROS dos relatórios (Fase 7) — sem Mongo, testáveis isoladamente. Nada aqui recalcula a
- * nota: recebe o que a consolidação (Fase 4b) já decidiu e só resume/organiza.
+ * Estatística e agrupamentos PUROS dos relatórios — sem Mongo, testáveis isoladamente. Nada aqui recalcula a
+ * nota: recebe o que a consolidação já decidiu e só resume/organiza.
  */
 
 export const roundTo = (value: number, decimals = 2): number => {
@@ -31,7 +31,7 @@ export interface ScoreHistogramBin {
 export const HISTOGRAM_BIN_COUNT = 10;
 
 /**
- * Histograma NORMALIZADO 0–10 (RDN §2): cada projeto entra pela nota em percentual ÷ 10, em 10 faixas de 1 ponto
+ * Histograma NORMALIZADO 0–10: cada projeto entra pela nota em percentual ÷ 10, em 10 faixas de 1 ponto
  * ([0,1) … [9,10] — o 10 cheio cai na última). Normalizar deixa eventos com escalas diferentes comparáveis.
  */
 export const buildScoreHistogram = (percentages: number[]): ScoreHistogramBin[] => {
@@ -53,7 +53,7 @@ export const ANONYMOUS_EVALUATOR_PREFIX = "Avaliador";
 const UNNAMED_EVALUATOR = "Avaliador sem nome";
 
 /**
- * Como o relatório chama cada avaliador (D7.5). Com `evaluation.anonymous` ligado os nomes somem: "Avaliador N" pela
+ * Como o relatório chama cada avaliador. Com `evaluation.anonymous` ligado os nomes somem: "Avaliador N" pela
  * ordem estável dos ids (o mesmo avaliador recebe o mesmo número em TODAS as seções do mesmo relatório — o leitor
  * consegue cruzar nota e comentário sem saber quem é).
  */
@@ -84,7 +84,7 @@ export interface DisciplineGroup<T> {
 export const NO_DISCIPLINE_NAME = "Sem disciplina";
 
 /**
- * Agrupa por disciplina na ordem em que as disciplinas foram dadas; projeto em N disciplinas aparece em todas (D7.6) e
+ * Agrupa por disciplina na ordem em que as disciplinas foram dadas; projeto em N disciplinas aparece em todas e
  * quem não tem nenhuma cai em "Sem disciplina" (último). Grupos vazios não saem.
  */
 export const groupByDiscipline = <T extends { disciplineIds: string[] }>(items: T[], disciplines: DisciplineRef[]): DisciplineGroup<T>[] => {
@@ -105,7 +105,7 @@ export interface FormReference {
     reference: number | null;
 }
 
-/** `settings.evaluation.setAverageScore` + `averageScore` → referência utilizável (RDN: reuso do campo que já existe no formulário). */
+/** `settings.evaluation.setAverageScore` + `averageScore` → referência utilizável. */
 export const resolveFormReference = (form: { title?: string | null; settings?: unknown } | undefined): FormReference => {
     const evaluation = ((form?.settings as { evaluation?: { setAverageScore?: boolean; averageScore?: number } } | null | undefined)?.evaluation ?? {}) as {
         setAverageScore?: boolean;

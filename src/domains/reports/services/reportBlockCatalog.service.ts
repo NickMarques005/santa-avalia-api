@@ -1,4 +1,4 @@
-import { ReportContext, ReportType, ReportFormatType } from "@app-types/models/report.model.types";
+import { ReportContext, ReportType, ReportFormatType } from "@domains/reports/models/report.model.types";
 import { getReportTypeDefinition } from "../constants/reportCatalog.constants";
 import { BadRequestError } from "@utils/errors";
 
@@ -8,7 +8,7 @@ export interface ResolvedBlocks {
 }
 
 /**
- * Valida `blocks`/`blockParams` contra o catálogo do `type` no `context` pedido (RDN Relatórios §2) e resolve o
+ * Valida `blocks`/`blockParams` contra o catálogo do `type` no `context` pedido e resolve o
  * comportamento opt-out (`blocks` ausente = tudo ligado; `[]` = só o mandatório) + remoção automática de blocos com
  * gráfico em CSV.
  */
@@ -24,7 +24,7 @@ export const resolveReportBlocks = (
     const catalog = definition.blocks;
     const catalogById = new Map(catalog.map((b) => [b.id, b]));
 
-    // `blocks` ausente = todas as peças; `[]` = só o conteúdo mandatório (D7.3 — antes `[]` virava "todas").
+    // `blocks` ausente = todas as peças; `[]` = só o conteúdo mandatório.
     let blocks = requestedBlocks === undefined ? catalog.map((b) => b.id) : Array.from(new Set(requestedBlocks));
 
     for (const id of blocks) {
@@ -33,7 +33,7 @@ export const resolveReportBlocks = (
         }
     }
 
-    // Blocos chart:true somem silenciosamente em CSV — nunca erro (RDN §3).
+    // Blocos chart:true somem silenciosamente em CSV — nunca erro.
     if (format === "csv") {
         blocks = blocks.filter((id) => !catalogById.get(id)!.chart);
     }

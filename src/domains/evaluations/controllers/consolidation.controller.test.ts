@@ -7,7 +7,9 @@ const hasCompletedOnProject = vi.hoisted(() => vi.fn());
 const resolveUserObjectId = vi.hoisted(() => vi.fn());
 const handleSuccess = vi.hoisted(() => vi.fn());
 
-vi.mock("../services/consolidation.service", () => ({
+// hasMemberCompletedProjectService fica real: usa o repository e o resolveUserObjectId simulados abaixo.
+vi.mock("../services/consolidation.service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/consolidation.service")>()),
   getProjectResultService,
   getEventResultsService: vi.fn(),
   getConsolidatedResultService: vi.fn(),

@@ -1,5 +1,5 @@
 import { FormAssignmentModel } from "../models/formAssignment.model";
-import { IFormAssignedEvaluator, IFormAssignment } from "@app-types/models/formAssignment.model.types";
+import { IFormAssignedEvaluator, IFormAssignment } from "@domains/formAssignments/models/formAssignment.model.types";
 import type { FormLinkedProjectSummary } from "@app-types/features/form/form.types";
 import { PipelineStage, Types } from "mongoose";
 import { FormModel } from "@domains/forms/models/form.model";
@@ -22,7 +22,7 @@ export const findFormAssignmentsByForm = (formId: string) =>
 export const findRestrictionByFormAssignmentIds = (ids: string[]) =>
   FormAssignmentModel.find({ _id: { $in: ids } }).select("restrictedToSessionPeriod").lean();
 
-/** Docs crus (não denormalizados) de todos os vínculos do evento — usado pelo bulk-create de Evaluation (Tarefa 4, 4.1). */
+/** Docs crus (não denormalizados) de todos os vínculos do evento — usado pelo bulk-create de Evaluation. */
 export const findFormAssignmentsRawByEvent = (eventId: string) =>
   FormAssignmentModel.find({ eventId }).lean();
 
@@ -266,8 +266,7 @@ export interface FindFormAssignmentsForEventOpts {
 }
 
 /**
- * Listagem event-wide denormalizada (RDN Sessões do Evento, checklist de
- * backend #1) — junta FormAssignment + Form + Project + designação atual
+ * Listagem event-wide denormalizada — junta FormAssignment + Form + Project + designação atual
  * (ProjectSessionAssignment) em 1 query, evitando N+1 no frontend.
  */
 export const findFormAssignmentsForEventPaged = async (opts: FindFormAssignmentsForEventOpts) => {

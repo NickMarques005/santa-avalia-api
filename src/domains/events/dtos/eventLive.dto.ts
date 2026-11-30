@@ -139,7 +139,7 @@ export interface EventLiveResponse {
   /** Início/fim REAIS (não os planejados). */
   startedAt: string | null;
   completedAt: string | null;
-  /** Resultados liberados ao público/participantes (Fase 6); `null` = não publicados. Vem para todos os membros. */
+  /** Resultados liberados ao público/participantes; `null` = não publicados. Vem para todos os membros. */
   resultsPublishedAt: string | null;
 
   /** Estado operacional + ações possíveis + pendências. Só para quem pode gerenciar o ciclo de vida (`null` p/ os demais). */

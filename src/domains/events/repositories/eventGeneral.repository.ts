@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { FormModel } from "@domains/forms/models/form.model";
-import { DisciplineModel } from "@domains/discipline/models/discipline.model";
+import { DisciplineModel } from "@domains/disciplines/models/discipline.model";
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { TaskModel } from "@domains/tasks/models/task.model";
 import { EventMembershipModel } from "../models/eventMembership.model";

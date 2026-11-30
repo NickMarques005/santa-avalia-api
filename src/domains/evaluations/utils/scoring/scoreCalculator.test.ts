@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { IFormSection } from "@app-types/models/form.model.types";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
 import { calculateFormScore, findInvalidAnswers, findMissingRequiredQuestions } from "./scoreCalculator";
 
 type QuestionOverrides = Record<string, unknown>;

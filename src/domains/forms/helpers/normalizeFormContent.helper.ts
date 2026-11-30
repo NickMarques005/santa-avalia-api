@@ -1,4 +1,4 @@
-import { FormQuestionType } from "@app-types/models/form.model.types";
+import { FormQuestionType } from "@domains/forms/models/form.model.types";
 
 /**
  * Campos de `IQuestionStructure` que só fazem sentido pra um subconjunto de

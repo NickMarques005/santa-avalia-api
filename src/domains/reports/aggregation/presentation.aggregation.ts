@@ -7,13 +7,13 @@ import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { FormModel } from "@domains/forms/models/form.model";
 import { resolveGradeMode, resolveMaxScore } from "@domains/evaluations/utils/scoring/gradeMode.helper";
 import { PresentationModel } from "@domains/presentations/models/presentation.model";
-import { PresentationProjectModel } from "@domains/presentations/models/presentation-project.model";
+import { PresentationProjectModel } from "@domains/presentations/models/presentationProject.model";
 import { loadPresentationResults } from "@domains/presentations/services/presentationResults.service";
 import { gradeScaleOf } from "@domains/presentations/helpers/presentationFormGrades.helper";
 import { formWeightsOf } from "@domains/presentations/helpers/presentationResults.helper";
-import type { IFormSection } from "@app-types/models/form.model.types";
-import type { IEvaluationAnswer } from "@app-types/models/evaluation.model.types";
-import { ReportDocument } from "@app-types/models/report.model.types";
+import type { IFormSection } from "@domains/forms/models/form.model.types";
+import type { IEvaluationAnswer } from "@domains/evaluations/models/evaluation.model.types";
+import { ReportDocument } from "@domains/reports/models/report.model.types";
 import { NotFoundError } from "@utils/errors";
 import { ReportSection } from "../documents/reportDocument.types";
 import { makeEvaluatorLabeler, mean } from "../helpers/reportStats.helper";
@@ -24,8 +24,8 @@ import { averageSectionScores } from "../blocks/shared/sectionAverages.helper";
 import { PresentationProjectResult, PresentationScale, gradeToPercent } from "../blocks/presentation/presentationBlocks.shared";
 import { buildPresentationReportSections } from "../blocks/presentation/presentationReport.builder";
 import { buildPresentationProjectReportSections } from "../blocks/presentation/presentationProjectReport.builder";
-import type { IEvaluationTimer } from "@app-types/models/evaluation.model.types";
-import type { IPresentationSettings } from "@app-types/models/presentation.model.types";
+import type { IEvaluationTimer } from "@domains/evaluations/models/evaluation.model.types";
+import type { IPresentationSettings } from "@domains/presentations/models/presentation.model.types";
 import { TimedEvaluation } from "../blocks/shared/evaluationTime.blocks";
 import { aggregateEvaluationReport, loadCriteriaForms, loadDisciplineRefs, oid, timedElapsedMs, wantsBlock } from "./aggregation.shared";
 
@@ -282,7 +282,7 @@ export const aggregatePresentationEvaluationReport = (report: ReportDocument): P
         return {
             context: "presentation",
             originName: report.presentationName ?? presentation?.name ?? "Apresentação",
-            // A apresentação não tem anonimato (D4).
+            // A apresentação não tem anonimato.
             anonymous: false,
             projectName: project?.name ?? null,
             // Mesmo projeto × formulário na apresentação.
