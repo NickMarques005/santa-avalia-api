@@ -21,7 +21,7 @@ export const resetPasswordService = {
             payload: {
                 name: user.name,
                 email: user.email,
-                resetLink: `${process.env.FRONTEND_BASE_URL}/auth/resetar-senha?token=${token}`,
+                resetLink: `${process.env.FRONTEND_AUTH_URL}/resetar-senha?token=${token}`,
             },
         });
     },

@@ -200,7 +200,7 @@ export const signUpService = {
           name: user.name,
           email: user.email,
           role: user.role,
-          verifyLink: `${process.env.FRONTEND_BASE_URL}/auth/verificar-conta?token=${newToken}`,
+          verifyLink: `${process.env.FRONTEND_AUTH_URL}/verificar-conta?token=${newToken}`,
         },
       });
     } catch (err) {
