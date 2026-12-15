@@ -18,9 +18,8 @@ export const FormThemeDto = z.object({
 });
 
 /**
- * Espelha `FormScoringConfig` do frontend — objeto completo a cada PATCH
- * (sem merge parcial tipo `settings`), mas todos os campos ficam opcionais
- * aqui por tolerância, mesmo padrão relaxado de `FormThemeDto`.
+ * Espelha `FormScoringConfig` do frontend; todos os campos ficam opcionais
+ * por tolerância, mesmo padrão relaxado de `FormThemeDto`.
  */
 export const FormScoringDto = z.object({
   enabled: z.boolean().optional(),
@@ -80,14 +79,34 @@ export const FormSnapshotDto = z
   })
   .nullable();
 
+/**
+ * No PATCH, header/tema/pontuação chegam PARCIAIS (só os campos que o cliente mudou) e `null` apaga o campo —
+ * cada um vira um `$set`/`$unset` próprio (leafPatch.helper.ts), para colaboradores não se sobrescreverem.
+ */
+const FormThemePatchDto = z.object({
+  color: FormThemeColorDto.nullable().optional(),
+});
+
+const FormScoringPatchDto = FormScoringDto.extend({
+  enabled: z.boolean().nullable().optional(),
+  maxScore: z.number().nullable().optional(),
+});
+
+const FormHeaderPatchDto = FormHeaderDto.extend({
+  title: z.string().nullable().optional(),
+  description: z.string().nullable().optional(),
+  bannerUrl: z.string().nullable().optional(),
+  imageReferenceUrl: z.string().nullable().optional(),
+});
+
 export const UpdateFormDto = z
   .object({
     title: z.string().min(1).max(200).optional(),
     description: z.string().max(2000).optional(),
-    theme: FormThemeDto.optional(),
+    theme: FormThemePatchDto.optional(),
     settings: FormSettingsDto.optional(),
-    scoring: FormScoringDto.optional(),
-    header: FormHeaderDto.optional(),
+    scoring: FormScoringPatchDto.optional(),
+    header: FormHeaderPatchDto.optional(),
     sections: z.array(FormSectionDto).optional(),
     formSnapshot: FormSnapshotDto.optional(),
   })

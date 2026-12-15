@@ -32,6 +32,7 @@ import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors";
 import { DEFAULT_FORM_SETTINGS } from "../helpers/defaultFormSettings";
 import { normalizeFormSections } from "../helpers/normalizeFormContent.helper";
 import { canEditForm } from "../helpers/canEditForm.helper";
+import { changedLeafSets, isPlainObject, leafSets } from "../helpers/leafPatch.helper";
 import type { Form } from "@app-types/features/form/form.types";
 import type { IFormScoringConfig, IFormSection, IFormSettings } from "@domains/forms/models/form.model.types";
 import type { EventResourceSubType } from "@app-types/features/event/event.socket.types";
@@ -196,18 +197,6 @@ export const openFormRevisionService = async (
     return { form: out, pausedCount: pausedIds.length };
 };
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-    !!value && typeof value === "object" && !Array.isArray(value);
-
-/** Caminhos das folhas de `value` até `depth` níveis (objetos mais fundos contam como folha). */
-const leafPaths = (value: Record<string, unknown>, depth: number, prefix: string[] = []): string[][] =>
-    Object.entries(value).flatMap(([key, child]) =>
-        depth > 1 && isPlainObject(child) ? leafPaths(child, depth - 1, [...prefix, key]) : [[...prefix, key]],
-    );
-
-const valueAt = (value: unknown, path: string[]) =>
-    path.reduce<unknown>((node, key) => (isPlainObject(node) ? node[key] : undefined), value);
-
 /**
  * Pontuação/configurações do rascunho. Ambos chegam PARCIAIS — só o que o cliente mudou — e cada campo vira um `$set`
  * próprio: duas pessoas editando campos diferentes da revisão nunca desfazem uma à outra. `settings` tem 2 níveis
@@ -235,14 +224,12 @@ export const updateFormRevisionDraftService = async (
         );
     }
     if (isPlainObject(input.scoring)) {
-        if (!isPlainObject(draft.scoring)) set["revisionDraft.scoring"] = input.scoring;
-        else for (const [key, value] of Object.entries(input.scoring)) set[`revisionDraft.scoring.${key}`] = value;
+        Object.assign(set, leafSets("revisionDraft.scoring", input.scoring, 1, draft.scoring));
     }
     if (isPlainObject(input.settings)) {
-        // Valida e completa contra o rascunho atual; grava só as folhas que vieram.
+        // Valida e completa contra o rascunho atual; grava só as folhas que mudaram (inclusive as derivadas).
         const normalized = normalizeFormSettings(input.settings, (draft.settings as IFormSettings) ?? DEFAULT_FORM_SETTINGS);
-        if (!isPlainObject(draft.settings)) set["revisionDraft.settings"] = normalized;
-        else for (const path of leafPaths(input.settings, 2)) set[`revisionDraft.settings.${path.join(".")}`] = valueAt(normalized, path);
+        Object.assign(set, changedLeafSets("revisionDraft.settings", normalized as unknown as Record<string, unknown>, 2, draft.settings));
     }
     if (Object.keys(set).length === 0) throw new BadRequestError("Nada para atualizar no rascunho.");
 

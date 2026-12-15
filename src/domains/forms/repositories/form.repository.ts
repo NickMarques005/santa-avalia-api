@@ -269,10 +269,17 @@ export const addFormEditors = async (formId: string, editorIds: Types.ObjectId[]
   await FormModel.updateOne({ _id: formId }, { $addToSet: { editorIds: { $each: editorIds } } }).exec();
 };
 
+// `updates` aceita caminhos com ponto (`header.title`); `unset` remove campos (folha que o cliente apagou).
 export const updateFormById = (
   id: string,
-  updates: Partial<IForm> & { updatedBy?: Types.ObjectId | null },
-) => FormModel.findByIdAndUpdate(id, { $set: updates }, { new: true });
+  updates: Partial<IForm> & { updatedBy?: Types.ObjectId | null } & Record<string, unknown>,
+  unset: string[] = [],
+) =>
+  FormModel.findByIdAndUpdate(
+    id,
+    { $set: updates, ...(unset.length ? { $unset: Object.fromEntries(unset.map((path) => [path, ""])) } : {}) },
+    { new: true },
+  );
 
 // Mover para a lixeira: a purga diária apaga de vez em `trashExpiresAt`.
 export const softDeleteFormById = (id: string, deletedBy?: Types.ObjectId | null) =>

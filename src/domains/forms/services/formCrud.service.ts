@@ -16,6 +16,7 @@ import { checkEventPermission } from "@domains/events/helpers/checkEventPermissi
 import { Types } from "mongoose";
 import { resolveImageField, resolveFormSnapshotField, syncSectionImages, referenceSectionImages, referenceSingleImage, referenceHeaderImages } from "../helpers/syncSectionImages.helper";
 import { normalizeFormSections } from "../helpers/normalizeFormContent.helper";
+import { changedLeafSets, isPlainObject, leafSets } from "../helpers/leafPatch.helper";
 import { assertFormNotClosed, assertFormStructureEditable, isFormStructureLocked, pickScoringSettings } from "../helpers/formStructureLock.helper";
 import { bold } from "@utils/helpers/format/inlineMarkup.helper";
 import { recordFormEdit } from "@domains/admin/services/usageRecorder.service";
@@ -61,9 +62,37 @@ export const createFormService = async (opts: CreateOpts): Promise<Form> => {
   return formOut;
 };
 
+const HEADER_IMAGES = [
+  { url: "bannerUrl", imageId: "bannerImageId", context: "form-banner", label: "banner do form" },
+  { url: "imageReferenceUrl", imageId: "imageReferenceImageId", context: "form-reference", label: "imagem de referência do form" },
+] as const;
+
+/** Move/limpa as imagens do header que vieram no patch; campo ausente do par fica com o valor atual. */
+const resolveHeaderImages = async (old: IFormHeader | undefined, header: Record<string, unknown>) => {
+  const next = { ...header };
+  for (const image of HEADER_IMAGES) {
+    if (!(image.url in header) && !(image.imageId in header)) continue;
+    const resolved = await resolveImageField(
+      old?.[image.url],
+      old?.[image.imageId],
+      (image.url in header ? header[image.url] ?? undefined : old?.[image.url]) as string | undefined,
+      (image.imageId in header ? header[image.imageId] : old?.[image.imageId]) as string | null | undefined,
+      image.context,
+      image.label,
+    );
+    next[image.url] = resolved.url ?? null;
+    next[image.imageId] = resolved.imageId;
+  }
+  return next;
+};
+
 export const updateFormService = async (
   id: string,
-  updates: Partial<Pick<IForm, "title" | "description" | "theme" | "header" | "scoring">> & {
+  updates: Partial<Pick<IForm, "title" | "description">> & {
+    // Parciais: só as folhas que o cliente mudou (`null` = apagada). Ver leafPatch.helper.ts.
+    header?: unknown;
+    theme?: unknown;
+    scoring?: unknown;
     settings?: unknown;
     // Shape solto por design (mesmo padrão de `settings`) — a validação real
     // de estrutura é feita pelo schema Mongoose (`formSectionSchema`) no updateById.
@@ -72,58 +101,50 @@ export const updateFormService = async (
   },
   updatedBy?: string,
 ): Promise<Form> => {
-  const { settings: rawSettings, formSnapshot: rawSnapshot, ...rest } = updates;
+  const { settings: rawSettings, formSnapshot: rawSnapshot, header: rawHeader, theme: rawTheme, scoring: rawScoring, ...rest } = updates;
 
   // Form de evento encerrado não aceita nenhuma edição. Fora isso, a estrutura só é editável em draft
   // (ver formStructureLock.helper.ts); metadados (título, descrição, tema, header, miniatura) passam
   // livres nos demais status.
-  const lockCheck = await FormRepository.findByIdLean(id);
-  if (lockCheck) {
-    assertFormNotClosed(lockCheck.status, "editado");
-    // Revisão aberta: estrutura, pontuação e configurações vão para o rascunho (PATCH …/revision) — gravar aqui
-    // seria sobrescrito (ou se perderia) na publicação da revisão.
-    if (lockCheck.revisionState && (rest.sections !== undefined || rest.scoring !== undefined || rawSettings !== undefined)) {
-      throw new ConflictError(
-        "Há uma revisão aberta deste formulário: altere perguntas, pontuação e configurações pela revisão.",
-        "FORM_REVISION_OPEN",
-      );
-    }
-    if (rest.sections !== undefined || rest.scoring !== undefined) assertFormStructureEditable(lockCheck.status);
+  const current = await FormRepository.findByIdLean(id);
+  if (!current) throw new NotFoundError("Formulário não encontrado.");
+  assertFormNotClosed(current.status, "editado");
+  // Revisão aberta: estrutura, pontuação e configurações vão para o rascunho (PATCH …/revision) — gravar aqui
+  // seria sobrescrito (ou se perderia) na publicação da revisão.
+  if (current.revisionState && (rest.sections !== undefined || rawScoring !== undefined || rawSettings !== undefined)) {
+    throw new ConflictError(
+      "Há uma revisão aberta deste formulário: altere perguntas, pontuação e configurações pela revisão.",
+      "FORM_REVISION_OPEN",
+    );
   }
+  if (rest.sections !== undefined || rawScoring !== undefined) assertFormStructureEditable(current.status);
 
-  // Remove de cada item de content os campos que não se aplicam ao seu
-  // type/questionType (ex: grid/fileConfig vazios fora de contexto) — ver
-  // normalizeFormContent.helper.ts.
-  if (rest.sections) {
-    rest.sections = normalizeFormSections(rest.sections);
-  }
   recordFormEdit(id);
   const updatedByOid = await resolveUserObjectId(updatedBy);
-  const payload: Partial<IForm> & { updatedBy?: typeof updatedByOid } = {
-    ...rest,
-    sections: rest.sections as IFormSection[] | undefined,
-    updatedBy: updatedByOid,
-  };
 
-  // `settings` na edição é parcial e mescla sobre o settings ATUAL do form
-  // (não sobre DEFAULT_FORM_SETTINGS) — só normaliza/re-consulta quando o
-  // client de fato mandou o campo.
-  if (Object.prototype.hasOwnProperty.call(updates, "settings")) {
-    const current = await FormRepository.findById(id);
-    if (!current) throw new NotFoundError("Formulário não encontrado.");
-    payload.settings = normalizeFormSettings(
-      rawSettings,
-      (current.settings as IFormSettings) ?? DEFAULT_FORM_SETTINGS,
-    );
+  // Header, tema, pontuação e configurações chegam PARCIAIS (só o que o cliente mudou) e cada folha vira um `$set`
+  // próprio: colaboradores editando campos diferentes nunca desfazem um ao outro. Folha `null` = campo apagado.
+  const set: Record<string, unknown> = { updatedBy: updatedByOid };
+  if (rest.title !== undefined) set.title = rest.title;
+  if (rest.description !== undefined) set.description = rest.description;
+  if (isPlainObject(rawTheme)) Object.assign(set, leafSets("theme", rawTheme, 1, current.theme));
+  if (isPlainObject(rawScoring)) Object.assign(set, leafSets("scoring", rawScoring, 1, current.scoring));
+
+  // `settings` valida e completa contra o settings ATUAL do form (não contra DEFAULT_FORM_SETTINGS); grava só as
+  // folhas que mudaram (grupo → campo), inclusive as que a normalização derivou.
+  if (isPlainObject(rawSettings)) {
+    const currentSettings = (current.settings as IFormSettings) ?? DEFAULT_FORM_SETTINGS;
+    const normalized = normalizeFormSettings(rawSettings, currentSettings);
 
     // Só as opções que mudam COMO a nota é calculada/agregada travam junto com a
     // estrutura; experiência, visibilidade e notificações seguem editáveis.
     if (
       isFormStructureLocked(current.status) &&
-      pickScoringSettings(payload.settings) !== pickScoringSettings(current.settings as IFormSettings)
+      pickScoringSettings(normalized) !== pickScoringSettings(current.settings as IFormSettings)
     ) {
       assertFormStructureEditable(current.status);
     }
+    Object.assign(set, changedLeafSets("settings", normalized as unknown as Record<string, unknown>, 2, current.settings));
   }
 
   // Ajusta a contagem de referência sempre que `formSnapshot` muda — mesmo
@@ -134,9 +155,8 @@ export const updateFormService = async (
   // mais usado) ficava com `reference_count` preso pra sempre, e o asset
   // restaurado nunca ganhava a referência de volta.
   if (Object.prototype.hasOwnProperty.call(updates, "formSnapshot")) {
-    const current = await FormRepository.findById(id);
-    payload.formSnapshot = await resolveFormSnapshotField(
-      current?.formSnapshot
+    set.formSnapshot = await resolveFormSnapshotField(
+      current.formSnapshot
         ? {
             url: current.formSnapshot.url,
             imageId: current.formSnapshot.imageId ?? null,
@@ -148,55 +168,29 @@ export const updateFormService = async (
     );
   }
 
-  // header é mandado inteiro em todo autosave (título/descrição inclusos) —
-  // só mexe em Cloudinary quando bannerImageId/imageReferenceImageId de fato
-  // mudam (resolveHeaderImageField compara antigo x novo internamente).
-  if (rest.header) {
-    const current = await FormRepository.findById(id);
-    const oldHeader = current?.header;
-
-    const [banner, imageReference] = await Promise.all([
-      resolveImageField(
-        oldHeader?.bannerUrl,
-        oldHeader?.bannerImageId,
-        rest.header.bannerUrl,
-        rest.header.bannerImageId,
-        "form-banner",
-        "banner do form",
-      ),
-      resolveImageField(
-        oldHeader?.imageReferenceUrl,
-        oldHeader?.imageReferenceImageId,
-        rest.header.imageReferenceUrl,
-        rest.header.imageReferenceImageId,
-        "form-reference",
-        "imagem de referência do form",
-      ),
-    ]);
-
-    payload.header = {
-      ...rest.header,
-      bannerUrl: banner.url,
-      bannerImageId: banner.imageId,
-      imageReferenceUrl: imageReference.url,
-      imageReferenceImageId: imageReference.imageId,
-    };
+  // Imagens do header só passam pelo storage quando vieram no patch (resolveImageField compara antigo x novo).
+  if (isPlainObject(rawHeader)) {
+    Object.assign(set, leafSets("header", await resolveHeaderImages(current.header, rawHeader), 1, current.header));
   }
 
   // sections só chega aqui pra forms type:"single" (type:"event" persiste a
   // árvore via Yjs — ver formYjsPersistence.ts, caminho de escrita separado
-  // que não passa por updateFormService). Percorre a árvore movendo/limpando
-  // imagens de seção/pergunta/opção — mesmo princípio de resolveImageField,
-  // casado por id em vez de campo único.
+  // que não passa por updateFormService). Remove de cada item de content os
+  // campos que não se aplicam ao seu type/questionType (normalizeFormContent.helper.ts)
+  // e percorre a árvore movendo/limpando imagens de seção/pergunta/opção —
+  // mesmo princípio de resolveImageField, casado por id em vez de campo único.
   if (rest.sections) {
-    const current = await FormRepository.findById(id);
-    payload.sections = (await syncSectionImages(
-      rest.sections,
-      current?.sections as IFormSection[] | undefined,
-    )) as unknown as IFormSection[];
+    set.sections = await syncSectionImages(
+      normalizeFormSections(rest.sections),
+      current.sections as IFormSection[] | undefined,
+    );
   }
 
-  const updated = await FormRepository.updateById(id, payload);
+  // Folha apagada no header/tema/pontuação: remove o campo em vez de gravar null.
+  const unset = Object.keys(set).filter((path) => /^(header|theme|scoring)\./.test(path) && set[path] === null);
+  unset.forEach((path) => delete set[path]);
+
+  const updated = await FormRepository.updateById(id, set, unset);
   if (!updated) throw new NotFoundError("Formulário não encontrado.");
 
   // Acumula quem editou via PATCH REST — mesmo mecanismo usado pelo servidor
