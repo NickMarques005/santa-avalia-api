@@ -47,9 +47,6 @@ export const toEvaluatorProjectResult = (result: ProjectResultDto): EvaluatorPro
     displayScore: result.displayScore,
     displayMaxScore: result.displayMaxScore,
     evaluationsCount: result.evaluationsCount,
-    rank: result.rank,
-    tied: result.tied,
-    rankedCount: result.rankedCount,
     computedAt: result.computedAt,
     perFormScores: result.perFormScores.map((score) => ({
         formAssignmentId: score.formAssignmentId,

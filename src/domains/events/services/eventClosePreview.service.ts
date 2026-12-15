@@ -23,11 +23,11 @@ export interface EventClosePreview {
   projects: {
     /** Projetos publicados do evento. */
     total: number;
-    /** Sem nenhuma avaliação válida (concluída, com nota, não descartada) — ficam sem nota e fora do ranking. */
+    /** Sem nenhuma avaliação válida (concluída, com nota, não descartada) — ficam sem nota (premiação só manual). */
     withoutGrade: number;
   };
-  /** Algum projeto terá nota. `false` ⇒ o evento fecha SEM ranking. */
-  rankingExpected: boolean;
+  /** Algum projeto terá nota. `false` ⇒ o evento fecha sem notas (a premiação ainda pode ser manual). */
+  gradesExpected: boolean;
   /** Formulários publicados do evento que serão encerrados (congelados) junto com o evento. */
   formsToClose: number;
   /** Relatórios `on_event_complete` cadastrados — disparam logo após o resultado ser congelado. */
@@ -55,7 +55,7 @@ export const getEventClosePreview = async (eventId: string, now: Date = new Date
     scheduledEndAt: scheduledEnd?.toISOString() ?? null,
     pendingEvaluations,
     projects: { total: projects.length, withoutGrade: projects.filter((project) => !graded.has(project.id)).length },
-    rankingExpected: projects.some((project) => graded.has(project.id)),
+    gradesExpected: projects.some((project) => graded.has(project.id)),
     formsToClose,
     onCompleteReports: schedules.length,
   };

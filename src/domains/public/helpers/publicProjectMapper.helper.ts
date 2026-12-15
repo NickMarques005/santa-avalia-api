@@ -79,6 +79,7 @@ export interface MapPublicProjectDetailsContext {
   evaluations?: PublicProjectEvaluation[];
   /** Motivo do estado da lista (ver `resolveEvaluationVisibility`). */
   evaluationsAccess: PublicEvaluationsAccess;
+  awards?: PublicProjectDetails["awards"];
 }
 
 export function mapPublicProjectDetails(
@@ -97,5 +98,6 @@ export function mapPublicProjectDetails(
     ),
     evaluations: ctx.evaluations ?? [],
     evaluationsAccess: ctx.evaluationsAccess,
+    awards: ctx.awards ?? [],
   };
 }

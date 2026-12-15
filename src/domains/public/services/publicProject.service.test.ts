@@ -16,13 +16,13 @@ const mocks = vi.hoisted(() => ({
   countDisciplines: vi.fn(),
   findDisciplines: vi.fn(),
   findPublicResultsByProjects: vi.fn(),
-  findPublicResultsByEvent: vi.fn(),
+
   findPublicEvaluationsByProject: vi.fn(),
   findProjectGroupEmails: vi.fn(),
   findPublicProjectsByIds: vi.fn(),
   isEventEvaluationsManager: vi.fn(),
   findEventManageActions: vi.fn(),
-  findRankableProjects: vi.fn(),
+  resolveOwnerAwards: vi.fn(),
 }));
 
 vi.mock("../repositories/publicEvent.repository", () => ({
@@ -42,7 +42,7 @@ vi.mock("../repositories/publicProject.repository", () => ({
 }));
 vi.mock("../repositories/publicResults.repository", () => ({
   findPublicResultsByProjects: mocks.findPublicResultsByProjects,
-  findPublicResultsByEvent: mocks.findPublicResultsByEvent,
+
   findPublicEvaluationsByProject: mocks.findPublicEvaluationsByProject,
   findProjectGroupEmails: mocks.findProjectGroupEmails,
   findPublicProjectsByIds: mocks.findPublicProjectsByIds,
@@ -51,9 +51,7 @@ vi.mock("./publicEventPermissions.service", () => ({
   isEventEvaluationsManager: mocks.isEventEvaluationsManager,
   findEventManageActions: mocks.findEventManageActions,
 }));
-vi.mock("@domains/evaluations/repositories/projectResult.repository", () => ({
-  ProjectResultRepository: { findRankableProjects: mocks.findRankableProjects },
-}));
+vi.mock("@domains/awards/services/award.service", () => ({ resolveOwnerAwards: mocks.resolveOwnerAwards }));
 vi.mock("@domains/disciplines/repositories/discipline.repository", () => ({
   countDisciplines: mocks.countDisciplines,
   findDisciplines: mocks.findDisciplines,
@@ -61,15 +59,15 @@ vi.mock("@domains/disciplines/repositories/discipline.repository", () => ({
 
 import { NotFoundError } from "@utils/errors";
 import {
+  getPublicProjectAwardsService,
   getPublicProjectBySlugService,
-  getPublicProjectRankingService,
+  listPublicEventAwardsService,
   listPublicEventProjectsService,
   listPublicProjectsService,
-  resolveAppliedProjectSort,
 } from "./publicProject.service";
 
-// Regras provadas: projeto só é público se o evento-pai também for; nota nunca sai e nem ordena
-// enquanto o gate de resultados estiver fechado; e a saída nunca traz e-mail/RA dos integrantes.
+// Regras provadas: projeto só é público se o evento-pai também for; nota só sai com resultados publicados E a nota
+// pública ligada; premiados só com resultados publicados; e a saída nunca traz e-mail/RA dos integrantes.
 
 const OID = (n: number) => new Types.ObjectId(n.toString(16).padStart(24, "0"));
 const ANON = { authenticated: false };
@@ -99,45 +97,19 @@ const visibilitiesOf = (filter: Record<string, unknown>) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // Padrão: todo resultado do evento está no universo oficial do ranking.
-  mocks.findRankableProjects.mockImplementation(async (eventId: string) =>
-    ((await mocks.findPublicResultsByEvent(new Types.ObjectId(eventId))) ?? []).map((row: { projectId: string }) => ({
-      id: row.projectId,
-      name: "",
-      image: null,
-    })),
-  );
+  mocks.resolveOwnerAwards.mockResolvedValue({ published: true, maxScore: 10, items: [] });
   mocks.findPublicProjectsPage.mockResolvedValue([]);
   mocks.countPublicProjects.mockResolvedValue(0);
   mocks.findPublicEventRefs.mockResolvedValue([]);
   mocks.findDisciplines.mockResolvedValue([]);
   mocks.findPublicResultsByProjects.mockResolvedValue([]);
-  mocks.findPublicResultsByEvent.mockResolvedValue([]);
+
   mocks.findPublicEvaluationsByProject.mockResolvedValue([]);
   mocks.findProjectGroupEmails.mockResolvedValue([]);
   mocks.findPublicProjectsByIds.mockResolvedValue([]);
   mocks.findPublicPeople.mockResolvedValue(new Map());
   mocks.isEventEvaluationsManager.mockResolvedValue(false);
   mocks.findEventManageActions.mockResolvedValue({ canManageSettings: false, canPublish: false });
-});
-
-describe("resolveAppliedProjectSort", () => {
-  it("ordenar por nota cai em dateDesc enquanto os resultados não estão liberados", () => {
-    expect(resolveAppliedProjectSort("gradeDesc")).toBe("dateDesc");
-    expect(resolveAppliedProjectSort("gradeAsc")).toBe("dateDesc");
-  });
-
-  it("evento com resultados publicados libera a ordenação por nota", () => {
-    const event = { status: "completed", resultsPublishedAt: new Date(), rankFrozenAt: new Date() };
-    expect(resolveAppliedProjectSort("gradeDesc", event)).toBe("gradeDesc");
-    expect(resolveAppliedProjectSort("gradeAsc", event)).toBe("gradeAsc");
-    expect(resolveAppliedProjectSort("gradeDesc", { status: "completed", rankFrozenAt: new Date() })).toBe("dateDesc");
-  });
-
-  it("as demais ordenações passam intactas", () => {
-    expect(resolveAppliedProjectSort("nameAsc")).toBe("nameAsc");
-    expect(resolveAppliedProjectSort("dateAsc")).toBe("dateAsc");
-  });
 });
 
 describe("listPublicProjectsService", () => {
@@ -189,13 +161,6 @@ describe("listPublicProjectsService", () => {
     });
   });
 
-  it("ordenar por nota: aplica dateDesc e informa em sort (não vaza a ordem das notas)", async () => {
-    mocks.findPublicEventRefs.mockResolvedValue([eventRef(1)]);
-
-    const page = await listPublicProjectsService({ ...query, sort: "gradeDesc" }, ANON);
-    expect(page.sort).toBe("dateDesc");
-    expect(mocks.findPublicProjectsPage.mock.calls[0][0].sort).toBe("dateDesc");
-  });
 
   it("a busca também acha projetos pelo NOME do evento, ignorando acento", async () => {
     mocks.findPublicEventRefs.mockResolvedValue([
@@ -340,17 +305,17 @@ describe("getPublicProjectBySlugService", () => {
   });
 });
 
-describe("getPublicProjectRankingService", () => {
-  it("nenhum evento publicado na janela: lista vazia", async () => {
-    const ranking = await getPublicProjectRankingService({ limit: 10 }, ANON);
-    expect(ranking).toEqual([]);
-  });
-});
-
 // ─── Resultados publicados ──────────────────────────────────────────────────────────────────────
 const T0 = new Date("2026-10-10T12:00:00.000Z");
+/** Publicado com a nota pública ligada (o `evaluation` de `extra` é mesclado). */
 const published = (n: number, extra: Record<string, unknown> = {}) =>
-  eventRef(n, { status: "completed", resultsPublishedAt: T0, rankFrozenAt: T0, ...extra });
+  eventRef(n, {
+    status: "completed",
+    resultsPublishedAt: T0,
+    rankFrozenAt: T0,
+    ...extra,
+    evaluation: { showGradesToPublic: true, ...(extra.evaluation as object | undefined) },
+  });
 const resultRow = (projectId: number, eventN: number, over: Record<string, unknown> = {}) => ({
   projectId: String(OID(projectId)),
   eventId: OID(eventN),
@@ -379,33 +344,35 @@ describe("resultados publicados — listas", () => {
     ]);
   });
 
-  it("lista global nunca ordena por nota, mesmo com evento publicado", async () => {
-    mocks.findPublicEventRefs.mockResolvedValue([published(1)]);
-    const page = await listPublicProjectsService({ ...query, sort: "gradeDesc" }, ANON);
-    expect(page.sort).toBe("dateDesc");
+  it("lista global: evento publicado com a nota pública DESLIGADA não mostra nota", async () => {
+    mocks.findPublicEventRefs.mockResolvedValue([published(1, { evaluation: { showGradesToPublic: false } })]);
+    mocks.findPublicProjectsPage.mockResolvedValue([projectRow(50, 1)]);
+    mocks.countPublicProjects.mockResolvedValue(1);
+
+    const page = await listPublicProjectsService(query, ANON);
+
+    expect(mocks.findPublicResultsByProjects).toHaveBeenCalledWith([]);
+    expect(page.items[0].avgGrade).toBeNull();
   });
 
-  it("aba Projetos de evento publicado: ordena por nota e traz a nota", async () => {
+  it("aba Projetos de evento publicado com nota pública: traz a nota", async () => {
     mocks.findPublicEventBySlug.mockResolvedValue({ ...published(1), memberCount: 1, organizerIds: [], memberPreviewIds: [] });
     mocks.findPublicProjectsPage.mockResolvedValue([projectRow(50, 1)]);
     mocks.countPublicProjects.mockResolvedValue(1);
     mocks.findPublicResultsByProjects.mockResolvedValue([resultRow(50, 1)]);
 
-    const page = await listPublicEventProjectsService("evento-1-a48dd0dc", { page: 1, limit: 12, sort: "gradeDesc" }, ANON);
+    const page = await listPublicEventProjectsService("evento-1-a48dd0dc", { page: 1, limit: 12, sort: "dateDesc" }, ANON);
 
-    expect(page.sort).toBe("gradeDesc");
-    expect(mocks.findPublicProjectsPage.mock.calls[0][0].sort).toBe("gradeDesc");
     expect(page.items[0]).toMatchObject({ avgGrade: 8.75, evaluationsCount: 4, maxScore: 10 });
   });
 
-  it("aba Projetos de evento NÃO publicado: nota por ordem cai em dateDesc e não há nota", async () => {
+  it("aba Projetos de evento NÃO publicado: não há nota", async () => {
     mocks.findPublicEventBySlug.mockResolvedValue({ ...eventRef(1), memberCount: 1, organizerIds: [], memberPreviewIds: [] });
     mocks.findPublicProjectsPage.mockResolvedValue([projectRow(50, 1)]);
     mocks.countPublicProjects.mockResolvedValue(1);
 
-    const page = await listPublicEventProjectsService("evento-1-a48dd0dc", { page: 1, limit: 12, sort: "gradeDesc" }, ANON);
+    const page = await listPublicEventProjectsService("evento-1-a48dd0dc", { page: 1, limit: 12, sort: "dateDesc" }, ANON);
 
-    expect(page.sort).toBe("dateDesc");
     expect(mocks.findPublicResultsByProjects).toHaveBeenCalledWith([]);
     expect(page.items[0].avgGrade).toBeNull();
   });
@@ -444,6 +411,26 @@ describe("resultados publicados — detalhe do projeto", () => {
     expect(mocks.findPublicResultsByProjects).not.toHaveBeenCalled();
     expect(mocks.findPublicEvaluationsByProject).not.toHaveBeenCalled();
     expect(details.evaluationsAccess).toMatchObject({ state: "event_not_finished", audience: "public", preview: false });
+  });
+
+  it("publicado com a nota pública desligada: visitante não vê a nota; o autor vê", async () => {
+    mocks.findPublicEventRefById.mockResolvedValue(published(1, { evaluation: { showGradesToPublic: false } }));
+
+    expect((await getPublicProjectBySlugService(slug, ANON)).avgGrade).toBeNull();
+    expect((await getPublicProjectBySlugService(slug, VERIFIED_AUTHOR)).avgGrade).toBe(8.75);
+  });
+
+  it("publicado: selos dos prêmios que o projeto ganhou", async () => {
+    mocks.findPublicEventRefById.mockResolvedValue(published(1));
+    mocks.resolveOwnerAwards.mockResolvedValue({
+      published: true,
+      maxScore: 10,
+      items: [award("a1", "Destaque", [String(OID(50))]), award("a2", "Menção", [String(OID(51))])],
+    });
+
+    const details = await getPublicProjectBySlugService(slug, ANON);
+
+    expect(details.awards).toEqual([{ id: "a1", name: "Destaque", icon: "trophy" }]);
   });
 
   it("publicado, feedback público desligado: visitante anônimo vê a nota mas não as avaliações", async () => {
@@ -576,80 +563,75 @@ describe("resultados publicados — detalhe do projeto", () => {
   });
 });
 
-describe("resultados publicados — ranking da landing", () => {
-  it("devolve um ranking por evento publicado nos últimos 90 dias, até 10 eventos", async () => {
+function award(id: string, name: string, winnerIds: string[]) {
+  return {
+    id,
+    name,
+    description: null,
+    icon: "trophy",
+    order: 0,
+    rule: { type: "manual", minPercentage: null, disciplineIds: [] },
+    includedProjectIds: winnerIds,
+    excludedProjectIds: [],
+    ruleMatchCount: 0,
+    winners: winnerIds.map((projectId) => ({ projectId, name: projectId, slug: null, image: null, source: "manual", score: null })),
+  };
+}
+
+describe("premiados da landing", () => {
+  it("um bloco por evento publicado nos últimos 90 dias (até 10), só com vencedores públicos e sem nota", async () => {
     mocks.findPublicEventRefs.mockResolvedValue([published(1)]);
-    mocks.findPublicResultsByEvent.mockResolvedValue([
-      resultRow(50, 1, { finalPercentage: 80, displayScore: 8 }),
-      resultRow(51, 1, { finalPercentage: 95, displayScore: 9.5 }),
-      resultRow(52, 1, { finalPercentage: null, displayScore: null, evaluationsCount: 0 }),
-    ]);
+    mocks.resolveOwnerAwards.mockResolvedValue({
+      published: true,
+      maxScore: 10,
+      items: [award("a1", "Destaque", [String(OID(51)), String(OID(99))]), award("a2", "Menção", [String(OID(50)), String(OID(51))])],
+    });
     mocks.findPublicProjectsByIds.mockResolvedValue([
       { _id: OID(50), slug: "p50-aaaa1111", name: "Projeto 50", image: { url: "https://cdn/50.jpg" }, disciplineIds: [OID(70)] },
-      { _id: OID(51), slug: "p51-aaaa1111", name: "Projeto 51", image: null, disciplineIds: [OID(99), OID(71), OID(70)] },
-      { _id: OID(52), slug: "p52-aaaa1111", name: "Projeto 52", image: null },
+      { _id: OID(51), slug: "p51-aaaa1111", name: "Projeto 51", image: null, disciplineIds: [OID(99), OID(70)] },
     ]);
-    mocks.findDisciplines.mockResolvedValue([{ _id: OID(70), name: "Robótica" }, { _id: OID(71), name: "IA" }]);
+    mocks.findDisciplines.mockResolvedValue([{ _id: OID(70), name: "Robótica" }]);
 
     const now = new Date("2026-11-01T12:00:00.000Z");
-    const rankings = await getPublicProjectRankingService({ limit: 10 }, ANON, now);
+    const blocks = await getPublicProjectAwardsService(ANON, now);
 
     const call = mocks.findPublicEventRefs.mock.calls[0][0];
     const filter = call.filter;
     expect(filter.status).toEqual({ $in: ["closed", "completed"] });
     expect(filter["lifecycle.resultsPublishedAt"]).toEqual({ $gte: new Date("2026-08-03T12:00:00.000Z") });
-    expect(filter["lifecycle.rankFrozenAt"]).toEqual({ $ne: null });
     expect(filter["settings.display.showProjects"]).toEqual({ $ne: false });
     expect(visibilitiesOf(filter)).toEqual(["public"]);
     expect(call.sort).toEqual({ "lifecycle.resultsPublishedAt": -1, _id: -1 });
     expect(call.limit).toBe(10);
+    expect(mocks.resolveOwnerAwards).toHaveBeenCalledWith({ type: "event", id: String(OID(1)) }, false);
 
-    expect(rankings).toHaveLength(1);
-    const [ranking] = rankings;
-    expect(ranking.event).toMatchObject({
-      slug: "evento-1-a48dd0dc",
-      name: "Evento 1",
-      projectsCount: 3,
-      disciplinesCount: 2,
-      publishedAt: T0.toISOString(),
-    });
-    expect(ranking.items.map((i) => [i.rank, i.id, i.avgGrade, i.maxScore, i.disciplines.map((d) => d.name)])).toEqual([
-      [1, String(OID(51)), 9.5, 10, ["IA", "Robótica"]],
-      [2, String(OID(50)), 8, 10, ["Robótica"]],
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].event).toMatchObject({ slug: "evento-1-a48dd0dc", awardedCount: 2, publishedAt: T0.toISOString() });
+    expect(blocks[0].awards.map((a) => [a.name, a.projects.map((p) => [p.id, p.disciplines.map((d) => d.name)])])).toEqual([
+      ["Destaque", [[String(OID(51)), ["Robótica"]]]],
+      ["Menção", [[String(OID(50)), ["Robótica"]], [String(OID(51)), ["Robótica"]]]],
     ]);
+    expect(JSON.stringify(blocks)).not.toMatch(/score|avgGrade|rank/);
   });
 
-  it("só entram projetos públicos — resultado de projeto despublicado/sem slug fica fora", async () => {
-    mocks.findPublicEventRefs.mockResolvedValue([published(1)]);
-    mocks.findPublicResultsByEvent.mockResolvedValue([resultRow(50, 1), resultRow(99, 1, { finalPercentage: 99, displayScore: 9.9 })]);
-    mocks.findPublicProjectsByIds.mockResolvedValue([{ _id: OID(50), slug: "p50-aaaa1111", name: "Projeto 50", image: null }]);
-
-    const [ranking] = await getPublicProjectRankingService({ limit: 10 }, ANON);
-    expect(ranking.items.map((i) => i.id)).toEqual([String(OID(50))]);
-    // O 99 (retirado na emergência, conta no ranking oficial) não aparece, mas a posição do 50 segue a oficial.
-    expect(ranking.items[0].rank).toBe(2);
-  });
-
-  it("resultado fora do universo oficial (ex.: projeto arquivado) não ocupa posição", async () => {
-    mocks.findPublicEventRefs.mockResolvedValue([published(1)]);
-    mocks.findPublicResultsByEvent.mockResolvedValue([resultRow(50, 1), resultRow(99, 1, { finalPercentage: 99, displayScore: 9.9 })]);
-    mocks.findRankableProjects.mockResolvedValue([{ id: String(OID(50)), name: "Projeto 50", image: null }]);
-    mocks.findPublicProjectsByIds.mockResolvedValue([{ _id: OID(50), slug: "p50-aaaa1111", name: "Projeto 50", image: null }]);
-
-    const [ranking] = await getPublicProjectRankingService({ limit: 10 }, ANON);
-    expect(ranking.items.map((i) => [i.id, i.rank])).toEqual([[String(OID(50)), 1]]);
-  });
-
-  it("evento sem nenhum projeto público fica fora da lista", async () => {
+  it("evento sem nenhum premiado público fica fora", async () => {
     mocks.findPublicEventRefs.mockResolvedValue([published(1), published(2)]);
-    mocks.findPublicResultsByEvent.mockImplementation(async (eventId: unknown) =>
-      String(eventId) === String(OID(1)) ? [resultRow(50, 1)] : [resultRow(60, 2)],
-    );
-    mocks.findPublicProjectsByIds.mockImplementation(async (ids: unknown[]) =>
-      ids.map(String).includes(String(OID(50))) ? [{ _id: OID(50), slug: "p50-aaaa1111", name: "Projeto 50", image: null }] : [],
-    );
+    mocks.resolveOwnerAwards.mockImplementation(async (owner: { id: string }) => ({
+      published: true,
+      maxScore: 10,
+      items: owner.id === String(OID(1)) ? [award("a1", "Destaque", [String(OID(50))])] : [award("a2", "Menção", [])],
+    }));
+    mocks.findPublicProjectsByIds.mockResolvedValue([{ _id: OID(50), slug: "p50-aaaa1111", name: "Projeto 50", image: null }]);
 
-    const rankings = await getPublicProjectRankingService({ limit: 10 }, ANON);
-    expect(rankings.map((r) => r.event.slug)).toEqual(["evento-1-a48dd0dc"]);
+    const blocks = await getPublicProjectAwardsService(ANON);
+    expect(blocks.map((b) => b.event.slug)).toEqual(["evento-1-a48dd0dc"]);
+  });
+
+  it("aba Premiados do evento: vazia enquanto não publicado", async () => {
+    mocks.findPublicEventBySlug.mockResolvedValue({ ...eventRef(1, { status: "closed", rankFrozenAt: T0 }), memberCount: 1, organizerIds: [], memberPreviewIds: [] });
+    mocks.resolveOwnerAwards.mockResolvedValue({ published: false, maxScore: 10, items: [award("a1", "Destaque", [String(OID(50))])] });
+
+    expect(await listPublicEventAwardsService("evento-1-a48dd0dc", ANON)).toEqual([]);
+    expect(mocks.resolveOwnerAwards).not.toHaveBeenCalled();
   });
 });

@@ -34,8 +34,8 @@ export const ReportAppearanceDto = z.object({
 /**
  * Combinações que o relatório NÃO sabe honrar são recusadas (400) em vez de ignoradas em silêncio:
  *  - tipo que o contexto não oferece (ex.: comparativo de apresentação);
- *  - `dateRange`: recortar avaliações por data quebraria a identidade com o ranking oficial;
- *  - `disciplineId` / `groupBy`: só fazem sentido onde há ranking de vários projetos (catálogo: `hasRanking`).
+ *  - `dateRange`: recortar avaliações por data quebraria a identidade com o resultado oficial;
+ *  - `disciplineId` / `groupBy`: só fazem sentido onde há lista de vários projetos (catálogo: `hasProjectList`).
  */
 export const refineReportScope = (
     data: { context?: ReportContext; type: (typeof REPORT_TYPES)[number]; filters: { dateRange?: unknown; disciplineId?: unknown }; groupBy?: string | null },
@@ -53,10 +53,10 @@ export const refineReportScope = (
             message: "Filtro por período não é suportado: o relatório usa o resultado consolidado inteiro.",
         });
     }
-    if (!definition.hasRanking && data.filters.disciplineId) {
+    if (!definition.hasProjectList && data.filters.disciplineId) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["filters", "disciplineId"], message: `Filtro por disciplina não se aplica ao tipo "${data.type}".` });
     }
-    if (!definition.hasRanking && data.groupBy) {
+    if (!definition.hasProjectList && data.groupBy) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["groupBy"], message: `Agrupamento não se aplica ao tipo "${data.type}".` });
     }
 };

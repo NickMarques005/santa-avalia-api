@@ -78,7 +78,7 @@ describe("getEventClosePreview", () => {
       canComplete: true,
       pendingEvaluations: { total: 3, evaluators: 2 },
       projects: { total: 3, withoutGrade: 1 },
-      rankingExpected: true,
+      gradesExpected: true,
       formsToClose: 2,
       onCompleteReports: 1,
     });
@@ -103,10 +103,10 @@ describe("getEventClosePreview", () => {
     expect(preview.scheduledEndAt).toBe(at(3 * HOUR).toISOString());
   });
 
-  it("nenhuma avaliação com nota ⇒ rankingExpected false e todos os projetos sem nota (fecha sem ranking)", async () => {
+  it("nenhuma avaliação com nota ⇒ gradesExpected false e todos os projetos sem nota (fecha sem notas)", async () => {
     results.findProjectIdsWithGradedEvaluations.mockResolvedValue([]);
     const preview = await getEventClosePreview("e1", NOW);
-    expect(preview.rankingExpected).toBe(false);
+    expect(preview.gradesExpected).toBe(false);
     expect(preview.projects).toEqual({ total: 3, withoutGrade: 3 });
   });
 
@@ -114,15 +114,15 @@ describe("getEventClosePreview", () => {
     results.findProjectIdsWithGradedEvaluations.mockResolvedValue(["p1", "p-fantasma"]);
     const preview = await getEventClosePreview("e1", NOW);
     expect(preview.projects.withoutGrade).toBe(2); // p2 e p3
-    expect(preview.rankingExpected).toBe(true);
+    expect(preview.gradesExpected).toBe(true);
   });
 
-  it("evento sem projetos ⇒ sem ranking, zero sem nota", async () => {
+  it("evento sem projetos ⇒ sem notas, zero sem nota", async () => {
     results.findRankableProjects.mockResolvedValue([]);
     results.findProjectIdsWithGradedEvaluations.mockResolvedValue([]);
     const preview = await getEventClosePreview("e1", NOW);
     expect(preview.projects).toEqual({ total: 0, withoutGrade: 0 });
-    expect(preview.rankingExpected).toBe(false);
+    expect(preview.gradesExpected).toBe(false);
   });
 
   it.each(["upcoming", "completed", "cancelled", "draft"])("status %s ⇒ canComplete false (o diálogo explica em vez de oferecer o botão)", async (status) => {

@@ -61,7 +61,7 @@ describe("catálogo por contexto (evento × apresentação)", () => {
 
 describe("resolveReportBlocks — `blocks` ausente × vazio (D7.3)", () => {
     it("ausente = todas as peças do tipo", () => {
-        expect(resolveReportBlocks("event", "event", "pdf", undefined, undefined).blocks).toHaveLength(8);
+        expect(resolveReportBlocks("event", "event", "pdf", undefined, undefined).blocks).toHaveLength(9);
     });
 
     it("[] = só o conteúdo mandatório (antes virava 'todas')", () => {
@@ -69,8 +69,8 @@ describe("resolveReportBlocks — `blocks` ausente × vazio (D7.3)", () => {
     });
 
     it("duplicados somem; bloco fora do catálogo continua 400; gráfico some em CSV", () => {
-        expect(resolveReportBlocks("event", "event", "pdf", ["project_ranking", "project_ranking"], undefined).blocks).toEqual(["project_ranking"]);
+        expect(resolveReportBlocks("event", "event", "pdf", ["project_grades", "project_grades"], undefined).blocks).toEqual(["project_grades"]);
         expect(() => resolveReportBlocks("event", "event", "pdf", ["inexistente"], undefined)).toThrow();
-        expect(resolveReportBlocks("event", "event", "csv", ["project_ranking", "score_distribution_chart"], undefined).blocks).toEqual(["project_ranking"]);
+        expect(resolveReportBlocks("event", "event", "csv", ["project_grades", "score_distribution_chart"], undefined).blocks).toEqual(["project_grades"]);
     });
 });

@@ -4,7 +4,7 @@ import { ProjectResultModel } from "@domains/evaluations/models/projectResult.mo
 import { EvaluationModel } from "@domains/evaluations/models/evaluation.model";
 import { ProjectModel } from "@domains/projects/models/project.model";
 import { AcademicEventModel } from "@domains/events/models/event.model";
-import type { PublicEvaluationSource, PublicRankingSource } from "../helpers/publicResults.helper";
+import type { PublicEvaluationSource, PublicResultRowSource } from "../helpers/publicResults.helper";
 
 /**
  * Leituras de RESULTADOS da área pública. Whitelist de campos: só o que o DTO público precisa — respostas
@@ -15,7 +15,7 @@ import type { PublicEvaluationSource, PublicRankingSource } from "../helpers/pub
 /** Teto defensivo de avaliações devolvidas por projeto. */
 export const PUBLIC_EVALUATIONS_CAP = 200;
 
-export interface PublicResultRow extends PublicRankingSource {
+export interface PublicResultRow extends PublicResultRowSource {
   eventId: Types.ObjectId;
 }
 
@@ -46,10 +46,6 @@ export const findPublicResultsByProjects = async (projectIds: Types.ObjectId[]):
   return rows.map(toRow);
 };
 
-export const findPublicResultsByEvent = async (eventId: Types.ObjectId): Promise<PublicResultRow[]> => {
-  const rows = await ProjectResultModel.find({ eventId, status: "final" }).select(RESULT_SELECT).lean<RawResult[]>().exec();
-  return rows.map(toRow);
-};
 
 type RawEvaluation = {
   _id: Types.ObjectId;
@@ -101,7 +97,7 @@ export const findPermissionEventDoc = (eventId: Types.ObjectId) =>
     .lean()
     .exec();
 
-export interface PublicRankingProjectRow {
+export interface PublicAwardProjectRow {
   _id: Types.ObjectId;
   slug: string;
   name: string;
@@ -109,14 +105,14 @@ export interface PublicRankingProjectRow {
   disciplineIds?: Types.ObjectId[];
 }
 
-/** Projetos PÚBLICOS (publicados, com slug) entre os ids dados — o ranking só mostra o que a página pública também mostra. */
+/** Projetos PÚBLICOS (publicados, com slug) entre os ids dados — a premiação só mostra o que a página pública também mostra. */
 export const findPublicProjectsByIds = async (
   ids: Types.ObjectId[],
   baseFilter: Record<string, unknown>,
-): Promise<PublicRankingProjectRow[]> => {
+): Promise<PublicAwardProjectRow[]> => {
   if (ids.length === 0) return [];
   return ProjectModel.find({ ...baseFilter, _id: { $in: ids } })
     .select("slug name image.url disciplineIds")
-    .lean<PublicRankingProjectRow[]>()
+    .lean<PublicAwardProjectRow[]>()
     .exec();
 };

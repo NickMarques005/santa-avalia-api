@@ -1,6 +1,7 @@
 import { ConflictError, NotFoundError } from "@utils/errors";
 import { resolveUserObjectId } from "@utils/helpers/user/resolveUserObjectId.helper";
 import { getEventResultsService } from "@domains/evaluations/services/consolidation.service";
+import { hasAwardWinners } from "@domains/awards/services/award.service";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
 import { isEventFinished } from "@app-types/features/event/event.structure.types";
 import * as eventLifecycleRepo from "../repositories/eventLifecycle.repository";
@@ -12,9 +13,9 @@ import { EVENT_NOT_COMPLETED_CODE, NO_RESULTS_TO_PUBLISH_CODE, RESULTS_ALREADY_P
 
 /**
  * Libera os resultados do evento encerrado ao público/participantes (`lifecycle.resultsPublishedAt`). É uma decisão
- * do organizador, separada do encerramento: só com o evento encerrado (`closed`/`completed`), resultados congelados e ao menos um
- * projeto ranqueado. Enquanto publicado, descartar/restaurar avaliação é barrado (`RESULTS_PUBLISHED`) — para revisar,
- * retire a publicação. Os avisos #19/#21 saem só na 1ª publicação do evento (marcador set-once).
+ * do organizador, separada do encerramento: só com o evento encerrado (`closed`/`completed`), resultados congelados e ao
+ * menos um projeto com nota OU uma premiação com vencedor. Enquanto publicado, descartar/restaurar avaliação e editar a
+ * premiação são barrados — para revisar, retire a publicação. Os avisos saem só na 1ª publicação do evento (set-once).
  */
 export const publishEventResults = async (eventId: string, opts: { actorUid: string }): Promise<AcademicEvent> => {
   const snapshot = await eventLifecycleRepo.findLifecycleSnapshotById(eventId);
@@ -33,8 +34,11 @@ export const publishEventResults = async (eventId: string, opts: { actorUid: str
     );
   }
   const results = await getEventResultsService(eventId);
-  if (results.summary.rankedCount === 0) {
-    throw new ConflictError("Nenhum projeto recebeu nota — não há resultado para publicar.", NO_RESULTS_TO_PUBLISH_CODE);
+  if (results.summary.gradedCount === 0 && !(await hasAwardWinners({ type: "event", id: eventId }))) {
+    throw new ConflictError(
+      "Nenhum projeto recebeu nota nem premiação — não há resultado para publicar.",
+      NO_RESULTS_TO_PUBLISH_CODE,
+    );
   }
 
   const now = new Date();

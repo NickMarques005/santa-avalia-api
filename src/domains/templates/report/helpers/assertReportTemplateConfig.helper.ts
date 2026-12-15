@@ -12,7 +12,7 @@ export interface ReportTemplateConfig {
 }
 
 /**
- * Mesmas regras de `POST /reports/generate` (catálogo por contexto/tipo, agrupamento só onde há ranking),
+ * Mesmas regras de `POST /reports/generate` (catálogo por contexto/tipo, agrupamento só onde há lista de projetos),
  * checadas ao SALVAR o template — assim ele nunca nasce impossível de aplicar. Blocos de gráfico
  * ficam: em CSV o gerador os descarta sozinho na hora de gerar.
  */
@@ -35,7 +35,7 @@ export const assertReportTemplateConfig = ({ context = "event", reportType, bloc
     }
   }
 
-  if (groupBy && !definition.hasRanking) {
+  if (groupBy && !definition.hasProjectList) {
     throw new BadRequestError(`Agrupamento não se aplica ao tipo "${reportType}".`);
   }
 };

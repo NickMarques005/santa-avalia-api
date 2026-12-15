@@ -112,7 +112,8 @@ export const GoogleFormsIntegrationService = {
   exportFormsById: async (
     formIds: string[],
     uid: string,
-    googleAccessToken: string
+    googleAccessToken: string,
+    includeBanner = true,
   ): Promise<GoogleFormExportResult[]> => {
     const items = await FormService.listFormItemsForImportService(formIds, uid);
     const byId = new Map(items.map((item) => [item.id, item]));
@@ -126,7 +127,7 @@ export const GoogleFormsIntegrationService = {
       }
 
       try {
-        const plan = mapFormToGoogleForm(item);
+        const plan = mapFormToGoogleForm(item, { includeBanner });
         const created = await createGoogleForm(plan.title, plan.documentTitle, googleAccessToken);
         await batchUpdateGoogleForm(created.formId, plan.requests, googleAccessToken);
         results.push({
@@ -136,6 +137,7 @@ export const GoogleFormsIntegrationService = {
           editUri: created.editUri,
           responderUri: created.responderUri,
           warnings: plan.warnings,
+          bannerUrl: plan.bannerUrl,
         });
       } catch (err: any) {
         console.error("[GoogleFormsIntegration] Erro ao exportar formulário", {
@@ -161,13 +163,14 @@ export const GoogleFormsIntegrationService = {
     templateIds: string[],
     uid: string,
     googleAccessToken: string,
+    includeBanner = true,
   ): Promise<GoogleFormExportResult[]> => {
     const results: GoogleFormExportResult[] = [];
     for (const templateId of templateIds) {
       try {
         const template = await FormTemplateService.getVisibleFormTemplateService(templateId, uid, false);
 
-        const plan = mapFormToGoogleForm({ ...template, header: template.header ?? undefined });
+        const plan = mapFormToGoogleForm({ ...template, header: template.header ?? undefined }, { includeBanner });
         const created = await createGoogleForm(plan.title, plan.documentTitle, googleAccessToken);
         await batchUpdateGoogleForm(created.formId, plan.requests, googleAccessToken);
         results.push({
@@ -177,6 +180,7 @@ export const GoogleFormsIntegrationService = {
           editUri: created.editUri,
           responderUri: created.responderUri,
           warnings: plan.warnings,
+          bannerUrl: plan.bannerUrl,
         });
       } catch (err: any) {
         console.error("[GoogleFormsIntegration] Erro ao exportar template de formulário", {

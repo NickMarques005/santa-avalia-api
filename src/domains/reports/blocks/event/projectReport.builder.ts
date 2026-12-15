@@ -49,6 +49,8 @@ export interface ProjectReportInput {
     anonymous: boolean;
     labelEvaluator: (evaluatorId: string) => string;
     result: ProjectResultDto;
+    /** Premiações que o projeto recebeu no evento. */
+    awardNames: string[];
     forms: ProjectReportForm[];
     /** Respostas de cada avaliação (por id) — só as que aparecem em `forms[].consolidated.entries`. */
     answersByEvaluation: Map<string, IEvaluationAnswer[]>;
@@ -82,10 +84,6 @@ const toFormView = (form: ProjectReportForm): ProjectFormView => ({
     formSections: form.formSections,
 });
 
-const positionText = (result: ProjectResultDto): string => {
-    if (result.rank === null) return "Sem nota (fora do ranking)";
-    return `${result.rank}º de ${result.rankedCount}${result.tied ? " (empate)" : ""}`;
-};
 
 export const buildProjectReportSections = (input: ProjectReportInput, requested: string[] | undefined): ReportSection[] => {
     const { result, forms } = input;
@@ -112,7 +110,7 @@ export const buildProjectReportSections = (input: ProjectReportInput, requested:
                     kv("Disciplinas", input.project.disciplineNames.join(", ") || null),
                     kv(`Nota final (escala 0–${scale})`, result.displayScore, "score"),
                     kv("Percentual", result.finalPercentage, "percent"),
-                    kv("Posição no evento", positionText(result)),
+                    kv("Premiações", input.awardNames.join(", ") || "Nenhuma"),
                     kv("Método de consolidação", METHOD_LABEL[result.method]),
                     kv("Situação do resultado", result.status === "final" ? "Final (evento encerrado)" : "Parcial (evento em andamento — pode mudar)"),
                     kv("Avaliações consideradas", result.evaluationsCount, "integer"),

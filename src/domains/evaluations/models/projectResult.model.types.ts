@@ -23,8 +23,7 @@ export interface IProjectResultFormScore {
 /**
  * Resultado consolidado de 1 projeto num evento (collection `project_results`, único por `eventId + projectId`).
  * É um CACHE recalculável a partir das avaliações — o recálculo é marcado por `staleAt` e feito pelo loop de manutenção
- * (ou na leitura, se alguém pedir antes). A posição (`rank`) NÃO é gravada: muda quando QUALQUER projeto muda, então é
- * calculada na leitura do ranking.
+ * (ou na leitura, se alguém pedir antes). Não existe posição: projetos não são ranqueados (a premiação destaca).
  */
 export interface IProjectResult {
     eventId: Types.ObjectId;

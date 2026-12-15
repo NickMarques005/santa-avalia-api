@@ -2,15 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { EventResultItemDto } from "@domains/evaluations/dtos/consolidation.dto";
 import { buildEventReportSections, EventReportInput } from "./eventReport.builder";
 import { buildComparativeReportSections } from "./comparativeReport.builder";
-import { readBlockParam, validPercentagesByProject } from "../shared/reportBlocks.shared";
+import type { AwardDto } from "@domains/awards/services/award.service";
+import { validPercentagesByProject } from "../shared/reportBlocks.shared";
 import type { ReportPart, ReportSection } from "../../documents/reportDocument.types";
 
 const item = (projectId: string, name: string, percent: number | null, extra: Partial<EventResultItemDto> = {}): EventResultItemDto => ({
     projectId,
     projectName: name,
     projectImage: null,
-    rank: null,
-    tied: false,
     finalPercentage: percent,
     displayScore: percent === null ? null : percent / 10,
     displayMaxScore: 10,
@@ -56,7 +55,21 @@ const baseInput = (overrides: Partial<EventReportInput> = {}): EventReportInput 
     perFormScoresByProject: new Map([["p3", [{ formId: "f1", score: 5 }]]]),
     references: new Map([["f1", { title: "Banca", reference: 6 }]]),
     projectsWithCompletedEvaluation: new Set(["p1", "p2", "p3"]),
+    awards: [],
     ...overrides,
+});
+
+const award = (name: string, winners: { projectId: string; name: string; score: number | null; source?: "rule" | "manual" }[]): AwardDto => ({
+    id: name,
+    name,
+    description: null,
+    icon: "trophy",
+    order: 0,
+    rule: { type: "manual", minPercentage: null, disciplineIds: [] },
+    includedProjectIds: [],
+    excludedProjectIds: [],
+    ruleMatchCount: 0,
+    winners: winners.map((winner) => ({ slug: null, image: null, source: "manual", ...winner })),
 });
 
 const byId = (sections: ReportSection[], id: string) => sections.find((section) => section.id === id);
@@ -66,13 +79,14 @@ const noteText = (section: ReportSection | undefined) => (parts(section).find((p
 
 describe("buildEventReportSections", () => {
     it("só entram os blocos pedidos, na ordem do catálogo; [] = só o resumo", () => {
-        const some = buildEventReportSections(baseInput(), ["unevaluated_projects", "project_ranking"]);
-        expect(some.map((section) => section.id)).toEqual(["summary", "project_ranking", "unevaluated_projects"]);
+        const some = buildEventReportSections(baseInput(), ["unevaluated_projects", "project_grades"]);
+        expect(some.map((section) => section.id)).toEqual(["summary", "project_grades", "unevaluated_projects"]);
 
         expect(buildEventReportSections(baseInput(), []).map((section) => section.id)).toEqual(["summary"]);
         expect(buildEventReportSections(baseInput(), undefined).map((section) => section.id)).toEqual([
             "summary",
-            "project_ranking",
+            "project_grades",
+            "awards",
             "evaluations_list",
             "score_distribution_chart",
             "evaluator_participation",
@@ -83,24 +97,33 @@ describe("buildEventReportSections", () => {
         ]);
     });
 
-    it("ranking: empate divide a posição; sem nota por último e sinalizado", () => {
-        const [, ranking] = buildEventReportSections(baseInput(), ["project_ranking"]);
-        const rows = tables(ranking)[0].rows;
-        expect(rows.map((row) => [row.rank, row.project, row.note])).toEqual([
-            [1, "Alfa", "Empate"],
-            [1, "Beta", "Empate"],
-            [3, "Gama", null],
-            [null, "Delta", "Sem nota (fora do ranking)"],
+    it("notas dos projetos: ordem alfabética, sem coluna de posição; sem nota sinalizado", () => {
+        const [, grades] = buildEventReportSections(baseInput(), ["project_grades"]);
+        const [table] = tables(grades);
+        expect(table.columns.map((column) => column.key)).not.toContain("rank");
+        expect(table.rows.map((row) => [row.project, row.score, row.note])).toEqual([
+            ["Alfa", 9, null],
+            ["Beta", 9, null],
+            ["Delta", null, "Sem nota"],
+            ["Gama", 7, null],
         ]);
     });
 
-    it("filtro de disciplina reordena DENTRO do escopo e o resumo conta só o escopo", () => {
-        const sections = buildEventReportSections(baseInput({ filterDiscipline: { id: "fis", name: "Física" } }), ["project_ranking"]);
-        const rows = tables(byId(sections, "project_ranking"))[0].rows;
-        expect(rows.map((row) => [row.rank, row.project])).toEqual([
-            [1, "Beta"],
-            [2, "Gama"],
-        ]);
+    it("premiações: um bloco por prêmio com os vencedores; sem prêmio = Sem dados", () => {
+        const sections = buildEventReportSections(
+            baseInput({ awards: [award("Destaque", [{ projectId: "p1", name: "Alfa", score: 9, source: "rule" }]), award("Menção", [])] }),
+            ["awards"],
+        );
+        const text = JSON.stringify(byId(sections, "awards"));
+        expect(text).toContain("Destaque");
+        expect(text).toContain("Alfa");
+        expect(noteText(byId(buildEventReportSections(baseInput(), ["awards"]), "awards"))).toMatch(/não tem premiações/);
+    });
+
+    it("filtro de disciplina recorta o escopo e o resumo conta só o escopo", () => {
+        const sections = buildEventReportSections(baseInput({ filterDiscipline: { id: "fis", name: "Física" } }), ["project_grades"]);
+        const rows = tables(byId(sections, "project_grades"))[0].rows;
+        expect(rows.map((row) => row.project)).toEqual(["Beta", "Gama"]);
         const summary = parts(byId(sections, "summary"))[0] as Extract<ReportPart, { type: "keyValue" }>;
         expect(summary.entries.find((entry) => entry.label === "Projetos")?.value).toBe(2);
         expect(summary.entries.find((entry) => entry.label === "Disciplina")?.value).toBe("Física");
@@ -121,17 +144,14 @@ describe("buildEventReportSections", () => {
         expect(labelsOf(late).find((entry) => entry.label === "Concluídas com atraso")?.value).toBe(2);
     });
 
-    it("groupBy=discipline: uma tabela por disciplina com posição própria; projeto em 2 disciplinas aparece nas duas", () => {
-        const sections = buildEventReportSections(baseInput({ groupBy: "discipline" }), ["project_ranking"]);
-        const ranking = byId(sections, "project_ranking");
-        const headings = parts(ranking).filter((part) => part.type === "heading").map((part) => (part as { text: string }).text);
+    it("groupBy=discipline: uma tabela por disciplina; projeto em 2 disciplinas aparece nas duas", () => {
+        const sections = buildEventReportSections(baseInput({ groupBy: "discipline" }), ["project_grades"]);
+        const grades = byId(sections, "project_grades");
+        const headings = parts(grades).filter((part) => part.type === "heading").map((part) => (part as { text: string }).text);
         expect(headings).toEqual(["Biologia", "Física", "Sem disciplina"]);
-        const [bio, fis] = tables(ranking);
+        const [bio, fis] = tables(grades);
         expect(bio.rows.map((row) => row.project)).toEqual(["Alfa", "Beta"]);
-        expect(fis.rows.map((row) => [row.rank, row.project])).toEqual([
-            [1, "Beta"],
-            [2, "Gama"],
-        ]);
+        expect(fis.rows.map((row) => row.project)).toEqual(["Beta", "Gama"]);
     });
 
     it("histograma normalizado 0–10 com os projetos COM nota", () => {
@@ -202,26 +222,19 @@ describe("buildComparativeReportSections", () => {
             ["p2", [90]],
         ]),
         outlierCountByProject: new Map([["p1", 1]]),
-        topN: 2,
     });
 
-    it("ranking mandatório vem logo após o resumo, mesmo sem nenhum bloco opcional", () => {
+    it("tabela de notas mandatória vem logo após o resumo, mesmo sem nenhum bloco opcional", () => {
         const sections = buildComparativeReportSections(input(), []);
-        expect(sections.map((section) => section.id)).toEqual(["summary", "ranking"]);
+        expect(sections.map((section) => section.id)).toEqual(["summary", "grades"]);
     });
 
     it("desvio padrão em pontos da escala; só com ≥ 2 avaliações válidas", () => {
-        const rows = tables(byId(buildComparativeReportSections(input(), []), "ranking"))[0].rows;
+        const rows = tables(byId(buildComparativeReportSections(input(), []), "grades"))[0].rows;
         expect(rows.find((row) => row.project === "Alfa")?.stdDev).toBe(1); // desvio 10 p.p. → 1 ponto na escala 0–10
         expect(rows.find((row) => row.project === "Beta")?.stdDev).toBeNull();
     });
 
-    it("top N inclui empatados na posição de corte", () => {
-        const section = byId(buildComparativeReportSections({ ...input(), topN: 1 }, ["top_n_highlight"]), "top_n_highlight");
-        const rows = tables(section)[0].rows;
-        expect(rows.map((row) => row.project)).toEqual(["Alfa", "Beta"]); // ambos são 1º
-        expect(noteText(section)).toMatch(/empate/i);
-    });
 
     it("atenção reúne motivos: referência, outlier e sem nota", () => {
         const rows = tables(byId(buildComparativeReportSections(input(), ["attention_flag"]), "attention_flag"))[0].rows;
@@ -263,12 +276,3 @@ describe("validPercentagesByProject", () => {
     });
 });
 
-describe("readBlockParam", () => {
-    it("lê de Map (documento do Mongoose) e de objeto puro; ignora lixo", () => {
-        expect(readBlockParam(new Map([["top_n_highlight", 7]]), "top_n_highlight")).toBe(7);
-        expect(readBlockParam({ top_n_highlight: 3 }, "top_n_highlight")).toBe(3);
-        expect(readBlockParam(undefined, "top_n_highlight")).toBeUndefined();
-        expect(readBlockParam(new Map([["top_n_highlight", "x" as unknown as number]]), "top_n_highlight")).toBeUndefined();
-        expect(readBlockParam({}, "top_n_highlight")).toBeUndefined();
-    });
-});

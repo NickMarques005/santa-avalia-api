@@ -23,8 +23,8 @@ export interface PresentationProjectReportInput {
     project: PresentationProjectResult;
     memberNames: string[];
     disciplineNames: string[];
-    /** Projetos com nota na apresentação — o "de N" da posição. */
-    rankedCount: number;
+    /** Premiações que o projeto recebeu na apresentação. */
+    awardNames: string[];
     /** Formulários com avaliações enviadas, por avaliador (nomes sempre visíveis). */
     forms: ProjectFormsView;
     /** Médias da apresentação e das disciplinas do projeto, em percentual. */
@@ -36,7 +36,6 @@ export interface PresentationProjectReportInput {
 export const buildPresentationProjectReportSections = (input: PresentationProjectReportInput, requested: string[] | undefined): ReportSection[] => {
     const { scale, project } = input;
     const percent = gradeToPercent(project.grade, scale);
-    const position = project.position === null ? "Sem nota (fora do ranking)" : `${project.position}º de ${input.rankedCount}`;
 
     const summary: ReportSection = {
         id: "summary",
@@ -51,7 +50,7 @@ export const buildPresentationProjectReportSections = (input: PresentationProjec
                     kv("Disciplinas", input.disciplineNames.join(", ") || null),
                     kv(`Nota final ${scaleSuffix(scale)}`, project.grade, "score"),
                     kv("Percentual", percent, "percent"),
-                    kv("Posição na apresentação", position),
+                    kv("Premiações", input.awardNames.join(", ") || "Nenhuma"),
                     ...(scale.passingGrade !== null ? [kv("Situação", situationOf(project.grade, scale.passingGrade))] : []),
                     kv("Cálculo da nota", calculationLabel(scale)),
                     kv("Avaliações enviadas", `${project.submittedCount} de ${project.totalCount}`),

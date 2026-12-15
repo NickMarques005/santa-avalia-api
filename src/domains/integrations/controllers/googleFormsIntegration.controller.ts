@@ -49,7 +49,8 @@ export const googleFormsIntegrationController = {
     if (!Array.isArray(formIds) || formIds.length === 0 || !formIds.every((id) => typeof id === "string")) {
       return handleError({ res, status: 400, error: "Informe ao menos um id de formulário" });
     }
-    const results = await GoogleFormsIntegrationService.exportFormsById(formIds, uid, googleAccessToken);
+    const includeBanner = req.body?.includeBanner !== false;
+    const results = await GoogleFormsIntegrationService.exportFormsById(formIds, uid, googleAccessToken, includeBanner);
     return handleSuccess({ res, message: "Exportação para Google Forms concluída", data: results, type: "form" });
   }),
 
@@ -65,7 +66,8 @@ export const googleFormsIntegrationController = {
     if (!Array.isArray(templateIds) || templateIds.length === 0 || !templateIds.every((id) => typeof id === "string")) {
       return handleError({ res, status: 400, error: "Informe ao menos um id de template" });
     }
-    const results = await GoogleFormsIntegrationService.exportFormTemplatesById(templateIds, uid, googleAccessToken);
+    const includeBanner = req.body?.includeBanner !== false;
+    const results = await GoogleFormsIntegrationService.exportFormTemplatesById(templateIds, uid, googleAccessToken, includeBanner);
     return handleSuccess({ res, message: "Exportação para Google Forms concluída", data: results, type: "form-template" });
   }),
 };

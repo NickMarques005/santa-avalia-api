@@ -5,6 +5,7 @@ import { listMyEvaluationsService } from "@domains/evaluations/services/evaluati
 import type { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.types";
 import { isPresentationCopyOutdated, type FormOriginState } from "../helpers/presentationFormSync.helper";
 import { getPresentationResultsService } from "./presentationResults.service";
+import { listAwardsService } from "@domains/awards/services/award.service";
 import { listOpenPresentationFormsService } from "./presentationFormEvaluators.service";
 import { findFormsForCountOutdatedForms, findFormsForCountOutdatedForms2, findPresentationForPresentationsHome, findPresentationProjectForPresentationsHome, findPresentationProjectsForCountOutdatedForms, findPresentationProjectsForReadinessOf, findPresentationsForPresentationsHome, findPresentationsForPresentationsHome2 } from "../repositories/presentationHome.repository";
 
@@ -177,7 +178,20 @@ export async function getPresentationsHomeService(uid: string) {
       finishedAt: results.finishedAt ?? new Date().toISOString(),
       average: results.summary.average,
       maxGrade: results.maxGrade,
-      podium: results.podium,
+      // Premiação (não pódio): gestão vê sempre; participante, depois de divulgada.
+      awards: (
+        await listAwardsService(
+          { type: "presentation", id: String(lastFinished._id) },
+          { canManage: canManageOf(lastFinished), published: !!lastFinished.awardsPublishedAt },
+        )
+      ).items
+        .filter((award) => award.winners.length > 0)
+        .map((award) => ({
+          id: award.id,
+          name: award.name,
+          icon: award.icon,
+          winners: award.winners.map((winner) => ({ projectId: winner.projectId, name: winner.name, image: winner.image })),
+        })),
     };
   }
 

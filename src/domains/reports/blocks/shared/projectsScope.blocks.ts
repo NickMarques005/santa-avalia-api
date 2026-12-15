@@ -1,22 +1,23 @@
 /**
- * Blocos dos relatórios que olham VÁRIOS projetos (ranking, lista de avaliações, distribuição, participação…). Não
- * sabem se a origem é evento ou apresentação: recebem uma visão neutra (`ScopeView`) já com o ranking do escopo. O que
+ * Blocos dos relatórios que olham VÁRIOS projetos (notas, premiações, lista de avaliações, distribuição, participação…).
+ * Não sabem se a origem é evento ou apresentação: recebem uma visão neutra (`ScopeView`) já com as linhas do escopo. O que
  * só um contexto tem (consolidação, outliers, nota de corte) fica no builder do contexto.
  */
 import { ReportBlockDefinition } from "@app-types/features/report/report.types";
 import { ReportColumn, ReportPart, ReportRow, ReportSection, infoNote, noDataSection, notApplicableSection } from "../../documents/reportDocument.types";
 import { DisciplineRef, buildScoreHistogram, groupByDiscipline, makeEvaluatorLabeler, mean, roundTo } from "../../helpers/reportStats.helper";
-import { OriginNoun, RANKING_COLUMNS, RankingRow, rankRows, rankingTableRow, summarizeScores } from "./reportBlocks.shared";
+import { OriginNoun, GRADE_COLUMNS, GradeRow, commonScale, sortGradeRows, gradeTableRow, summarizeScores } from "./reportBlocks.shared";
+import type { AwardDto } from "@domains/awards/services/award.service";
 
 export interface ScopeView {
     origin: OriginNoun;
-    /** Ranking do ESCOPO do relatório (já filtrado pela disciplina), com a posição de cada projeto. */
-    rows: RankingRow[];
+    /** Projetos do ESCOPO do relatório (já filtrado pela disciplina), em ordem alfabética. */
+    rows: GradeRow[];
     disciplines: DisciplineRef[];
     /** `filters.disciplineId` — restringe o relatório a essa disciplina. */
     filterDiscipline: DisciplineRef | null;
     groupBy: "project" | "discipline" | null;
-    /** Nota de cada formulário por projeto (na escala exibida no ranking). */
+    /** Nota de cada formulário por projeto (na escala exibida na tabela de notas). */
     perFormScoresByProject: Map<string, { formId: string; score: number | null }[]>;
     formTitles: Map<string, string | null>;
 }
@@ -25,7 +26,7 @@ export const disciplineNameMap = (disciplines: DisciplineRef[]): Map<string, str
 
 const formTitleOf = (view: Pick<ScopeView, "formTitles">, formId: string): string => view.formTitles.get(formId)?.trim() || "Formulário";
 
-/** Uma coluna de nota por formulário do escopo — só quando há mais de um (com um só, a "Nota" do ranking já é a dele). */
+/** Uma coluna de nota por formulário do escopo — só quando há mais de um (com um só, a "Nota" da tabela já é a dele). */
 export const formScoreColumns = (view: Pick<ScopeView, "perFormScoresByProject" | "formTitles">, projectIds: Set<string>): ReportColumn[] => {
     const formIds = new Set<string>();
     for (const projectId of projectIds) for (const score of view.perFormScoresByProject.get(projectId) ?? []) formIds.add(score.formId);
@@ -39,40 +40,82 @@ export const formScoreColumns = (view: Pick<ScopeView, "perFormScoresByProject" 
 export const formScoreCells = (view: Pick<ScopeView, "perFormScoresByProject">, projectId: string): ReportRow =>
     Object.fromEntries((view.perFormScoresByProject.get(projectId) ?? []).map((score) => [`form:${score.formId}`, score.score]));
 
-/** Colunas que um contexto acrescenta ao ranking (ex.: "Situação" pela nota de corte), antes da "Observação". */
-export interface RankingExtension {
+/** Colunas que um contexto acrescenta à tabela de notas (ex.: "Situação" pela nota de corte), antes da "Observação". */
+export interface GradeTableExtension {
     columns: ReportColumn[];
-    cells: (row: RankingRow) => ReportRow;
+    cells: (row: GradeRow) => ReportRow;
 }
 
-/** Tabela no formato do ranking (posição, projeto, disciplinas, nota de cada form, nota, %…). */
-export const rankingTable = (view: ScopeView, extension?: RankingExtension) => {
+/** Tabela de notas (projeto, disciplinas, nota de cada form, nota, %…), sem posição. */
+const gradesTable = (view: ScopeView, extension?: GradeTableExtension) => {
     const names = disciplineNameMap(view.disciplines);
     const perForm = formScoreColumns(view, new Set(view.rows.map((row) => row.projectId)));
-    const columns = [...RANKING_COLUMNS.slice(0, 3), ...perForm, ...RANKING_COLUMNS.slice(3, -1), ...(extension?.columns ?? []), ...RANKING_COLUMNS.slice(-1)];
-    const toRow = (row: RankingRow): ReportRow => ({ ...rankingTableRow(row, names), ...formScoreCells(view, row.projectId), ...extension?.cells(row) });
+    const columns = [...GRADE_COLUMNS.slice(0, 2), ...perForm, ...GRADE_COLUMNS.slice(2, -1), ...(extension?.columns ?? []), ...GRADE_COLUMNS.slice(-1)];
+    const toRow = (row: GradeRow): ReportRow => ({ ...gradeTableRow(row, names), ...formScoreCells(view, row.projectId), ...extension?.cells(row) });
     return { columns, toRow };
 };
 
-/** Tabelas do ranking: uma só, ou uma por disciplina com a posição DENTRO da disciplina (`groupBy: "discipline"`). */
-export const rankingParts = (view: ScopeView, extension?: RankingExtension): ReportPart[] => {
-    const { columns, toRow } = rankingTable(view, extension);
+/** Tabelas de notas: uma só, ou uma por disciplina (`groupBy: "discipline"`). */
+export const gradesParts = (view: ScopeView, extension?: GradeTableExtension): ReportPart[] => {
+    const { columns, toRow } = gradesTable(view, extension);
     if (view.groupBy !== "discipline") {
         return [{ type: "table", columns, rows: view.rows.map(toRow) }];
     }
     return groupByDiscipline(view.rows, view.disciplines).flatMap((group): ReportPart[] => [
         { type: "heading", text: group.name },
-        { type: "table", columns, rows: rankRows(group.items).map(toRow) },
+        { type: "table", columns, rows: sortGradeRows(group.items).map(toRow) },
     ]);
 };
 
-export const projectRankingBlock = (definition: ReportBlockDefinition, view: ScopeView, extension?: RankingExtension): ReportSection => {
+export const projectGradesBlock = (definition: ReportBlockDefinition, view: ScopeView, extension?: GradeTableExtension): ReportSection => {
     if (view.rows.length === 0) return noDataSection(definition.id, definition.label, `${view.origin.the} não tem projetos no escopo deste relatório.`);
     return {
         id: definition.id,
         title: definition.label,
-        parts: [...rankingParts(view, extension), infoNote("Empates dividem a posição (1, 1, 3). Projetos sem nota ficam no fim e não entram no ranking.")],
+        parts: [...gradesParts(view, extension), infoNote("Projetos em ordem alfabética, sem posição: a premiação é que destaca projetos.")],
     };
+};
+
+/** Premiação: uma tabela por prêmio com os premiados do ESCOPO (filtro de disciplina respeitado). */
+export const awardsBlock = (definition: ReportBlockDefinition, view: ScopeView, awards: AwardDto[]): ReportSection => {
+    if (awards.length === 0) return noDataSection(definition.id, definition.label, `${view.origin.the} não tem premiações configuradas.`);
+    const rows = new Map(view.rows.map((row) => [row.projectId, row]));
+    const names = disciplineNameMap(view.disciplines);
+    const scale = commonScale(view.rows);
+    const criterion = (award: AwardDto): string => {
+        if (award.rule.type !== "minGrade" || award.rule.minPercentage === null) return "Escolha manual";
+        const limit = scale !== null ? `nota ≥ ${roundTo((award.rule.minPercentage / 100) * scale)}` : `≥ ${roundTo(award.rule.minPercentage)}%`;
+        const disciplines = award.rule.disciplineIds.map((id) => names.get(id)).filter(Boolean);
+        return `${limit}${disciplines.length > 0 ? ` em ${disciplines.join(", ")}` : ""}`;
+    };
+    const parts: ReportPart[] = awards.flatMap((award): ReportPart[] => {
+        const winners = award.winners.filter((winner) => rows.has(winner.projectId));
+        return [
+            { type: "heading", text: award.name },
+            ...(award.description ? [infoNote(award.description)] : []),
+            winners.length === 0
+                ? infoNote("Nenhum projeto premiado neste escopo.")
+                : {
+                      type: "table",
+                      columns: [
+                          { key: "project", label: "Projeto", weight: 3 },
+                          { key: "disciplines", label: "Disciplinas", weight: 2 },
+                          { key: "score", label: "Nota", kind: "score", align: "right", weight: 0.8 },
+                          { key: "source", label: "Entrou por", weight: 1.6 },
+                      ],
+                      rows: winners.map((winner) => {
+                          const row = rows.get(winner.projectId)!;
+                          return {
+                              project: row.name,
+                              disciplines: row.disciplineIds.map((id) => names.get(id)).filter(Boolean).join(", ") || null,
+                              score: row.displayScore,
+                              source: winner.source === "manual" ? "Escolha manual" : criterion(award),
+                          };
+                      }),
+                  },
+        ];
+    });
+    return { id: definition.id, title: definition.label, parts };
 };
 
 /** Uma avaliação concluída (válida ou descartada) — base da lista "Avaliações realizadas". */
@@ -302,25 +345,6 @@ export const disciplineBreakdownBlock = (definition: ReportBlockDefinition, view
     };
 };
 
-/** "Top N posições": quem empata na posição de corte entra junto, em vez de ser cortado pela ordem alfabética. */
-export const topNBlock = (
-    definition: ReportBlockDefinition,
-    rows: RankingRow[],
-    topN: number,
-    table: { columns: ReportColumn[]; toRow: (row: RankingRow) => ReportRow },
-): ReportSection => {
-    const ranked = rows.filter((row) => row.rank !== null);
-    if (ranked.length === 0) return noDataSection(definition.id, definition.label, "nenhum projeto tem nota ainda.");
-    const top = ranked.filter((row) => (row.rank as number) <= topN);
-    return {
-        id: definition.id,
-        title: `${definition.label} (${topN})`,
-        parts: [
-            { type: "table", columns: table.columns, rows: top.map(table.toRow), highlightRows: top.map((_, index) => index) },
-            ...(top.length > topN ? [infoNote(`Há empate na posição de corte: ${top.length} projetos aparecem.`)] : []),
-        ],
-    };
-};
 
 /** Aproveitamento médio por critério (seção) de UM formulário, projeto a projeto — base da "Comparação por critério". */
 export interface CriteriaForm {
@@ -332,7 +356,7 @@ export interface CriteriaForm {
     percentByProject: Map<string, Map<string, number>>;
 }
 
-export const criteriaComparisonBlock = (definition: ReportBlockDefinition, rows: RankingRow[], criteriaForms: CriteriaForm[]): ReportSection => {
+export const criteriaComparisonBlock = (definition: ReportBlockDefinition, rows: GradeRow[], criteriaForms: CriteriaForm[]): ReportSection => {
     const forms = criteriaForms.filter((form) => form.criteria.length > 0);
     if (forms.length === 0) return noDataSection(definition.id, definition.label, "nenhum formulário avaliado tem critérios (seções) com nota.");
     const parts: ReportPart[] = [];
@@ -350,11 +374,10 @@ export const criteriaComparisonBlock = (definition: ReportBlockDefinition, rows:
         parts.push({
             type: "table",
             columns: [
-                { key: "rank", label: "Posição", kind: "integer", align: "center", weight: 0.7 },
                 { key: "project", label: "Projeto", weight: 3 },
                 ...form.criteria.map((criterion) => ({ key: criterion.id, label: criterion.title, kind: "percent" as const, align: "right" as const, weight: 1.2 })),
             ],
-            rows: [...projectRows.map((row) => ({ rank: row.rank, project: row.name, ...cells(row.projectId) })), { project: "Média dos projetos", ...averages }],
+            rows: [...projectRows.map((row) => ({ project: row.name, ...cells(row.projectId) })), { project: "Média dos projetos", ...averages }],
             totalRows: [projectRows.length],
         });
     }

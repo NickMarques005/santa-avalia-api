@@ -7,9 +7,10 @@ import {
   formNoteOf,
   formSharesOf,
   formWeightsOf,
-  outOfRankingReason,
+  ungradedReason,
   passedOf,
   percentageToScale,
+  sortPresentationProjectsByGrade,
   situationOf as situationLabelOf,
 } from "../helpers/presentationResults.helper";
 import { gradeScaleOf } from "../helpers/presentationFormGrades.helper";
@@ -24,10 +25,11 @@ import {
 import { findEvaluationsForPresentationResults, findFormsForPresentationResults, findUsersForPresentationResults } from "../repositories/presentationResults.repository";
 import { setPresentationProjectGrades } from "../repositories/presentationResults.repository";
 
-export type PresentationResultsScope = "ranking" | "all" | "projects";
-export const PRESENTATION_RESULTS_SCOPES: readonly PresentationResultsScope[] = ["ranking", "all", "projects"];
+/** `name` = alfabética (padrão; a única para quem não gerencia); `gradeDesc` = por nota, só a gestão. Sem posição. */
+export type PresentationResultsSort = "name" | "gradeDesc";
+export const PRESENTATION_RESULTS_SORTS: readonly PresentationResultsSort[] = ["name", "gradeDesc"];
 
-/** Lê tudo de uma vez (poucos projetos/avaliações por apresentação) e calcula o ranking. Fonte única da nota: Resultados, planilha e relatórios. */
+/** Lê tudo de uma vez (poucos projetos/avaliações por apresentação) e calcula as notas. Fonte única da nota: Resultados, planilha e relatórios. */
 type ResultsSettings = IPresentationSettings | null | undefined;
 
 export const loadPresentationResults = async (presentationId: string, settings: ResultsSettings) => {
@@ -50,7 +52,7 @@ export const loadPresentationResults = async (presentationId: string, settings: 
   const projectName = new Map(projects.map((p) => [String(p._id), p.name as string]));
   const projectImage = new Map(projects.map((p) => [String(p._id), p.image?.url ?? null]));
 
-  const ranking = computePresentationResults(
+  const computed = computePresentationResults(
     projects.map((p) => ({ id: String(p._id), name: p.name, formIds: (p.formIds ?? []).map(String) })),
     evaluations.map((e) => ({
       projectId: String(e.projectId),
@@ -81,7 +83,7 @@ export const loadPresentationResults = async (presentationId: string, settings: 
 
   // Vínculo aberto que ninguém pegou ainda espera UMA avaliação: soma 1 ao total do form e do projeto.
   const openPairs = new Set(listOpenFormPairs(projects, evaluations).map((pair) => formPairKey(pair.projectId, pair.formId)));
-  // Quem enviou avaliação do projeto (distintos) e quantos deles são externos — a linha do ranking mostra os dois.
+  // Quem enviou avaliação do projeto (distintos) e quantos deles são externos — a linha do projeto mostra os dois.
   const evaluatorsOf = (projectId: string) => {
     const sent = rows.filter((row) => row.projectId === projectId && row.status === "completed");
     return {
@@ -90,7 +92,7 @@ export const loadPresentationResults = async (presentationId: string, settings: 
     };
   };
   return {
-    projects: ranking.map((project) => {
+    projects: computed.map((project) => {
       const forms = project.forms.map((form) => {
         const open = openPairs.has(formPairKey(project.projectId, form.formId)) ? 1 : 0;
         return { ...form, title: formTitle.get(form.formId) ?? "Formulário", totalCount: form.totalCount + open };
@@ -114,18 +116,16 @@ export const loadPresentationResults = async (presentationId: string, settings: 
 
 /**
  * Resultado: quem gerencia vê a qualquer momento (parcial durante a apresentação) e com cada avaliação;
- * o participante vê o ranking só depois de encerrada, e das avaliações só as próprias.
+ * o participante vê o resultado só depois de encerrada, e das avaliações só as próprias. Não há posição nem pódio.
  */
 export const getPresentationResultsService = async (
   uid: string,
   presentationId: string,
   /**
-   * Com paginação: `ranking` = só os projetos COM nota (pela posição); `all` = todos, o ranking primeiro e logo depois
-   * os sem nota. A página corta a lista inteira: com 5 no ranking, 3 fora e limit 6, vêm os 5 + 1.
-   * `projects` = todos em ordem alfabética, sem relação com o ranking ("Projetos que participaram").
-   * Sem paginação: tudo (detalhe da avaliação).
+   * Com paginação: `sort` = `name` (padrão) ou `gradeDesc` (só gestão; quem não gerencia recebe sempre `name`);
+   * `graded` = só os projetos com nota. Sem paginação: tudo (detalhe da avaliação).
    */
-  paging?: { page: number; limit: number; scope: PresentationResultsScope },
+  paging?: { page: number; limit: number; sort: PresentationResultsSort; graded: boolean },
 ) => {
   const { doc, userId, canManage } = await loadPresentationForActor(uid, presentationId, "view");
   if (doc.status === "draft") throw new ForbiddenError("A apresentação ainda não começou.");
@@ -137,7 +137,6 @@ export const getPresentationResultsService = async (
   const allProjects = results.projects.map((p) => ({ ...p, passed: passedOf(p.grade, passingGrade) }));
   const evaluations = canManage ? results.evaluations : results.evaluations.filter((e) => e.evaluatorId === userId);
 
-  // O ranking já vem ordenado pela posição, com os sem nota no fim.
   const graded = allProjects.filter((p) => p.grade !== null);
   const summary = {
     average: graded.length ? Math.round((graded.reduce((sum, p) => sum + (p.grade ?? 0), 0) / graded.length) * 100) / 100 : null,
@@ -150,17 +149,6 @@ export const getPresentationResultsService = async (
     // Nenhuma avaliação enviada (≠ sem nota: enviada sem pergunta pontuada também fica sem nota).
     unevaluatedCount: allProjects.filter((p) => p.submittedCount === 0).length,
   };
-  // Pódio (1º–3º, empates incluídos) fora da paginação: a página de resultados mostra em qualquer página.
-  const podium = graded
-    .filter((p) => p.position !== null && p.position <= 3)
-    .map((p) => ({
-      projectId: p.projectId,
-      projectName: p.name,
-      projectImage: p.image,
-      rank: p.position as number,
-      tied: graded.filter((other) => other.position === p.position).length > 1,
-      score: p.grade as number,
-    }));
   const base = {
     status: doc.status,
     maxGrade,
@@ -169,18 +157,14 @@ export const getPresentationResultsService = async (
     isPartial: doc.status !== "finished",
     finishedAt: doc.finishedAt ? new Date(doc.finishedAt).toISOString() : null,
     summary,
-    podium,
+    awardsPublishedAt: doc.awardsPublishedAt ? new Date(doc.awardsPublishedAt).toISOString() : null,
   };
 
   if (!paging) return { results: { ...base, projects: allProjects, evaluations } };
 
-  const { page, limit, scope } = paging;
-  const listed =
-    scope === "ranking"
-      ? graded
-      : scope === "projects"
-        ? [...allProjects].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
-        : allProjects;
+  const { page, limit, graded: onlyGraded } = paging;
+  const pool = onlyGraded ? graded : allProjects;
+  const listed = canManage && paging.sort === "gradeDesc" ? sortPresentationProjectsByGrade(pool) : pool;
   const pageProjects = listed.slice((page - 1) * limit, page * limit);
   const pageIds = new Set(pageProjects.map((p) => p.projectId));
   return {
@@ -254,19 +238,21 @@ const addTableSheet = (workbook: ExcelJS.Workbook, title: string, tableName: str
 };
 
 /**
- * Planilha do resultado (só quem gerencia), em 4 abas:
+ * Planilha do resultado (só quem gerencia), em 4 abas, sem posição (linhas por nota, a gestão reordena à vontade):
  *  - Resumo: escala, nota de corte, regra de cálculo (média simples × peso por formulário) e os totais;
- *  - Ranking (tabela): uma linha por projeto, com a nota final e o motivo de quem ficou fora;
+ *  - Projetos (tabela): uma linha por projeto, com a nota final e o motivo de quem ficou sem nota;
  *  - Notas por formulário (tabela): uma linha por projeto × formulário, com a participação de cada form na nota e os
  *    pontos que ele soma; a coluna "Nota final do projeto" repete a nota em cada linha (soma dos pontos do projeto),
  *    então ordenar ou filtrar não desmonta a conta;
- *  - Avaliações (tabela): uma linha por avaliação, na ordem do ranking.
+ *  - Avaliações (tabela): uma linha por avaliação, na ordem dos projetos.
  */
 export const buildPresentationResultsXlsx = async (uid: string, presentationId: string) => {
   const { doc, canManage } = await loadPresentationForActor(uid, presentationId, "view");
   if (!canManage) throw new ForbiddenError("Só quem gerencia a apresentação pode exportar o resultado.");
   if (doc.status === "draft") throw new ForbiddenError("A apresentação ainda não começou.");
-  const { projects, evaluations } = await loadPresentationResults(presentationId, doc.settings);
+  const loaded = await loadPresentationResults(presentationId, doc.settings);
+  const projects = sortPresentationProjectsByGrade(loaded.projects);
+  const { evaluations } = loaded;
   const { maxGrade, passingGrade } = gradeScaleOf(doc.settings);
   const weights = formWeightsOf(doc.settings);
   const scale = `(0–${maxGrade})`;
@@ -309,8 +295,8 @@ export const buildPresentationResultsXlsx = async (uid: string, presentationId: 
     { label: "Nota de cada formulário", value: "Média das avaliações enviadas com nota, na escala da apresentação." },
     { label: "Média geral (projetos com nota)", value: average ?? "—", numFmt: GRADE_FMT },
     { label: "Projetos", value: projects.length },
-    { label: "Projetos no ranking (com nota)", value: graded.length },
-    { label: "Projetos fora do ranking", value: projects.length - graded.length },
+    { label: "Projetos com nota", value: graded.length },
+    { label: "Projetos sem nota", value: projects.length - graded.length },
     ...(passingGrade !== null
       ? [{ label: "Aprovados", value: graded.filter((p) => passedOf(p.grade, passingGrade)).length }]
       : []),
@@ -326,13 +312,12 @@ export const buildPresentationResultsXlsx = async (uid: string, presentationId: 
   summary.getRow(1).font = { bold: true };
   summary.getRow(1).fill = HEADER_FILL;
 
-  // ---- Ranking ----
+  // ---- Projetos ----
   addTableSheet(
     workbook,
-    "Ranking",
-    "Ranking",
+    "Projetos",
+    "Projetos",
     [
-      { header: "Posição", key: "position", width: 11 },
       { header: "Projeto", key: "name", width: 38 },
       { header: `Nota final ${scale}`, key: "grade", width: 16, numFmt: GRADE_FMT },
       { header: "Cálculo", key: "method", width: 16 },
@@ -345,7 +330,6 @@ export const buildPresentationResultsXlsx = async (uid: string, presentationId: 
     projects.map((project) => {
       const { weighted, shares } = sharesByProject.get(project.projectId)!;
       return {
-        position: project.position,
         name: project.name,
         grade: project.grade,
         method: project.grade === null ? "—" : weighted ? "Ponderada" : "Média simples",
@@ -353,7 +337,7 @@ export const buildPresentationResultsXlsx = async (uid: string, presentationId: 
         submitted: `${project.submittedCount} de ${project.totalCount}`,
         evaluators: project.evaluatorCount,
         situation: situationOf(project.grade),
-        note: outOfRankingReason(project) ?? "",
+        note: ungradedReason(project) ?? "",
       };
     }),
   );
@@ -364,7 +348,6 @@ export const buildPresentationResultsXlsx = async (uid: string, presentationId: 
     "Notas por formulário",
     "NotasPorFormulario",
     [
-      { header: "Posição", key: "position", width: 11 },
       { header: "Projeto", key: "name", width: 34 },
       { header: "Formulário", key: "form", width: 34 },
       { header: "Avaliações enviadas", key: "submitted", width: 20 },
@@ -380,7 +363,6 @@ export const buildPresentationResultsXlsx = async (uid: string, presentationId: 
       return project.forms.map((form) => {
         const share = shares.get(form.formId);
         return {
-          position: project.position,
           name: project.name,
           form: form.title,
           submitted: `${form.submittedCount} de ${form.totalCount}`,
@@ -389,15 +371,14 @@ export const buildPresentationResultsXlsx = async (uid: string, presentationId: 
           share: share ?? null,
           points: share === undefined || form.grade === null ? null : Math.round(form.grade * share * 100) / 100,
           projectGrade: project.grade,
-          note: formNoteOf(form, weights) || outOfRankingReason(project) || "",
+          note: formNoteOf(form, weights) || ungradedReason(project) || "",
         };
       });
     }),
   );
 
-  // ---- Avaliações (na ordem do ranking, depois formulário e avaliador) ----
+  // ---- Avaliações (na ordem dos projetos, depois formulário e avaliador) ----
   const projectOrder = new Map(projects.map((p, index) => [p.projectId, index]));
-  const positionOf = new Map(projects.map((p) => [p.projectId, p.position]));
   const formOrder = new Map(projects.flatMap((p) => p.forms.map((f, index) => [f.formId, index] as const)));
   const sortedEvaluations = [...evaluations].sort(
     (a, b) =>
@@ -410,7 +391,6 @@ export const buildPresentationResultsXlsx = async (uid: string, presentationId: 
     "Avaliações",
     "Avaliacoes",
     [
-      { header: "Posição", key: "position", width: 11 },
       { header: "Projeto", key: "projectName", width: 34 },
       { header: "Formulário", key: "formTitle", width: 32 },
       { header: "Avaliador", key: "evaluatorName", width: 28 },
@@ -421,7 +401,6 @@ export const buildPresentationResultsXlsx = async (uid: string, presentationId: 
       { header: "Comentário geral", key: "generalFeedback", width: 50, wrap: true },
     ],
     sortedEvaluations.map((row) => ({
-      position: positionOf.get(row.projectId) ?? null,
       projectName: row.projectName,
       formTitle: row.formTitle,
       evaluatorName: row.evaluatorName,

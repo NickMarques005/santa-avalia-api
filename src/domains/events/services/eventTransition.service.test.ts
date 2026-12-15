@@ -102,12 +102,13 @@ vi.mock("@domains/evaluations/services/evaluation.service", () => ({
   finalizeEventEvaluations: vi.fn(async () => ({ finalizedCount: 0 })),
 }));
 // O congelamento real é testado em consolidation.service.test; aqui basta o marcador que o serviço de ciclo de vida lê.
+vi.mock("@domains/awards/services/award.service", () => ({ hasAwardWinners: vi.fn(async () => false) }));
 vi.mock("@domains/evaluations/services/consolidation.service", () => ({
   freezeEventResults: vi.fn(async (_id: string, now: Date) => {
     if (store.event) store.event.lifecycle = { ...(store.event.lifecycle ?? {}), rankFrozenAt: now };
     return { recomputed: 0, frozen: true };
   }),
-  getEventResultsService: vi.fn(async () => ({ summary: { totalProjects: 3, rankedCount: 3, unrankedCount: 0, revisedCount: 0 } })),
+  getEventResultsService: vi.fn(async () => ({ summary: { totalProjects: 3, gradedCount: 3, ungradedCount: 0, revisedCount: 0 } })),
 }));
 vi.mock("@domains/forms/services/form.service", () => ({ closePublishedEventFormsService: vi.fn(async () => undefined) }));
 vi.mock("@domains/reports/services/reportSchedule.service", () => ({
@@ -159,6 +160,7 @@ import {
   unpublishEventResults,
 } from "./eventTransition.service";
 import { recordEventActivity } from "@domains/activities/services/eventActivity.service";
+import { hasAwardWinners } from "@domains/awards/services/award.service";
 
 const NOW = new Date("2026-10-10T12:00:00.000Z");
 const MIN = 60_000;
@@ -808,13 +810,23 @@ describe("publishEventResults / unpublishEventResults (Fase 6)", () => {
     await expect(publishEventResults("e1", { actorUid: "uid-1" })).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  it("sem nenhum projeto ranqueado não há o que publicar", async () => {
+  it("sem nenhum projeto com nota nem premiação não há o que publicar", async () => {
     store.event = closed();
     vi.mocked(getEventResultsService).mockResolvedValueOnce({
-      summary: { totalProjects: 2, rankedCount: 0, unrankedCount: 2, revisedCount: 0 },
+      summary: { totalProjects: 2, gradedCount: 0, ungradedCount: 2, revisedCount: 0 },
     } as never);
     await expect(publishEventResults("e1", { actorUid: "uid-1" })).rejects.toMatchObject({ statusCode: 409, code: "NO_RESULTS_TO_PUBLISH" });
     expect(store.event!.lifecycle.resultsPublishedAt).toBeUndefined();
+  });
+
+  it("sem nota, mas com premiação manual: publica", async () => {
+    store.event = closed();
+    vi.mocked(getEventResultsService).mockResolvedValueOnce({
+      summary: { totalProjects: 2, gradedCount: 0, ungradedCount: 2, revisedCount: 0 },
+    } as never);
+    vi.mocked(hasAwardWinners).mockResolvedValueOnce(true);
+    await publishEventResults("e1", { actorUid: "uid-1" });
+    expect(store.event!.lifecycle.resultsPublishedAt).toEqual(NOW);
   });
 
   it("falha dos avisos/activity/socket não desfaz a publicação", async () => {

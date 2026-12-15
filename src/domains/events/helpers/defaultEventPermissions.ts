@@ -147,6 +147,7 @@ export const DefaultEventSettings = {
   evaluation: {
     anonymous: false,
     feedbackVisibleToPublic: false,
+    showGradesToPublic: false,
     sessionMode: "free",
     resultsVisibleToEvaluators: false,
     resultMaxScore: null,

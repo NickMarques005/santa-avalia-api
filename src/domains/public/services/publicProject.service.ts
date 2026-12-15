@@ -8,10 +8,11 @@ import {
   PublicEvaluationsAudience,
   PublicProjectDetails,
   PublicProjectItem,
-  PublicProjectRanking,
-  PublicProjectRankingQuery,
+  PublicAward,
+  PublicEventAwards,
   PublicProjectSort,
 } from "../dtos/publicProject.dto";
+import { resolveOwnerAwards } from "@domains/awards/services/award.service";
 import { PUBLIC_SLUG_PATTERN, PublicPage, buildPublicPage } from "../dtos/publicShared.dto";
 import {
   mapPublicProjectDetails,
@@ -22,9 +23,8 @@ import { EVENT_FINISHED_STATUSES } from "@app-types/features/event/event.structu
 import {
   EvaluationVisibility,
   PublicProjectResult,
-  PublicResultsGateEvent,
-  buildPublicRanking,
-  canSortPublicProjectsByGrade,
+  buildPublicAwards,
+  isGradesPublic,
   isResultsFinal,
   isResultsPublic,
   mapPublicEvaluations,
@@ -48,7 +48,6 @@ import {
   findProjectGroupEmails,
   findPublicEvaluationsByProject,
   findPublicProjectsByIds,
-  findPublicResultsByEvent,
   findPublicResultsByProjects,
 } from "../repositories/publicResults.repository";
 import {
@@ -57,7 +56,6 @@ import {
   findPublicProjectsPage,
 } from "../repositories/publicProject.repository";
 import { resolvePublicEventBySlug } from "./publicEvent.service";
-import { ProjectResultRepository } from "@domains/evaluations/repositories/projectResult.repository";
 
 /** Mesma mensagem para inexistente, não publicado, evento escondido ou fora da regra de visibilidade. */
 const PROJECT_NOT_FOUND = "Projeto não encontrado.";
@@ -74,17 +72,7 @@ export type PublicProjectPage = PublicPage<PublicProjectItem> & {
   discipline?: { id: string; name: string } | null;
 };
 
-/**
- * Ordenar por nota fora de um evento com resultados publicados revelaria a posição dos projetos (vazamento por
- * ordem). Só a lista de UM evento publicado ordena por nota (`event`); nas demais cai em `dateDesc` e
- * `meta.sort` informa o que foi aplicado.
- */
-export function resolveAppliedProjectSort(sort: PublicProjectSort, event?: PublicResultsGateEvent | null): PublicProjectSort {
-  const byGrade = sort === "gradeDesc" || sort === "gradeAsc";
-  return byGrade && !canSortPublicProjectsByGrade(event) ? "dateDesc" : sort;
-}
-
-/** Nota por projeto, só dos projetos cujo evento liberou os resultados (os demais ficam fora do mapa ⇒ `null`). */
+/** Nota por projeto, só dos projetos cujo evento liberou as notas ao público (os demais ficam fora do mapa ⇒ `null`). */
 const loadPublishedResults = async (
   rows: { _id: Types.ObjectId; eventId: Types.ObjectId }[],
   isPublishedEvent: (eventId: string) => boolean,
@@ -104,7 +92,7 @@ export async function listPublicProjectsService(
   query: ListPublicProjectsQuery,
   viewer: PublicViewer,
 ): Promise<PublicProjectPage> {
-  const sort = resolveAppliedProjectSort(query.sort);
+  const sort = query.sort;
   const discipline = query.discipline ? await findDisciplineRef(query.discipline) : undefined;
   const emptyPage = (): PublicProjectPage => ({
     ...buildPublicPage<PublicProjectItem>([], 0, query.page, query.limit),
@@ -142,7 +130,7 @@ export async function listPublicProjectsService(
   ]);
 
   const eventById = new Map<string, PublicEventRefRow>(events.map((event) => [String(event._id), event]));
-  const results = await loadPublishedResults(rows, (eventId) => isResultsPublic(eventById.get(eventId)));
+  const results = await loadPublishedResults(rows, (eventId) => isGradesPublic(eventById.get(eventId)));
   const items = rows.flatMap((row) => {
     const event = eventById.get(String(row.eventId));
     return event ? [mapPublicProjectItem(row, event, results.get(String(row._id)))] : [];
@@ -163,7 +151,7 @@ export async function listPublicEventProjectsService(
   viewer: PublicViewer,
 ): Promise<PublicProjectPage> {
   const event = await resolvePublicEventBySlug(eventSlug, viewer);
-  const sort = resolveAppliedProjectSort(query.sort, event);
+  const sort = query.sort;
 
   // O organizador escondeu os projetos: lista vazia, sem revelar nada.
   if (!resolveDisplayFlags(event.display).showProjects) {
@@ -177,7 +165,7 @@ export async function listPublicEventProjectsService(
     countPublicProjects(filter),
   ]);
 
-  const results = await loadPublishedResults(rows, () => isResultsPublic(event));
+  const results = await loadPublishedResults(rows, () => isGradesPublic(event));
   const items = rows.map((row) => mapPublicProjectItem(row, event, results.get(String(row._id))));
   return { ...buildPublicPage(items, total, query.page, query.limit), sort };
 }
@@ -216,12 +204,16 @@ export async function getPublicProjectBySlugService(
   const visibility = resolveEvaluationVisibility({
     resultsFinal,
     resultsPublic,
+    gradesPublic: isGradesPublic(event),
     feedbackVisibleToPublic,
     anonymous: event.evaluation?.anonymous === true,
     audience: await resolveEvaluationsAudience(row._id, event, viewer, { resultsFinal, resultsPublic, feedbackVisibleToPublic }),
   });
 
-  const [result] = visibility.showResults ? await findPublicResultsByProjects([row._id]) : [];
+  const [[result], awards] = await Promise.all([
+    visibility.showResults ? findPublicResultsByProjects([row._id]) : Promise.resolve([]),
+    resultsPublic ? loadProjectAwards(event._id, String(row._id)) : Promise.resolve([]),
+  ]);
   const evaluations = visibility.showEvaluations ? await loadVisibleEvaluations(row, visibility, result?.displayMaxScore) : [];
   const actions =
     visibility.access.audience === "manager" && viewer.uid && (!feedbackVisibleToPublic || visibility.access.preview)
@@ -241,6 +233,7 @@ export async function getPublicProjectBySlugService(
     result: result ? toPublicProjectResult(result) : undefined,
     evaluations,
     evaluationsAccess,
+    awards,
   });
 }
 
@@ -282,52 +275,67 @@ async function loadVisibleEvaluations(
   return mapPublicEvaluations({ rows, evaluators, maxScore: maxScore ?? 10, visibility });
 }
 
-/** Cada evento fica no Top 10 da landing por 3 meses depois de publicar os resultados. */
-export const RANKING_WINDOW_DAYS = 90;
-/** Teto de eventos simultâneos no Top 10; passou disso, sai o publicado há mais tempo. */
-export const RANKING_MAX_EVENTS = 10;
+/** Cada evento fica na vitrine de premiados da landing por 3 meses depois de publicar os resultados. */
+export const AWARDS_WINDOW_DAYS = 90;
+/** Teto de eventos simultâneos na vitrine; passou disso, sai o publicado há mais tempo. */
+export const AWARDS_MAX_EVENTS = 10;
 
 /**
- * Top N de projetos da landing, um ranking por evento: os listáveis com resultados PUBLICADOS nos últimos
- * `RANKING_WINDOW_DAYS` (encerrado ou concluído, congelado, `display.showProjects` ligado), do publicado mais
- * recente para o mais antigo. Lista vazia = o front esconde a seção. Só entram projetos públicos (publicados e com
- * slug) — o mesmo conjunto que a página pública mostra; evento sem nenhum deles fica de fora.
+ * Vitrine de premiados da landing, um bloco por evento: os listáveis com resultados PUBLICADOS nos últimos
+ * `AWARDS_WINDOW_DAYS` (encerrado ou concluído, congelado, `display.showProjects` ligado), do publicado mais recente
+ * para o mais antigo. Lista vazia = o front esconde a seção. Evento sem nenhum premiado público fica de fora.
  */
-export async function getPublicProjectRankingService(
-  query: PublicProjectRankingQuery,
+export async function getPublicProjectAwardsService(
   viewer: PublicViewer,
   now: Date = new Date(),
-): Promise<PublicProjectRanking[]> {
+): Promise<PublicEventAwards[]> {
   const events = await findPublicEventRefs({
     filter: {
       ...buildProjectEventsFilter(viewer),
       status: { $in: EVENT_FINISHED_STATUSES },
-      "lifecycle.resultsPublishedAt": { $gte: new Date(now.getTime() - RANKING_WINDOW_DAYS * 86_400_000) },
+      "lifecycle.resultsPublishedAt": { $gte: new Date(now.getTime() - AWARDS_WINDOW_DAYS * 86_400_000) },
       "lifecycle.rankFrozenAt": { $ne: null },
     },
     sort: { "lifecycle.resultsPublishedAt": -1, _id: -1 },
-    limit: RANKING_MAX_EVENTS,
+    limit: AWARDS_MAX_EVENTS,
   });
 
-  const rankings = await Promise.all(events.map((event) => buildEventRanking(event, query.limit)));
-  return rankings.filter((ranking) => ranking.items.length > 0);
+  const blocks = await Promise.all(
+    events.map(async (event) => {
+      const awards = await buildEventPublicAwards(event);
+      return {
+        event: {
+          slug: event.slug,
+          name: event.name,
+          avatarUrl: event.image?.url ?? null,
+          awardedCount: new Set(awards.flatMap((award) => award.projects.map((project) => project.id))).size,
+          publishedAt: new Date(event.resultsPublishedAt!).toISOString(),
+        },
+        awards,
+      };
+    }),
+  );
+  return blocks.filter((block) => block.awards.length > 0);
 }
 
-async function buildEventRanking(event: PublicEventRefRow, limit: number): Promise<PublicProjectRanking> {
-  // Mesmo universo do ranking oficial (painel/relatórios): inclui o retirado na emergência com nota, exclui
-  // arquivado/excluído — as posições públicas batem com as oficiais (o helper só esconde quem não é público).
-  const [allResults, rankable] = await Promise.all([
-    findPublicResultsByEvent(event._id),
-    ProjectResultRepository.findRankableProjects(String(event._id)),
-  ]);
-  const rankableIds = new Set(rankable.map((project) => project.id));
-  const results = allResults.filter((result) => rankableIds.has(result.projectId));
+/** Aba "Premiados" do evento público: vazia enquanto os resultados não forem publicados. */
+export async function listPublicEventAwardsService(slug: string, viewer: PublicViewer): Promise<PublicAward[]> {
+  const event = await resolvePublicEventBySlug(slug, viewer);
+  if (!isResultsPublic(event) || !resolveDisplayFlags(event.display).showProjects) return [];
+  return buildEventPublicAwards(event);
+}
+
+/** Prêmios do evento com só os vencedores que são projetos públicos (o que a página pública também mostra). */
+async function buildEventPublicAwards(event: Pick<PublicEventRefRow, "_id" | "display">): Promise<PublicAward[]> {
+  const { items } = await resolveOwnerAwards({ type: "event", id: String(event._id) }, false);
+  const winnerIds = Array.from(new Set(items.flatMap((award) => award.winners.map((winner) => winner.projectId))));
+  if (winnerIds.length === 0) return [];
   const projects = await findPublicProjectsByIds(
-    results.map((result) => new Types.ObjectId(result.projectId)),
+    winnerIds.map((id) => new Types.ObjectId(id)),
     PUBLIC_PROJECT_BASE_FILTER,
   );
 
-  // Disciplinas: o card lista as do projeto; o header conta as distintas do evento.
+  // Disciplinas de cada card (respeitando `display.showDisciplines`).
   const disciplineIds = resolveDisplayFlags(event.display).showDisciplines
     ? Array.from(new Set(projects.flatMap((project) => (project.disciplineIds ?? []).map(String))))
     : [];
@@ -343,12 +351,13 @@ async function buildEventRanking(event: PublicEventRefRow, limit: number): Promi
       .filter((id) => disciplineNames.has(id))
       .map((id) => ({ id, name: disciplineNames.get(id)! }));
 
-  const items = buildPublicRanking(
-    results,
+  return buildPublicAwards(
+    items,
     new Map(
       projects.map((project) => [
         String(project._id),
         {
+          id: String(project._id),
           slug: project.slug,
           name: project.name,
           avatarUrl: project.image?.url ?? null,
@@ -356,17 +365,13 @@ async function buildEventRanking(event: PublicEventRefRow, limit: number): Promi
         },
       ]),
     ),
-    limit,
   );
-  return {
-    event: {
-      slug: event.slug,
-      name: event.name,
-      avatarUrl: event.image?.url ?? null,
-      projectsCount: projects.length,
-      disciplinesCount: disciplineNames.size,
-      publishedAt: new Date(event.resultsPublishedAt!).toISOString(),
-    },
-    items,
-  };
+}
+
+/** Selos de premiação do detalhe público do projeto (só com os resultados publicados). */
+async function loadProjectAwards(eventId: Types.ObjectId, projectId: string) {
+  const { items } = await resolveOwnerAwards({ type: "event", id: String(eventId) }, false);
+  return items
+    .filter((award) => award.winners.some((winner) => winner.projectId === projectId))
+    .map((award) => ({ id: award.id, name: award.name, icon: award.icon }));
 }

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { AwardDto } from "@domains/awards/services/award.service";
 import {
-  buildPublicRanking,
-  canSortPublicProjectsByGrade,
+  buildPublicAwards,
+  isGradesPublic,
   isResultsPublic,
   mapPublicEvaluations,
   resolveEvaluationVisibility,
   toPublicProjectResult,
   type PublicEvaluationSource,
-  type PublicRankingSource,
 } from "./publicResults.helper";
 
 const T0 = new Date("2026-10-10T12:00:00.000Z");
@@ -30,12 +30,13 @@ describe("isResultsPublic", () => {
   });
 });
 
-describe("canSortPublicProjectsByGrade", () => {
-  it("lista global (sem evento) nunca ordena por nota; lista de um evento só se publicado", () => {
-    expect(canSortPublicProjectsByGrade()).toBe(false);
-    expect(canSortPublicProjectsByGrade(null)).toBe(false);
-    expect(canSortPublicProjectsByGrade({ status: "completed", resultsPublishedAt: T0, rankFrozenAt: T0 })).toBe(true);
-    expect(canSortPublicProjectsByGrade({ status: "completed", rankFrozenAt: T0 })).toBe(false);
+describe("isGradesPublic", () => {
+  const published = { status: "completed", resultsPublishedAt: T0, rankFrozenAt: T0 };
+  it("só com resultados publicados E a nota pública ligada (padrão desligado)", () => {
+    expect(isGradesPublic(published)).toBe(false);
+    expect(isGradesPublic({ ...published, evaluation: { showGradesToPublic: true } })).toBe(true);
+    expect(isGradesPublic({ ...published, resultsPublishedAt: null, evaluation: { showGradesToPublic: true } })).toBe(false);
+    expect(isGradesPublic(null)).toBe(false);
   });
 });
 
@@ -57,46 +58,32 @@ describe("toPublicProjectResult", () => {
   });
 });
 
-describe("buildPublicRanking", () => {
-  const result = (projectId: string, pct: number | null, over: Partial<PublicRankingSource> = {}): PublicRankingSource => ({
-    projectId,
-    finalPercentage: pct,
-    displayScore: pct === null ? null : pct / 10,
-    displayMaxScore: 10,
-    evaluationsCount: 3,
-    ...over,
-  });
-  const project = (name: string) => ({ slug: `${name.toLowerCase()}-aaaa1111`, name, avatarUrl: null });
-  const projects = new Map([
-    ["a", project("Alfa")],
-    ["b", project("Beta")],
-    ["c", project("Gama")],
-    ["d", project("Delta")],
-  ]);
+describe("buildPublicAwards", () => {
+  const winner = (projectId: string) => ({ projectId, name: projectId, slug: null, image: null, source: "rule" as const, score: 9 });
+  const award = (id: string, winners: string[]) =>
+    ({
+      id,
+      name: `Prêmio ${id}`,
+      description: null,
+      icon: "trophy",
+      order: 0,
+      rule: { type: "manual", minPercentage: null, disciplineIds: [] },
+      includedProjectIds: [],
+      excludedProjectIds: [],
+      ruleMatchCount: 0,
+      winners: winners.map(winner),
+    }) as AwardDto;
+  const project = (id: string) => ({ id, slug: `${id}-aaaa1111`, name: id.toUpperCase(), avatarUrl: null, disciplines: [] });
+  const projects = new Map([["a", project("a")], ["b", project("b")]]);
 
-  it("ordena do maior para o menor; empate divide a posição (1, 1, 3)", () => {
-    const ranking = buildPublicRanking([result("a", 80), result("b", 90), result("c", 90), result("d", 70)], projects, 10);
-    expect(ranking.map((r) => [r.name, r.rank])).toEqual([
-      ["Beta", 1],
-      ["Gama", 1],
-      ["Alfa", 3],
-      ["Delta", 4],
-    ]);
-    expect(ranking[0]).toMatchObject({ avgGrade: 9, evaluationsCount: 3, maxScore: 10, slug: "beta-aaaa1111" });
+  it("mantém a ordem dos prêmios e só os vencedores públicos, sem nota", () => {
+    const out = buildPublicAwards([award("1", ["b", "zzz", "a"]), award("2", ["a"])], projects);
+    expect(out.map((a) => [a.id, a.projects.map((p) => p.id)])).toEqual([["1", ["b", "a"]], ["2", ["a"]]]);
+    expect(out[0].projects[0]).not.toHaveProperty("score");
   });
 
-  it("projeto sem nota e projeto não público ficam de fora", () => {
-    const ranking = buildPublicRanking([result("a", 80), result("b", null), result("zzz", 99)], projects, 10);
-    expect(ranking.map((r) => r.id)).toEqual(["a"]);
-  });
-
-  it("respeita o limite", () => {
-    const ranking = buildPublicRanking([result("a", 80), result("b", 90), result("c", 70)], projects, 2);
-    expect(ranking.map((r) => r.id)).toEqual(["b", "a"]);
-  });
-
-  it("sem resultados ⇒ vazio", () => {
-    expect(buildPublicRanking([], projects, 10)).toEqual([]);
+  it("prêmio sem vencedor público some", () => {
+    expect(buildPublicAwards([award("1", ["zzz"]), award("2", [])], projects)).toEqual([]);
   });
 });
 
@@ -104,6 +91,7 @@ describe("resolveEvaluationVisibility", () => {
   const base = {
     resultsFinal: true,
     resultsPublic: true,
+    gradesPublic: true,
     feedbackVisibleToPublic: false,
     anonymous: false,
     audience: "public" as const,
@@ -134,6 +122,13 @@ describe("resolveEvaluationVisibility", () => {
     const manager = resolveEvaluationVisibility({ ...base, audience: "manager" });
     expect(manager.showEvaluations).toBe(true);
     expect(manager.access.preview).toBe(false);
+  });
+
+  it("nota pública desligada: visitante não vê nota (nem nas avaliações); autor e gestão veem", () => {
+    const hidden = { ...base, gradesPublic: false, feedbackVisibleToPublic: true };
+    expect(resolveEvaluationVisibility(hidden)).toMatchObject({ showResults: false, showGrades: false, showEvaluations: true });
+    expect(resolveEvaluationVisibility({ ...hidden, audience: "author" })).toMatchObject({ showResults: true, showGrades: true });
+    expect(resolveEvaluationVisibility({ ...hidden, audience: "manager" })).toMatchObject({ showResults: true, showGrades: true });
   });
 
   it("anonimato esconde o avaliador do público e do autor, não da gestão; comentário oculto só para a gestão", () => {

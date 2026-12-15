@@ -57,9 +57,6 @@ const result = (extra: Partial<ProjectResultDto> = {}): ProjectResultDto => ({
     displayScore: 8,
     displayMaxScore: 10,
     evaluationsCount: 3,
-    rank: 1,
-    tied: false,
-    rankedCount: 5,
     perFormScores: [],
     computedAt: null,
     revised: false,
@@ -77,6 +74,7 @@ const projectInput = (overrides: Partial<ProjectReportInput> = {}, entries: Cons
         anonymous: false,
         labelEvaluator: makeEvaluatorLabeler(ids, false, new Map([["e1", "Carla"], ["e2", "Davi"], ["e3", "Eva"]])),
         result: result(),
+        awardNames: [],
         forms: [
             {
                 formId: "f1",
@@ -213,13 +211,14 @@ describe("buildProjectReportSections", () => {
         expect(fallback.items).toEqual([{ label: "Banca", value: 80, max: 100 }]);
     });
 
-    it("resumo: posição com empate, revisão pós-encerramento e rótulos legíveis", () => {
+    it("resumo: premiações (sem posição), revisão pós-encerramento e rótulos legíveis", () => {
         const [summary] = buildProjectReportSections(
-            projectInput({ result: result({ rank: 1, tied: true, revised: true, revision: 1, closingDisplayScore: 7.5 }) }),
+            projectInput({ awardNames: ["Destaque", "Menção honrosa"], result: result({ revised: true, revision: 1, closingDisplayScore: 7.5 }) }),
             [],
         );
         const entries = (summary.parts[0] as Extract<ReportPart, { type: "keyValue" }>).entries;
-        expect(entries.find((candidate) => candidate.label === "Posição no evento")?.value).toBe("1º de 5 (empate)");
+        expect(entries.find((candidate) => candidate.label === "Premiações")?.value).toBe("Destaque, Menção honrosa");
+        expect(entries.some((candidate) => /Posição/.test(candidate.label))).toBe(false);
         expect(String(entries.find((candidate) => candidate.label === "Revisão após o encerramento")?.value)).toContain("7.5");
         expect(entries.find((candidate) => candidate.label === "Integrantes")?.value).toBe("Ana, Bia");
     });

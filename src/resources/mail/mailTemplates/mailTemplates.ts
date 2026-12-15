@@ -321,7 +321,7 @@ export const mailTemplates = {
             </td>
           </tr>
         </table>
-        <p>Confira o ranking e o resultado de cada projeto:</p>
+        <p>Confira o resultado de cada projeto:</p>
         <div style="margin: 28px 0;">
             ${getCTAButton(resultsUrl, "Ver resultados")}
         </div>

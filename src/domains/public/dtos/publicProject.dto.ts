@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AwardIcon } from "@domains/awards/models/award.model.types";
 import { PublicDisciplineItem } from "./publicEvent.dto";
 import { publicLimitField, publicPageField, publicSearchField } from "./publicShared.dto";
 
@@ -9,8 +10,6 @@ export const PUBLIC_PROJECT_SORTS = [
   "dateAsc",
   "nameAsc",
   "nameDesc",
-  "gradeDesc",
-  "gradeAsc",
 ] as const;
 export type PublicProjectSort = (typeof PUBLIC_PROJECT_SORTS)[number];
 
@@ -54,10 +53,7 @@ export const ListPublicEventProjectsQueryDto = z.object({
 });
 export type ListPublicEventProjectsQuery = z.infer<typeof ListPublicEventProjectsQueryDto>;
 
-export const PublicProjectRankingQueryDto = z.object({
-  limit: z.coerce.number().int().min(1).max(20).default(10),
-});
-export type PublicProjectRankingQuery = z.infer<typeof PublicProjectRankingQueryDto>;
+
 
 /* ───────────────────────── Saída (respostas) ───────────────────────── */
 
@@ -144,36 +140,40 @@ export interface PublicProjectDetails extends PublicProjectItem {
   groupMembers: PublicGroupMember[];
   evaluations: PublicProjectEvaluation[];
   evaluationsAccess: PublicEvaluationsAccess;
+  /** Premiações do projeto no evento (resultados publicados); vazio sem nenhuma. */
+  awards: { id: string; name: string; icon: AwardIcon }[];
 }
 
-/** Posição do ranking (empate divide a posição: 1, 1, 3). A lista só sai com os resultados publicados. */
-export interface PublicProjectRankingItem {
-  rank: number;
+/** Projeto premiado como o público vê (sem nota). */
+export interface PublicAwardProject {
   id: string;
   slug: string;
   name: string;
   avatarUrl: string | null;
-  avgGrade: number | null;
-  evaluationsCount: number | null;
-  /** Escala do `avgGrade`. */
-  maxScore: number | null;
-  /** Disciplinas do projeto, na ordem do cadastro; vazio com `display.showDisciplines` desligado. */
+  /** Disciplinas do projeto; vazio com `display.showDisciplines` desligado. */
   disciplines: { id: string; name: string }[];
 }
 
-export interface PublicProjectRankingEvent {
+export interface PublicAward {
+  id: string;
+  name: string;
+  description: string | null;
+  icon: AwardIcon;
+  projects: PublicAwardProject[];
+}
+
+export interface PublicAwardsEvent {
   slug: string;
   name: string;
   avatarUrl: string | null;
-  /** Projetos públicos do evento. */
-  projectsCount: number;
-  /** Disciplinas distintas desses projetos (0 com `display.showDisciplines` desligado). */
-  disciplinesCount: number;
-  /** Quando os resultados foram publicados (ISO) — o evento sai do Top 10 três meses depois. */
+  /** Projetos públicos premiados (distintos). */
+  awardedCount: number;
+  /** Quando os resultados foram publicados (ISO) — o evento sai da vitrine de premiados três meses depois. */
   publishedAt: string;
 }
 
-export interface PublicProjectRanking {
-  event: PublicProjectRankingEvent;
-  items: PublicProjectRankingItem[];
+/** Vitrine de premiados da landing: um bloco por evento. */
+export interface PublicEventAwards {
+  event: PublicAwardsEvent;
+  awards: PublicAward[];
 }

@@ -7,8 +7,8 @@ import {
   NotFoundError,
   UnauthorizedError,
 } from "@utils/errors";
-import { canSignInWithEmail, canSignUpWithEmail, verifyRole } from "@utils/user/verifyRole";
-import { resolveUserStatusAfterVerification } from "@utils/user/resolveUserStatus";
+import { verifyRole } from "@utils/user/verifyRole";
+import { accessPolicyService } from "@domains/accessPolicy/services/accessPolicy.service";
 import { createRequest } from "@domains/requests/repositories/request.repository";
 
 import { Request_Body_SSO } from "@app-types/provider/provider.types";
@@ -40,25 +40,18 @@ export const singleSignOnService = {
 
     await firebaseAuthService.customToken.verify(idToken);
 
-    if (!canSignUpWithEmail(email, userRole)) {
-      if (process.env.NODE_ENV === "production") {
-        throw new UnauthorizedError(
-          "E-mails de administradores e gerentes devem ser institucionais (@unisanta.br).",
-        );
-      } else {
-        console.log(
-          "(TESTE) Este e-mail não é institucional! Para cadastrar como gerente ou administrador é necessário um e-mail @unisanta.br autorizado.",
-        );
-      }
-    }
-
     let user = await userRepository.findUserByEmail(email);
 
+    // Conta já existente: o "cadastro" via SSO vira login, então vale a regra de entrar.
+    if (user) await accessPolicyService.assertCanSignIn(user.email, user.role);
+
     if (!user) {
+      await accessPolicyService.assertCanSignUp(email, userRole);
+
       const baseUsername = name?.split(" ")[0]?.toLowerCase() || email.split("@")[0];
       const username = await userRepository.generateUniqueUsername(baseUsername);
 
-      const status = resolveUserStatusAfterVerification(email);
+      const status = await accessPolicyService.resolveInitialStatus(email, userRole);
 
       user = await userRepository.createUser({
         email,
@@ -122,20 +115,10 @@ export const singleSignOnService = {
 
     await firebaseAuthService.customToken.verify(idToken);
 
-    if (!canSignInWithEmail(email, userRole)) {
-      if (process.env.NODE_ENV === "production") {
-        throw new UnauthorizedError(
-          "E-mails de administradores e gerentes devem ser institucionais (@unisanta.br).",
-        );
-      } else {
-        console.log(
-          "(TESTE) Este e-mail não é institucional! Para logar como gerente ou administrador é necessário um e-mail @unisanta.br autorizado.",
-        );
-      }
-    }
-
     const user = await userRepository.findUserByEmail(email);
     if (!user) throw new NotFoundError("Usuário não encontrado");
+
+    await accessPolicyService.assertCanSignIn(user.email, user.role);
 
     if (user.status === "inactive") {
       throw new UnauthorizedError(

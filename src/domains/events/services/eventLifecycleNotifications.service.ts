@@ -5,6 +5,7 @@ import { EvaluationsRepository } from "@domains/evaluations/repositories/evaluat
 import { findUserIdsByRoles } from "@domains/users/repositories/user.repository";
 import { EVALUATION_PENDING_STATUSES } from "@domains/evaluations/models/evaluation.model.types";
 import { findProjectAuthorsByEvent } from "@domains/projects/services/projectAuthors.service";
+import { resolveOwnerAwards } from "@domains/awards/services/award.service";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
 import { formatEventDateTime } from "../helpers/eventDateFormat.helper";
 import { ENDING_SOON_LEAD_MS, toDate } from "../helpers/eventLifecyclePlan.helper";
@@ -317,12 +318,13 @@ export const notifyResultsPublished = async (
   event: AcademicEvent,
   opts: { actor?: LifecycleActor; excludeUserId?: string | null },
 ) => {
-  const [audience, authors, projectIdsWithFeedback, projectCount, evaluationCount] = await Promise.all([
+  const [audience, authors, projectIdsWithFeedback, projectCount, evaluationCount, awards] = await Promise.all([
     resolveAudience(event),
     findProjectAuthorsByEvent(event.id),
     EvaluationsRepository.findProjectIdsWithFeedback(event.id),
     countProjectsForNotifyEventCompleted(event.id),
     countEvaluationsForNotifyEventCompleted(event.id),
+    resolveOwnerAwards({ type: "event", id: event.id }, false),
   ]);
 
   await send(
@@ -359,6 +361,32 @@ export const notifyResultsPublished = async (
           opts,
         ),
       ),
+  );
+
+  // Um aviso por prêmio × projeto premiado, só para autores com conta.
+  const authorsByProject = new Map(authors.map((author) => [author.projectId, author]));
+  await Promise.allSettled(
+    awards.items.flatMap((award) =>
+      award.winners.flatMap((winner) => {
+        const author = authorsByProject.get(winner.projectId);
+        if (!author || author.userIds.length === 0) return [];
+        return [
+          send(
+            event,
+            author.userIds,
+            {
+              trigger: "award_received",
+              subType: "award_received",
+              title: "Projeto premiado",
+              message: `O projeto ${bold(author.name)} recebeu a premiação ${bold(award.name)} no evento ${bold(event.name)}.`,
+              dedupeKey: `award-received:${award.id}:${winner.projectId}`,
+              metadata: { projectId: author.projectId, projectName: author.name, projectSlug: author.slug, awardName: award.name },
+            },
+            opts,
+          ),
+        ];
+      }),
+    ),
   );
 };
 

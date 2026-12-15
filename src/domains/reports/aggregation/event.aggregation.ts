@@ -27,18 +27,18 @@ import { makeEvaluatorLabeler, mean } from "../helpers/reportStats.helper";
 import { buildEventReportSections, EventEvaluationRecord, EventReportInput } from "../blocks/event/eventReport.builder";
 import { buildComparativeReportSections } from "../blocks/event/comparativeReport.builder";
 import { buildProjectReportSections, ProjectReportForm } from "../blocks/event/projectReport.builder";
-import { EffectiveEvaluationRow, readBlockParam, validPercentagesByProject } from "../blocks/shared/reportBlocks.shared";
+import { EffectiveEvaluationRow, validPercentagesByProject } from "../blocks/shared/reportBlocks.shared";
 import { averageSectionScores } from "../blocks/shared/sectionAverages.helper";
 import type { IEvaluationTimer } from "@domains/evaluations/models/evaluation.model.types";
 import { aggregateEvaluationReport, timedElapsedMs, loadCriteriaForms, loadDisciplineRefs, namesAsNullable, oid, referencesOf, wantsBlock } from "./aggregation.shared";
+import { resolveOwnerAwards } from "@domains/awards/services/award.service";
 
 type EventLike = { name?: string; settings?: { evaluation?: { anonymous?: boolean; evaluationTimerMinutes?: number | null } } } | null;
 const isAnonymous = (event: unknown): boolean => (event as EventLike)?.settings?.evaluation?.anonymous === true;
 /** "Tempo por avaliação" do evento (minutos); `null` = cronômetro desligado. */
 const timerLimitOf = (event: unknown): number | null => (event as EventLike)?.settings?.evaluation?.evaluationTimerMinutes ?? null;
 
-const TOP_N_PARAM = "top_n_highlight";
-const TOP_N_DEFAULT = 5;
+
 
 const toDisciplineRefs = (eventId: string) => loadDisciplineRefs("eventId", eventId);
 
@@ -118,6 +118,7 @@ const loadEventReportInput = async (report: ReportDocument): Promise<{ input: Ev
     if (filterId && !filterDiscipline) throw new NotFoundError("A disciplina do filtro não pertence a este evento.");
 
     const input: EventReportInput = {
+        awards: wantsBlock(report, "awards") ? (await resolveOwnerAwards({ type: "event", id: eventId })).items : [],
         eventName: requireEventName(report, (event as { name?: string }).name),
         anonymous: isAnonymous(event),
         evaluationRecords: evaluationRecords?.map(
@@ -185,7 +186,7 @@ export const aggregateComparativeReport = async (report: ReportDocument): Promis
             ...input,
             validPercentagesByProject: validPercentagesByProject(completedRows),
             outlierCountByProject: new Map(resultRows.map((row) => [String(row.projectId), row.perFormScores.reduce((total, score) => total + score.outlierEvaluationIds.length, 0)])),
-            topN: readBlockParam(report.blockParams, TOP_N_PARAM) ?? TOP_N_DEFAULT,
+
             criteriaForms: wantsBlock(report, "criteria_comparison") ? await loadCriteriaForms(completedRows) : undefined,
         },
         report.blocks,
@@ -285,6 +286,9 @@ export const aggregateProjectReport = async (report: ReportDocument): Promise<Re
             anonymous,
             labelEvaluator,
             result,
+            awardNames: (await resolveOwnerAwards({ type: "event", id: eventId })).items
+                .filter((award) => award.winners.some((winner) => winner.projectId === projectId))
+                .map((award) => award.name),
             forms: reportForms,
             answersByEvaluation,
             completedEvaluations,

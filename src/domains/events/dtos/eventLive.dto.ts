@@ -25,7 +25,7 @@ export interface EventLivePermissions {
   canManageLifecycle: boolean;
   /** Vê o andamento de TODOS os avaliadores (alertas do painel): organizador, `canManageEvaluations` ou `canManageResources`. */
   canViewAlerts: boolean;
-  /** Vê o resultado consolidado (nota, ranking) do evento — o mesmo `canManageEvaluations` que `GET /events/:id/results` exige. */
+  /** Vê o resultado consolidado (notas) do evento — o mesmo `canManageEvaluations` que `GET /events/:id/results` exige. */
   canViewResults: boolean;
   /** Bloquear/desbloquear, marcar não compareceu e abrir a avaliação de terceiros — o `canManageEvaluations` que `assertCanManageEvaluation` exige. */
   canManageEvaluations: boolean;

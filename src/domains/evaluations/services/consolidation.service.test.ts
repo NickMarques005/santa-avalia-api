@@ -463,18 +463,19 @@ describe("getEventResultsService (ranking)", () => {
     expect(out.summary.revisedCount).toBe(0);
   });
 
-  it("ordena por nota, empate divide a posição e quem não tem nota fica por último sem posição", async () => {
+  it("ordena por nota (sem posição) e quem não tem nota fica por último", async () => {
     repo.findRankableProjects.mockResolvedValue(projects);
     repo.findProjectResultsByEvent.mockResolvedValue([resultRow(P1, 80), resultRow(P2, 80)]); // P3 nunca avaliado
 
     const out = await getEventResultsService(EVENT);
 
-    expect(out.items.map((i) => [i.projectName, i.rank, i.tied, i.finalPercentage])).toEqual([
-      ["Alfa", 1, true, 80],
-      ["Beta", 1, true, 80],
-      ["Gama", null, false, null],
+    expect(out.items.map((i) => [i.projectName, i.finalPercentage])).toEqual([
+      ["Alfa", 80],
+      ["Beta", 80],
+      ["Gama", null],
     ]);
-    expect(out.summary).toEqual({ totalProjects: 3, rankedCount: 2, unrankedCount: 1, revisedCount: 0 });
+    expect(out.items[0]).not.toHaveProperty("rank");
+    expect(out.summary).toEqual({ totalProjects: 3, gradedCount: 2, ungradedCount: 1, revisedCount: 0 });
     expect(out.items[1]).toMatchObject({ projectImage: "https://img/beta.png", displayMaxScore: 10, formsCount: 1 });
     expect(out.status).toBe("provisional");
     expect(repo.saveProjectResult).not.toHaveBeenCalled(); // nada defasado ⇒ lê o cache
@@ -502,7 +503,7 @@ describe("getEventResultsService (ranking)", () => {
     const out = await getEventResultsService(EVENT);
 
     expect(repo.saveProjectResult).toHaveBeenCalledWith(EVENT, P1, expect.anything(), null);
-    expect(out.items[0].rank).toBe(1);
+    expect(out.items[0].finalPercentage).toBe(70);
   });
 
   it("projeto fora dos publicados/vivos não entra, mesmo com resultado gravado", async () => {
@@ -529,14 +530,15 @@ describe("getProjectResultService", () => {
     await expect(getProjectResultService(EVENT, P1)).rejects.toMatchObject({ statusCode: 404 });
   });
 
-  it("resultado em dia: lê o cache (sem recalcular) e devolve posição + títulos dos formulários", async () => {
+  it("resultado em dia: lê o cache (sem recalcular) e devolve nota + títulos dos formulários", async () => {
     repo.findProjectResult.mockResolvedValue(resultRow(P1, 70));
     repo.findFormsForConsolidation.mockResolvedValue([form(FORM1, { title: "Rubrica de Ciências" })]);
 
     const out = await getProjectResultService(EVENT, P1);
 
     expect(repo.saveProjectResult).not.toHaveBeenCalled();
-    expect(out).toMatchObject({ projectId: P1, projectName: "Alfa", finalPercentage: 70, displayScore: 7, rank: 2, tied: false, rankedCount: 2, status: "provisional" });
+    expect(out).toMatchObject({ projectId: P1, projectName: "Alfa", finalPercentage: 70, displayScore: 7, status: "provisional" });
+    expect(out).not.toHaveProperty("rank");
     expect(out.perFormScores[0]).toMatchObject({ formAssignmentId: FA1, formTitle: "Rubrica de Ciências", relativeWeight: 100 });
   });
 
@@ -553,11 +555,10 @@ describe("getProjectResultService", () => {
     expect(repo.saveProjectResult).toHaveBeenCalledWith(EVENT, P1, expect.anything(), null);
   });
 
-  it("projeto sem nota: rank null", async () => {
+  it("projeto sem nota: nota null", async () => {
     repo.findProjectResult.mockResolvedValue(resultRow(P1, null));
-    repo.findProjectResultsByEvent.mockResolvedValue([resultRow(P1, null), resultRow(P2, 90)]);
     const out = await getProjectResultService(EVENT, P1);
-    expect(out).toMatchObject({ finalPercentage: null, rank: null, rankedCount: 1, perFormScores: [] });
+    expect(out).toMatchObject({ finalPercentage: null, perFormScores: [] });
   });
 });
 

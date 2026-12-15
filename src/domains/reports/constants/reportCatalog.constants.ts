@@ -39,7 +39,8 @@ const BLOCKS = {
     std_deviation: { label: "Desvio padrão", description: "O quanto as notas dos avaliadores divergem.", chart: false },
     outliers: { label: "Outliers", description: "Avaliações destoantes identificadas na consolidação.", chart: false },
     score_chart: { label: "Gráfico de notas", description: "Aproveitamento por critério em gráfico de barras.", chart: true },
-    project_ranking: { label: "Ranking de projetos", description: "Projetos ordenados pela nota final.", chart: false },
+    project_grades: { label: "Notas dos projetos", description: "Nota final de cada projeto, em ordem alfabética (sem posição).", chart: false },
+    awards: { label: "Premiação", description: "Premiações e os projetos premiados de cada uma.", chart: false },
     evaluations_list: {
         label: "Avaliações realizadas",
         description: "Uma linha por avaliação concluída: projeto, avaliador, formulário, nota e situação.",
@@ -50,12 +51,7 @@ const BLOCKS = {
     unevaluated_projects: { label: "Projetos sem avaliação", description: "Projetos sem nenhuma avaliação concluída.", chart: false },
     discipline_breakdown: { label: "Breakdown por disciplina", description: "Média, maior e menor nota por disciplina. Some com uma disciplina só.", chart: false },
     attention_flag: { label: "Seção de atenção", description: "Projetos abaixo da nota de referência de algum formulário.", chart: false },
-    top_n_highlight: {
-        label: "Destaque top N",
-        description: "Destaque para os N projetos com melhor nota.",
-        chart: false,
-        param: { key: "top_n_highlight", type: "int", default: 5, min: 1, max: 20 },
-    },
+
     criteria_comparison: {
         label: "Comparação por critério",
         description: "Aproveitamento médio de cada projeto em cada critério do formulário.",
@@ -90,8 +86,8 @@ export interface ReportTypeDefinition {
     /** Linha abaixo do título no documento. */
     subtitle: string;
     requiredFilter: ReportRequiredFilter;
-    /** Tipos com ranking de vários projetos: aceitam filtro por disciplina e agrupamento. */
-    hasRanking: boolean;
+    /** Tipos com a lista de vários projetos: aceitam filtro por disciplina e agrupamento. */
+    hasProjectList: boolean;
     blocks: ReportBlockDefinition[];
 }
 
@@ -101,7 +97,7 @@ const evaluationType = (anonymityNote: boolean): ReportTypeDefinition => ({
     titleLabel: "avaliação",
     subtitle: "Relatório de avaliação",
     requiredFilter: "evaluationId",
-    hasRanking: false,
+    hasProjectList: false,
     blocks: [
         block("answers_breakdown"),
         block("section_breakdown"),
@@ -120,7 +116,7 @@ export const REPORT_CATALOG: Record<ReportContext, ReportTypeDefinition[]> = {
             titleLabel: "projeto",
             subtitle: "Relatório de projeto",
             requiredFilter: "projectId",
-            hasRanking: false,
+            hasProjectList: false,
             blocks: [
                 block("per_evaluator_grades", { description: "Nota de cada avaliador. Respeita o anonimato do evento." }),
                 block("evaluations_detail"),
@@ -140,9 +136,10 @@ export const REPORT_CATALOG: Record<ReportContext, ReportTypeDefinition[]> = {
             titleLabel: "evento",
             subtitle: "Relatório do evento",
             requiredFilter: "eventId",
-            hasRanking: true,
+            hasProjectList: true,
             blocks: [
-                block("project_ranking"),
+                block("project_grades"),
+                block("awards"),
                 block("evaluations_list"),
                 block("score_distribution_chart"),
                 block("evaluator_participation"),
@@ -158,9 +155,9 @@ export const REPORT_CATALOG: Record<ReportContext, ReportTypeDefinition[]> = {
             titleLabel: "comparativo",
             subtitle: "Relatório comparativo",
             requiredFilter: "eventId",
-            hasRanking: true,
+            hasProjectList: true,
             blocks: [
-                block("top_n_highlight"),
+                block("awards"),
                 block("criteria_comparison"),
                 block("attention_flag", { label: "Sinalização de atenção", description: "Projetos abaixo da referência, com avaliações destoantes ou sem nota." }),
                 block("scatter_chart"),
@@ -175,7 +172,7 @@ export const REPORT_CATALOG: Record<ReportContext, ReportTypeDefinition[]> = {
             titleLabel: "projeto",
             subtitle: "Relatório de projeto",
             requiredFilter: "projectId",
-            hasRanking: false,
+            hasProjectList: false,
             blocks: [
                 block("per_evaluator_grades"),
                 block("evaluations_detail"),
@@ -195,9 +192,10 @@ export const REPORT_CATALOG: Record<ReportContext, ReportTypeDefinition[]> = {
             titleLabel: "apresentação",
             subtitle: "Relatório da apresentação",
             requiredFilter: "presentationId",
-            hasRanking: true,
+            hasProjectList: true,
             blocks: [
-                block("project_ranking", { description: "Projetos ordenados pela nota final, com a situação pela nota de corte." }),
+                block("project_grades", { description: "Nota final de cada projeto (ordem alfabética), com a situação pela nota de corte." }),
+                block("awards"),
                 block("form_grades", { description: "Nota de cada projeto em cada formulário." }),
                 block("evaluations_list"),
                 block("score_distribution_chart"),
@@ -206,7 +204,6 @@ export const REPORT_CATALOG: Record<ReportContext, ReportTypeDefinition[]> = {
                 block("unevaluated_projects"),
                 block("discipline_breakdown"),
                 block("attention_flag", { description: "Projetos abaixo da nota de corte. Só com nota de corte definida." }),
-                block("top_n_highlight"),
                 block("criteria_comparison"),
             ],
         },

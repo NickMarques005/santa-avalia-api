@@ -12,7 +12,7 @@ import {
   parseMyEvaluationsFilter,
 } from "../services/presentationEvaluations.service";
 import {
-  PRESENTATION_RESULTS_SCOPES,
+  PRESENTATION_RESULTS_SORTS,
   buildPresentationResultsXlsx,
   getPresentationResultsService,
 } from "../services/presentationResults.service";
@@ -85,11 +85,11 @@ export const presentationController = {
     return handleSuccess({ res, data: items, type: "presentationProjectProgress", meta });
   }),
 
-  // `?page&limit&scope` pagina o ranking (padrão, só com nota), todos com o ranking primeiro (`all`) ou todos em ordem
-  // alfabética (`projects`); sem page → completo.
+  // `?page&limit&sort=name|gradeDesc&graded=true` pagina os projetos (por nota só para a gestão); sem page → completo.
   getResults: asyncHandler(async (req: Request, res: Response) => {
-    const scope = PRESENTATION_RESULTS_SCOPES.find((value) => value === req.query.scope) ?? "ranking";
-    const paging = req.query.page !== undefined ? { ...parsePageLimit(req), scope } : undefined;
+    const sort = PRESENTATION_RESULTS_SORTS.find((value) => value === req.query.sort) ?? "name";
+    const graded = req.query.graded === "true";
+    const paging = req.query.page !== undefined ? { ...parsePageLimit(req), sort, graded } : undefined;
     const { results, meta } = await getPresentationResultsService(req.user!.uid, req.params.id, paging);
     return handleSuccess({ res, data: results, type: "presentationResults", meta });
   }),

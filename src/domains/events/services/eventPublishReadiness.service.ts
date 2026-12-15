@@ -178,7 +178,7 @@ export const computeEventReadiness = async (
     if (formIds.length > 0) {
       const forms = await FormRepository.findStatusesByIds(formIds);
       const statusByForm = new Map(forms.map((f) => [String(f._id), f.status]));
-      // Informativo (não bloqueia): formulário sem nota não entra no resultado/ranking do evento.
+      // Informativo (não bloqueia): formulário sem nota não entra no resultado do evento.
       const ungradedForms = forms.filter((f) => resolveGradeMode((f as { settings?: Parameters<typeof resolveGradeMode>[0] }).settings) === "none");
       if (ungradedForms.length > 0) {
         const allUngraded = ungradedForms.length === forms.length;
@@ -186,8 +186,8 @@ export const computeEventReadiness = async (
           "forms_without_grade",
           "forms",
           allUngraded
-            ? "Nenhum formulário vinculado gera nota — o evento não terá nota final nem ranking (as respostas continuam sendo coletadas)."
-            : `${ungradedForms.length} ${plural(ungradedForms.length, "formulário vinculado não gera nota", "formulários vinculados não geram nota")} — ${plural(ungradedForms.length, "ele não entra", "eles não entram")} no resultado e no ranking do evento.`,
+            ? "Nenhum formulário vinculado gera nota — o evento não terá nota final (as respostas continuam sendo coletadas)."
+            : `${ungradedForms.length} ${plural(ungradedForms.length, "formulário vinculado não gera nota", "formulários vinculados não geram nota")} — ${plural(ungradedForms.length, "ele não entra", "eles não entram")} no resultado do evento.`,
           { items: ungradedForms.map((f) => ({ id: String(f._id), name: ((f as { title?: string }).title ?? "Formulário") as string })), count: ungradedForms.length },
         );
       }

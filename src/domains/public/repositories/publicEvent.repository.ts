@@ -42,7 +42,13 @@ export interface PublicEventListRow {
 export interface PublicEventResultsRow {
   resultsPublishedAt?: Date | null;
   rankFrozenAt?: Date | null;
-  evaluation?: { anonymous?: boolean | null; feedbackVisibleToPublic?: boolean | null } | null;
+  evaluation?: PublicEventEvaluationFlags | null;
+}
+
+export interface PublicEventEvaluationFlags {
+  anonymous?: boolean | null;
+  feedbackVisibleToPublic?: boolean | null;
+  showGradesToPublic?: boolean | null;
 }
 
 export interface PublicEventDetailRow extends PublicEventListRow, PublicEventResultsRow {
@@ -63,7 +69,7 @@ export interface PublicEventRefRow {
   display?: EventDisplaySettings | null;
   resultsPublishedAt?: Date | null;
   rankFrozenAt?: Date | null;
-  evaluation?: { anonymous?: boolean | null; feedbackVisibleToPublic?: boolean | null } | null;
+  evaluation?: PublicEventEvaluationFlags | null;
 }
 
 export interface PublicPersonRow {
@@ -98,6 +104,7 @@ const RESULTS_PROJECTION = {
   evaluation: {
     anonymous: "$settings.evaluation.anonymous",
     feedbackVisibleToPublic: "$settings.evaluation.feedbackVisibleToPublic",
+    showGradesToPublic: "$settings.evaluation.showGradesToPublic",
   },
 };
 

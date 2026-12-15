@@ -68,6 +68,7 @@ const PresentationSchema = new Schema<PresentationDocument>(
     projectIds: [{ type: Schema.Types.ObjectId, ref: "PresentationProject", default: [] }],
     startedAt: { type: Date, default: null },
     finishedAt: { type: Date, default: null },
+    awardsPublishedAt: { type: Date, default: null },
     settings: { type: PresentationSettingsSchema, default: () => ({}) },
     // Modo "um projeto por vez": o projeto da vez e os que já tiveram vez (ficam abertos para terminar).
     currentProjectId: { type: Schema.Types.ObjectId, ref: "PresentationProject", default: null },

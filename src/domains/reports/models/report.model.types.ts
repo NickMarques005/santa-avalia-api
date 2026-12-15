@@ -61,7 +61,7 @@ export interface IReport {
     description?: string;
     /** Ids do catálogo estático (reportBlockCatalog.constants.ts) — validados contra `type`. */
     blocks?: string[];
-    /** Ex: { top_n_highlight: 5 } — só o bloco parametrizado. */
+    /** Parâmetros dos blocos parametrizados (hoje nenhum bloco do catálogo declara parâmetro). */
     blockParams?: Record<string, number>;
     groupBy?: GroupByType;
     filters: IReportFilters;

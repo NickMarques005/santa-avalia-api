@@ -28,7 +28,7 @@ export const connectRedisDatabase = async (): Promise<Redis> => {
 
   return new Promise((resolve, reject) => {
     redis.on("connect", () => {
-      console.log("✅ (redis) Conectado com sucesso ao Redis Cloud");
+      console.log("✅ (redis) Conectado com sucesso ao Redis");
       resolve(redis);
     });
 

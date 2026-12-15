@@ -7,7 +7,8 @@ import {
 } from "../repositories/request.repository";
 import { findUserByUid } from "@domains/users/repositories/user.repository";
 import { BadRequestError, NotFoundError, ConflictError } from "@utils/errors";
-import { APP_ROLE_KEYS } from "@app-types/user/role.types";
+import { APP_ROLE_KEYS, UserRoleType } from "@app-types/user/role.types";
+import { accessPolicyService } from "@domains/accessPolicy/services/accessPolicy.service";
 import { RequestResponseDto } from "../dtos/response/request.dto";
 import { mapToRequestDto } from "../helpers/request.helper";
 import { Types } from "mongoose";
@@ -26,6 +27,9 @@ const createRoleChangeRequest = async (
   if (user.role === payload.requestedRole) {
     throw new BadRequestError("Você já possui o cargo solicitado.");
   }
+
+  // Sem pedir cargo em que a conta não conseguiria entrar (regras de acesso).
+  await accessPolicyService.assertCanSignIn(user.email, payload.requestedRole as UserRoleType);
 
   const requesterId = user._id.toString();
   const existing = await findPendingRequestByRequesterAndType(requesterId, "role_change");

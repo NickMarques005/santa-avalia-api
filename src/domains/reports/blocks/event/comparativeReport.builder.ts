@@ -4,16 +4,16 @@ import { findBelowReference, groupByDiscipline, populationStdDev } from "../../h
 import {
     BlockBuilder,
     METHOD_LABEL,
-    RankingRow,
+    GradeRow,
     assembleSections,
     kv,
     percentSpreadToPoints,
-    rankRows,
-    rankingObservation,
+    sortGradeRows,
+    gradeObservation,
     summarizeScores,
 } from "../shared/reportBlocks.shared";
-import { CriteriaForm, criteriaComparisonBlock, disciplineNameMap, formScoreCells, formScoreColumns, topNBlock } from "../shared/projectsScope.blocks";
-import { EventReportInput, buildScopedRanking, toEventScopeView } from "./eventReport.builder";
+import { CriteriaForm, awardsBlock, criteriaComparisonBlock, disciplineNameMap, formScoreCells, formScoreColumns } from "../shared/projectsScope.blocks";
+import { EventReportInput, buildScopedRows, toEventScopeView } from "./eventReport.builder";
 
 export type ComparativeCriteriaForm = CriteriaForm;
 
@@ -22,8 +22,7 @@ export interface ComparativeReportInput extends EventReportInput {
     validPercentagesByProject: Map<string, number[]>;
     /** Avaliações sinalizadas como destoantes (outlier) por projeto. */
     outlierCountByProject: Map<string, number>;
-    /** Parâmetro `top_n_highlight` (N). */
-    topN: number;
+
     /** Só é carregado quando o bloco `criteria_comparison` foi pedido. */
     criteriaForms?: ComparativeCriteriaForm[];
 }
@@ -43,16 +42,15 @@ const COMPARATIVE_COLUMNS_TAIL: ReportColumn[] = [
 ];
 
 export const buildComparativeReportSections = (input: ComparativeReportInput, requested: string[] | undefined): ReportSection[] => {
-    const rows = buildScopedRanking(input);
+    const rows = buildScopedRows(input);
     const names = disciplineNameMap(input.disciplines);
     const view = toEventScopeView(input, rows);
     const columns: ReportColumn[] = [...COMPARATIVE_COLUMNS_HEAD, ...formScoreColumns(view, new Set(rows.map((row) => row.projectId))), ...COMPARATIVE_COLUMNS_TAIL];
 
-    const stdDevPoints = (row: RankingRow): number | null =>
+    const stdDevPoints = (row: GradeRow): number | null =>
         percentSpreadToPoints(populationStdDev(input.validPercentagesByProject.get(row.projectId) ?? []), row.displayMaxScore);
 
-    const tableRow = (row: RankingRow): ReportRow => ({
-        rank: row.rank,
+    const tableRow = (row: GradeRow): ReportRow => ({
         project: row.name,
         disciplines: row.disciplineIds.map((id) => names.get(id)).filter(Boolean).join(", ") || null,
         ...formScoreCells(view, row.projectId),
@@ -60,7 +58,7 @@ export const buildComparativeReportSections = (input: ComparativeReportInput, re
         percent: row.finalPercentage,
         stdDev: stdDevPoints(row),
         evaluations: row.evaluationsCount,
-        note: rankingObservation(row),
+        note: gradeObservation(row),
     });
 
     const summaryStats = summarizeScores(rows);
@@ -86,28 +84,28 @@ export const buildComparativeReportSections = (input: ComparativeReportInput, re
         ],
     };
 
-    // Tabela MANDATÓRIA do comparativo: ranking com nota, desvio padrão e nº de avaliações.
-    const rankingSection: ReportSection =
+    // Tabela MANDATÓRIA do comparativo: nota, desvio padrão e nº de avaliações de cada projeto (sem posição).
+    const gradesSection: ReportSection =
         rows.length === 0
-            ? noDataSection("ranking", "Ranking de projetos", "nenhum projeto no escopo deste relatório.")
+            ? noDataSection("grades", "Notas dos projetos", "nenhum projeto no escopo deste relatório.")
             : {
-                  id: "ranking",
-                  title: "Ranking de projetos",
+                  id: "grades",
+                  title: "Notas dos projetos",
                   parts: [
                       ...(input.groupBy === "discipline"
                           ? groupByDiscipline(rows, input.disciplines).flatMap((group) => [
                                 { type: "heading" as const, text: group.name },
-                                { type: "table" as const, columns, rows: rankRows(group.items).map(tableRow) },
+                                { type: "table" as const, columns, rows: sortGradeRows(group.items).map(tableRow) },
                             ])
                           : [{ type: "table" as const, columns, rows: rows.map(tableRow) }]),
                       infoNote(
-                          "Desvio padrão = dispersão das notas dos avaliadores do projeto, em pontos da escala da nota (precisa de ao menos 2 avaliações válidas). Empates dividem a posição.",
+                          "Desvio padrão = dispersão das notas dos avaliadores do projeto, em pontos da escala da nota (precisa de ao menos 2 avaliações válidas). Projetos em ordem alfabética.",
                       ),
                   ],
               };
 
     const builders: Record<string, BlockBuilder> = {
-        top_n_highlight: (definition) => topNBlock(definition, rows, input.topN, { columns, toRow: tableRow }),
+        awards: (definition) => awardsBlock(definition, view, input.awards),
         criteria_comparison: (definition) => criteriaComparisonBlock(definition, rows, input.criteriaForms ?? []),
 
         attention_flag: (definition) => {
@@ -119,7 +117,7 @@ export const buildComparativeReportSections = (input: ComparativeReportInput, re
                     }
                     const outliers = input.outlierCountByProject.get(row.projectId) ?? 0;
                     if (outliers > 0) reasons.push(`${outliers} avaliação(ões) destoante(s) dos demais avaliadores`);
-                    if (row.finalPercentage === null) reasons.push("Sem nota (não ranqueado)");
+                    if (row.finalPercentage === null) reasons.push("Sem nota");
                     return { row, reasons };
                 })
                 .filter((entry) => entry.reasons.length > 0);
@@ -134,12 +132,11 @@ export const buildComparativeReportSections = (input: ComparativeReportInput, re
                     {
                         type: "table",
                         columns: [
-                            { key: "rank", label: "Posição", kind: "integer", align: "center", weight: 0.7 },
                             { key: "project", label: "Projeto", weight: 3 },
                             { key: "percent", label: "Percentual", kind: "percent", align: "right", weight: 0.9 },
                             { key: "reasons", label: "Motivo", weight: 4 },
                         ],
-                        rows: flagged.map(({ row, reasons }) => ({ rank: row.rank, project: row.name, percent: row.finalPercentage, reasons: reasons.join("; ") })),
+                        rows: flagged.map(({ row, reasons }) => ({ project: row.name, percent: row.finalPercentage, reasons: reasons.join("; ") })),
                     },
                 ],
             };
@@ -161,7 +158,7 @@ export const buildComparativeReportSections = (input: ComparativeReportInput, re
         },
     };
 
-    // O ranking é MANDATÓRIO: vem logo depois do resumo, antes das peças opcionais.
+    // A tabela de notas é MANDATÓRIA: vem logo depois do resumo, antes das peças opcionais.
     const [head, ...optional] = assembleSections(getReportBlockCatalog("event", "comparative"), requested, summary, builders);
-    return [head, rankingSection, ...optional];
+    return [head, gradesSection, ...optional];
 };

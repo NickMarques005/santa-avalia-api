@@ -1,23 +1,53 @@
-# Sobe a API + Redis localmente, no mesmo formato da produção (HTTP; o TLS fica no proxy da hospedagem).
-# O MongoDB é o Atlas (MONGO_URI do .env), por isso não tem serviço aqui.
+# Recursos locais de desenvolvimento (Mongo + Redis), isolados da produção (Atlas + Redis Cloud).
+#
+# Dia a dia — só os bancos, API pelo `npm run dev` (lê o .env + .env.development):
+#   docker compose up -d mongo redis
+#
+# Smoke da imagem de produção (API em container, HTTP; o TLS fica no proxy da hospedagem):
 #   docker compose up --build
 services:
   api:
     build: .
-    env_file: .env
+    # O .env.development traz o bucket de dev e a allowlist de e-mail (sem ele a API recusa subir em develop).
+    env_file:
+      - .env
+      - path: .env.development
+        required: false
     environment:
-      # NODE_ENV vem do .env: em development o CORS e os links apontam para o front local
+      # NODE_ENV vem do .env: em development o CORS e os links apontam para o front local.
+      # Os bancos são sempre os locais, nunca os de produção do .env.
+      MONGO_URI: mongodb://mongo:27017/santa_avalia_dev?directConnection=true
       REDIS_URL: redis://redis:6379
     ports:
       - "5000:5000"
     depends_on:
+      mongo:
+        condition: service_healthy
       redis:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Replica set de um nó só: change streams e transações exigem replica set (o Atlas já é um).
+  # O healthcheck inicia o rs0 na primeira subida e só fica "healthy" quando o nó vira primário.
+  mongo:
+    image: mongo:7
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status() } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }) } quit(db.hello().isWritablePrimary ? 0 : 1)"]
+      interval: 5s
+      timeout: 10s
+      retries: 10
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis-data:/data
     healthcheck:
@@ -28,4 +58,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  mongo-data:
   redis-data:

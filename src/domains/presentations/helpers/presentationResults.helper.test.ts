@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computePresentationResults, formSharesOf } from "./presentationResults.helper";
+import { computePresentationResults, formSharesOf, sortPresentationProjectsByGrade } from "./presentationResults.helper";
 
 const done = (projectId: string, formId: string, finalPercentage: number | null) => ({
   projectId,
@@ -19,7 +19,8 @@ describe("computePresentationResults", () => {
       { formId: "f1", grade: 8.5, submittedCount: 2, totalCount: 2 },
       { formId: "f2", grade: 7, submittedCount: 1, totalCount: 2 },
     ]);
-    expect(result).toMatchObject({ grade: 7.75, submittedCount: 3, totalCount: 4, position: 1 });
+    expect(result).toMatchObject({ grade: 7.75, submittedCount: 3, totalCount: 4 });
+    expect(result).not.toHaveProperty("position");
   });
 
   it("converte para a escala da apresentação (maxGrade)", () => {
@@ -33,7 +34,7 @@ describe("computePresentationResults", () => {
     expect(result.grade).toBe(77.5);
   });
 
-  it("form sem nota ou sem envio não entra na média; projeto sem nenhuma nota fica sem nota e sem posição", () => {
+  it("form sem nota ou sem envio não entra na média; projeto sem nenhuma nota fica sem nota", () => {
     const results = computePresentationResults(
       [
         { id: "p1", name: "Com nota", formIds: ["f1", "f2"] },
@@ -41,37 +42,34 @@ describe("computePresentationResults", () => {
       ],
       [done("p1", "f1", 60), done("p1", "f2", null), pending("p2", "f1")],
     );
-    expect(results[0]).toMatchObject({ projectId: "p1", grade: 6, position: 1 });
+    expect(results[0]).toMatchObject({ projectId: "p1", grade: 6 });
     expect(results[0].forms[1]).toMatchObject({ grade: null, submittedCount: 1 });
-    expect(results[1]).toMatchObject({ projectId: "p2", grade: null, position: null });
+    expect(results[1]).toMatchObject({ projectId: "p2", grade: null });
   });
 
-  it("sem nota no fim: os só com respostas (coleta) antes dos sem nenhum envio", () => {
+  it("resultado sai em ordem alfabética, não por nota", () => {
+    const results = computePresentationResults(
+      [
+        { id: "c", name: "Gama", formIds: ["f"] },
+        { id: "a", name: "Alfa", formIds: ["f"] },
+        { id: "b", name: "Beta", formIds: ["f"] },
+      ],
+      [done("a", "f", 70), done("b", "f", 90), done("c", "f", 90)],
+    );
+    expect(results.map((r) => r.name)).toEqual(["Alfa", "Beta", "Gama"]);
+  });
+
+  it("ordem por nota da gestão: maior primeiro; sem nota no fim, só com respostas antes dos sem envio", () => {
     const results = computePresentationResults(
       [
         { id: "p1", name: "A sem envio", formIds: ["f1"] },
         { id: "p2", name: "B só coleta", formIds: ["f1"] },
         { id: "p3", name: "C com nota", formIds: ["f1"] },
+        { id: "p4", name: "D nota maior", formIds: ["f1"] },
       ],
-      [pending("p1", "f1"), done("p2", "f1", null), done("p3", "f1", 50)],
+      [pending("p1", "f1"), done("p2", "f1", null), done("p3", "f1", 50), done("p4", "f1", 90)],
     );
-    expect(results.map((r) => r.projectId)).toEqual(["p3", "p2", "p1"]);
-  });
-
-  it("ranking por nota desc; empate divide a posição e a seguinte pula", () => {
-    const results = computePresentationResults(
-      [
-        { id: "a", name: "Alfa", formIds: ["f"] },
-        { id: "b", name: "Beta", formIds: ["f"] },
-        { id: "c", name: "Gama", formIds: ["f"] },
-      ],
-      [done("a", "f", 70), done("b", "f", 90), done("c", "f", 90)],
-    );
-    expect(results.map((r) => [r.name, r.position])).toEqual([
-      ["Beta", 1],
-      ["Gama", 1],
-      ["Alfa", 3],
-    ]);
+    expect(sortPresentationProjectsByGrade(results).map((r) => r.projectId)).toEqual(["p4", "p3", "p2", "p1"]);
   });
 it("pesos por formulário: média ponderada; form sem nota sai e os pesos se renormalizam", () => {
     const projects = [
@@ -124,10 +122,10 @@ describe("computePresentationResults — não compareceu", () => {
       [{ id: "p1", name: "App", formIds: ["f1"] }],
       [done("p1", "f1", 80), noShow("p1", "f1")],
     );
-    expect(result).toMatchObject({ grade: 8, submittedCount: 1, totalCount: 1, position: 1, noShow: false });
+    expect(result).toMatchObject({ grade: 8, submittedCount: 1, totalCount: 1, noShow: false });
   });
 
-  it("todas não compareceu: sem nota, sem posição e noShow", () => {
+  it("todas não compareceu: sem nota e noShow", () => {
     const results = computePresentationResults(
       [
         { id: "p1", name: "App", formIds: ["f1"] },
@@ -135,7 +133,7 @@ describe("computePresentationResults — não compareceu", () => {
       ],
       [noShow("p1", "f1"), noShow("p1", "f1"), done("p2", "f1", 50)],
     );
-    expect(results.find((r) => r.projectId === "p1")).toMatchObject({ grade: null, position: null, totalCount: 0, noShow: true });
-    expect(results.find((r) => r.projectId === "p2")).toMatchObject({ position: 1, noShow: false });
+    expect(results.find((r) => r.projectId === "p1")).toMatchObject({ grade: null, totalCount: 0, noShow: true });
+    expect(results.find((r) => r.projectId === "p2")).toMatchObject({ grade: 5, noShow: false });
   });
 });

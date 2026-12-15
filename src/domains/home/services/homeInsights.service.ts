@@ -13,7 +13,7 @@ import type {
   HomeRecentlyEditedEvent,
   HomeSubmissionPeriod,
 } from "../dtos/homeInsights.dto";
-import { aggregateEvaluationsForInsightsOverview, aggregateEvaluationsForInsightsOverview2, aggregateProjectResultsForEventAverages, aggregateProjectsForEventAverages, countProjectsForInsightsOverview, findEvaluationsForActiveEvaluations, findEvaluationsForActiveEvaluations2, findEvaluationsForSubmissions, findEventsForManagedEvents, findFormsForActiveEvaluations, findProjectResultsForInsightsOverview, findProjectsForActiveEvaluations, findUsersForActiveEvaluations, findUsersForInsightsOverview } from "../repositories/homeInsights.repository";
+import { aggregateEvaluationsForInsightsOverview, aggregateEvaluationsForInsightsOverview2, aggregateProjectResultsForEventAverages, aggregateProjectsForEventAverages, aggregateProjectsForRecentlyEdited, countProjectsForInsightsOverview, findEvaluationsForActiveEvaluations, findEvaluationsForActiveEvaluations2, findEvaluationsForSubmissions, findEventsForManagedEvents, findFormsForActiveEvaluations, findProjectResultsForInsightsOverview, findProjectsForActiveEvaluations, findUsersForActiveEvaluations, findUsersForInsightsOverview } from "../repositories/homeInsights.repository";
 
 /*
  * Insights da gestão no Home. "Gestão" = eventos em que o usuário é membro e tem `canManageEvaluations`
@@ -66,18 +66,20 @@ export async function listInsightEventsService(uid: string): Promise<{ events: H
 
 /** Últimos eventos que gerencio, pela última edição (inclui rascunhos: é atalho para voltar a editar). */
 export async function listRecentlyEditedService(uid: string, limit = 6): Promise<HomeRecentlyEditedEvent[]> {
-  const managed = await loadManagedEvents(uid);
-  return managed
+  const recent = (await loadManagedEvents(uid))
     .sort((a: any, b: any) => +new Date(b.updatedAt) - +new Date(a.updatedAt))
-    .slice(0, limit)
-    .map((e: any) => ({
-      eventId: String(e._id),
-      eventName: e.name,
-      status: e.status,
-      lastEditedAt: new Date(e.updatedAt).toISOString(),
-      projectCount: (e.projectIds ?? []).length,
-      imageUrl: e.image?.url ?? null,
-    }));
+    .slice(0, limit);
+  // O evento não guarda a lista de projetos: é o projeto que aponta para o evento (eventId)
+  const counts = await aggregateProjectsForRecentlyEdited(recent.map((e) => e._id as Types.ObjectId));
+  const countById = new Map(counts.map((c) => [String(c._id), c.count]));
+  return recent.map((e: any) => ({
+    eventId: String(e._id),
+    eventName: e.name,
+    status: e.status,
+    lastEditedAt: new Date(e.updatedAt).toISOString(),
+    projectCount: countById.get(String(e._id)) ?? 0,
+    imageUrl: e.image?.url ?? null,
+  }));
 }
 
 const EMPTY_OVERVIEW: HomeInsightsOverview = {

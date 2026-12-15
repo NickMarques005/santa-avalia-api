@@ -77,6 +77,13 @@ export const aggregateProjectsForEventAverages = (oids: Types.ObjectId[]) =>
           { $group: { _id: "$eventId", count: { $sum: 1 } } },
         ]);
 
+// Projetos de cada evento, rascunhos inclusos (o card de "editados" é atalho de edição); excluído/arquivado fica de fora
+export const aggregateProjectsForRecentlyEdited = (oids: Types.ObjectId[]) =>
+    ProjectModel.aggregate<{ _id: Types.ObjectId; count: number }>([
+          { $match: { eventId: { $in: oids }, isDeleted: false, isArchived: { $ne: true } } },
+          { $group: { _id: "$eventId", count: { $sum: 1 } } },
+        ]);
+
 export const findEvaluationsForActiveEvaluations = (base: { discarded: { $ne: boolean; }; }, liveIds: Types.ObjectId[], select: string, limit: number) =>
     EvaluationModel.find({ ...base, eventId: { $in: liveIds }, status: "in_progress" })
             .select(select)

@@ -14,8 +14,6 @@ const item = (patch: Partial<EventResultItemDto>): EventResultItemDto => ({
   projectId: "p",
   projectName: "P",
   projectImage: null,
-  rank: null,
-  tied: false,
   finalPercentage: null,
   displayScore: null,
   displayMaxScore: 10,
@@ -31,13 +29,13 @@ const item = (patch: Partial<EventResultItemDto>): EventResultItemDto => ({
 });
 
 const items = [
-  item({ projectId: "a", projectName: "Atlas", rank: 2, displayScore: 8 }),
-  item({ projectId: "b", projectName: "Brisa", rank: 1, displayScore: 9.5, revised: true }),
-  item({ projectId: "c", projectName: "Cais", rank: 3, displayScore: 7, outlierCount: 1 }),
-  item({ projectId: "d", projectName: "Duna", rank: 4, displayScore: 6 }),
+  item({ projectId: "a", projectName: "Atlas", finalPercentage: 80, displayScore: 8 }),
+  item({ projectId: "b", projectName: "Brisa", finalPercentage: 95, displayScore: 9.5, revised: true }),
+  item({ projectId: "c", projectName: "Cais", finalPercentage: 70, displayScore: 7, outlierCount: 1 }),
+  item({ projectId: "d", projectName: "Duna", finalPercentage: 60, displayScore: 6 }),
   item({ projectId: "e", projectName: "Eco" }),
 ];
-const results = { items, summary: { totalProjects: 5, rankedCount: 4, unrankedCount: 1, revisedCount: 1 }, resultsPublishedAt: null };
+const results = { items, summary: { totalProjects: 5, gradedCount: 4, ungradedCount: 1, revisedCount: 1 }, resultsPublishedAt: null };
 
 describe("resolveResultVisibility", () => {
   it("gestão vê tudo; demais só depois da divulgação", () => {
@@ -48,17 +46,17 @@ describe("resolveResultVisibility", () => {
 });
 
 describe("summarizePostEventResult", () => {
-  it("média dos projetos com nota e pódio até a 3ª posição", () => {
+  it("média dos projetos com nota, sem pódio", () => {
     const summary = summarizePostEventResult(results, "full");
     expect(summary.average).toBe(7.63);
-    expect(summary.podium.map((p) => p.projectId)).toEqual(["b", "a", "c"]);
+    expect(summary).not.toHaveProperty("podium");
   });
 
-  it("hidden não expõe nota nem pódio", () => {
+  it("hidden não expõe nota", () => {
     const summary = summarizePostEventResult(results, "hidden");
     expect(summary.average).toBeNull();
-    expect(summary.podium).toEqual([]);
-    expect(summary.rankedCount).toBe(4);
+    expect(summary.distribution).toEqual([]);
+    expect(summary.gradedCount).toBe(4);
   });
 });
 
@@ -80,7 +78,8 @@ describe("buildPostEventProjectRows", () => {
 
   it("sem acesso ao resultado: só cobertura", () => {
     const row = buildPostEventProjectRows(items, statusRows, false).find((r) => r.projectId === "b");
-    expect(row).toMatchObject({ score: null, rank: null, flags: [], coverage: "partial" });
+    expect(row).toMatchObject({ score: null, flags: [], coverage: "partial" });
+    expect(row).not.toHaveProperty("rank");
   });
 
   it("grupo não compareceu é avaliação realizada: não deixa a cobertura parcial", () => {
@@ -108,20 +107,16 @@ describe("pagePostEventProjects", () => {
     expect(pagePostEventProjects(rows, { coverage: "none", page: 2, pageSize: 3 }, true).items).toHaveLength(1);
   });
 
-  it("ordena por colocação nos dois sentidos com sem-nota no fim; sem visão cai pra nome", () => {
+  it("padrão por nome; gestão ordena por nota nos dois sentidos com sem-nota no fim; sem visão cai pra nome", () => {
     const rows = buildPostEventProjectRows(items, [], true);
-    const ranks = (sort: "rank" | "rankDesc") =>
-      pagePostEventProjects(rows, { sort, page: 1, pageSize: 10 }, true).items.map((r) => r.rank);
-    const asc = ranks("rank");
-    const desc = ranks("rankDesc");
-    expect(asc.at(-1)).toBeNull();
-    expect(desc.at(-1)).toBeNull();
-    const ranked = asc.filter((r): r is number => r != null);
-    expect(ranked).toEqual([...ranked].sort((x, y) => x - y));
-    expect(desc.filter((r) => r != null)).toEqual([...ranked].reverse());
+    const ids = (sort?: "gradeDesc" | "gradeAsc") =>
+      pagePostEventProjects(rows, { sort, page: 1, pageSize: 10 }, true).items.map((r) => r.projectId);
+    expect(ids()).toEqual(["a", "b", "c", "d", "e"]);
+    expect(ids("gradeDesc")).toEqual(["b", "a", "c", "d", "e"]);
+    expect(ids("gradeAsc")).toEqual(["d", "c", "a", "b", "e"]);
 
     const hidden = buildPostEventProjectRows(items, [], false);
-    const names = pagePostEventProjects(hidden, { sort: "rank", page: 1, pageSize: 10 }, false).items.map((r) => r.projectName);
+    const names = pagePostEventProjects(hidden, { sort: "gradeDesc", page: 1, pageSize: 10 }, false).items.map((r) => r.projectName);
     expect(names).toEqual([...names].sort((x, y) => x.localeCompare(y, "pt-BR")));
   });
 });

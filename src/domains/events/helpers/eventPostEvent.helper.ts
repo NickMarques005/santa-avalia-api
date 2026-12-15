@@ -14,7 +14,6 @@ import {
   PostEventResultVisibility,
 } from "../dtos/eventPostEvent.dto";
 
-const PODIUM_LAST_RANK = 3;
 const DEFAULT_MAX_SCORE = 10;
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -78,18 +77,18 @@ export const summarizePostEventResult = (
   visibility: PostEventResultVisibility,
 ): PostEventResultSummary => {
   const scored = results.items.filter(
-    (item): item is EventResultItemDto & { rank: number; displayScore: number } =>
-      item.rank !== null && typeof item.displayScore === "number",
+    (item): item is EventResultItemDto & { displayScore: number } =>
+      item.finalPercentage !== null && typeof item.displayScore === "number",
   );
   const maxScore = scored[0]?.displayMaxScore ?? results.items[0]?.displayMaxScore ?? DEFAULT_MAX_SCORE;
   const base = {
     visibility,
     publishedAt: results.resultsPublishedAt,
     maxScore,
-    rankedCount: results.summary.rankedCount,
+    gradedCount: results.summary.gradedCount,
     totalProjects: results.summary.totalProjects,
   };
-  if (visibility === "hidden") return { ...base, average: null, podium: [], distribution: [] };
+  if (visibility === "hidden") return { ...base, average: null, distribution: [] };
 
   return {
     ...base,
@@ -98,17 +97,6 @@ export const summarizePostEventResult = (
       maxScore,
     ),
     average: scored.length > 0 ? round2(scored.reduce((sum, item) => sum + item.displayScore, 0) / scored.length) : null,
-    podium: scored
-      .filter((item) => item.rank <= PODIUM_LAST_RANK)
-      .sort((a, b) => a.rank - b.rank || a.projectName.localeCompare(b.projectName, "pt-BR"))
-      .map((item) => ({
-        projectId: item.projectId,
-        projectName: item.projectName,
-        projectImage: item.projectImage,
-        rank: item.rank,
-        tied: item.tied,
-        score: round2(item.displayScore),
-      })),
   };
 };
 
@@ -125,11 +113,11 @@ const flagsOf = (item: EventResultItemDto): PostEventProjectFlag[] => {
   const flags: PostEventProjectFlag[] = [];
   if (item.revised) flags.push("revised");
   if (item.outlierCount > 0) flags.push("outlier");
-  if (item.rank === null) flags.push("unrated");
+  if (item.finalPercentage === null) flags.push("unrated");
   return flags;
 };
 
-/** Uma linha por projeto rankeável; nota e sinalizações só para quem vê o resultado consolidado. Ordem: nome. */
+/** Uma linha por projeto do resultado; nota e sinalizações só para quem vê o resultado consolidado. Ordem: nome. */
 export const buildPostEventProjectRows = (
   items: EventResultItemDto[],
   statusRows: ProjectStatusCountRow[],
@@ -156,8 +144,6 @@ export const buildPostEventProjectRows = (
         coverage: resolveProjectCoverage(completed, total),
         score: canViewResults && item.displayScore !== null ? round2(item.displayScore) : null,
         maxScore: item.displayMaxScore,
-        rank: canViewResults ? item.rank : null,
-        tied: canViewResults && item.tied,
         flags: canViewResults ? flagsOf(item) : [],
       };
     })
@@ -182,14 +168,14 @@ export const pagePostEventProjects = (
   const filtered = rows.filter(
     (row) => (!term || normalize(row.projectName).includes(term)) && (!query.coverage || row.coverage === query.coverage),
   );
-  // Sem visão do resultado não há nota/colocação: ordena só por nome.
-  const sort = canViewResults ? (query.sort ?? "rank") : query.sort === "nameDesc" ? "nameDesc" : "nameAsc";
+  // Ordenar por nota é ferramenta da gestão (sem posição); sem visão do resultado, só por nome.
+  const sort = canViewResults ? (query.sort ?? "nameAsc") : query.sort === "nameDesc" ? "nameDesc" : "nameAsc";
   const byName = (a: PostEventProjectRow, b: PostEventProjectRow) => a.projectName.localeCompare(b.projectName, "pt-BR");
   filtered.sort((a, b) => {
     if (sort === "nameAsc") return byName(a, b);
     if (sort === "nameDesc") return byName(b, a);
-    if (a.rank == null || b.rank == null) return Number(a.rank == null) - Number(b.rank == null) || byName(a, b);
-    return (sort === "rank" ? a.rank - b.rank : b.rank - a.rank) || byName(a, b);
+    if (a.score == null || b.score == null) return Number(a.score == null) - Number(b.score == null) || byName(a, b);
+    return (sort === "gradeDesc" ? b.score - a.score : a.score - b.score) || byName(a, b);
   });
   const start = (query.page - 1) * query.pageSize;
 

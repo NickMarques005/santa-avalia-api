@@ -81,7 +81,7 @@ export const CHART_PART_TYPES = ["barChart", "columnChart", "scatterChart"] as c
 export const isChartPart = (part: ReportPart): boolean => (CHART_PART_TYPES as readonly string[]).includes(part.type);
 
 export interface ReportSection {
-    /** Id do bloco do catálogo (`project_ranking`…) ou `summary` para o conteúdo mandatório. */
+    /** Id do bloco do catálogo (`project_grades`…) ou `summary` para o conteúdo mandatório. */
     id: string;
     title: string;
     /** Nome da aba no XLSX (≤ 31 caracteres); sem ele a aba usa o título da seção. */

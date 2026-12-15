@@ -12,7 +12,7 @@
  *    ≥ 3 avaliações concluídas (com 2 sempre destoariam entre si); a descartada continua listada (pode ser restaurada);
  *  - projeto: formulários com nota somados por `relativeWeight` RENORMALIZADO entre os que têm nota (peso ausente = 0 se
  *    algum formulário do projeto tem peso; ninguém com peso ⇒ partes iguais);
- *  - ranking: maior percentual primeiro; EMPATE = mesma posição ("1, 1, 3") — não inventamos critério de desempate.
+ *  - não existe posição: a gestão pode ordenar por nota (`sortResultsByGrade`); quem destaca projetos é a premiação.
  */
 import { DEFAULT_MAX_SCORE, roundGrade } from "../scoring/gradeMode.helper";
 
@@ -218,43 +218,22 @@ export const consolidateProject = (forms: FormScoreInput[], eventDisplayMaxScore
     };
 };
 
-export interface RankableResult {
+export interface GradedResult {
     projectId: string;
     finalPercentage: number | null;
     name?: string | null;
 }
 
-export interface RankedResult<T extends RankableResult> {
-    item: T;
-    /** `null` = projeto sem nota (fora do ranking). */
-    rank: number | null;
-    /** Há outro projeto com a MESMA nota (mesma posição). */
-    tied: boolean;
-}
-
 const compareNames = (a?: string | null, b?: string | null): number => (a ?? "").localeCompare(b ?? "", "pt-BR", { sensitivity: "base" });
 
-/** Ranking por competição ("1, 1, 3"): com nota primeiro (maior→menor, empate por nome só para ordem estável), sem nota por último. */
-export const rankResults = <T extends RankableResult>(items: T[]): RankedResult<T>[] => {
-    const scored = items.filter((item) => isNumber(item.finalPercentage));
-    const unscored = items.filter((item) => !isNumber(item.finalPercentage));
-
-    scored.sort((a, b) => (b.finalPercentage as number) - (a.finalPercentage as number) || compareNames(a.name, b.name));
-    unscored.sort((a, b) => compareNames(a.name, b.name));
-
-    const countByScore = new Map<number, number>();
-    for (const item of scored) countByScore.set(item.finalPercentage as number, (countByScore.get(item.finalPercentage as number) ?? 0) + 1);
-
-    const ranked: RankedResult<T>[] = [];
-    let previousScore: number | null = null;
-    let previousRank = 0;
-    scored.forEach((item, index) => {
-        const score = item.finalPercentage as number;
-        const rank = score === previousScore ? previousRank : index + 1;
-        previousScore = score;
-        previousRank = rank;
-        ranked.push({ item, rank, tied: (countByScore.get(score) ?? 0) > 1 });
-    });
-    for (const item of unscored) ranked.push({ item, rank: null, tied: false });
-    return ranked;
+/**
+ * Ordem por nota para a GESTÃO (maior → menor, empate por nome só para a ordem ser estável), sem nota no fim em ordem
+ * alfabética. Não existe posição: quem destaca projetos é a premiação.
+ */
+export const sortResultsByGrade = <T extends GradedResult>(items: T[]): T[] => {
+    const graded = items.filter((item) => isNumber(item.finalPercentage));
+    const ungraded = items.filter((item) => !isNumber(item.finalPercentage));
+    graded.sort((a, b) => (b.finalPercentage as number) - (a.finalPercentage as number) || compareNames(a.name, b.name));
+    ungraded.sort((a, b) => compareNames(a.name, b.name));
+    return [...graded, ...ungraded];
 };

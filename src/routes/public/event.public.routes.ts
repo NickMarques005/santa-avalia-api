@@ -29,5 +29,6 @@ eventPublicRouter.get("/:slug", publicEventController.getEvent);
 eventPublicRouter.get("/:slug/disciplines", publicEventController.listDisciplines);
 eventPublicRouter.get("/:slug/collaborators", publicEventController.listCollaborators);
 eventPublicRouter.get("/:slug/projects", publicProjectController.listEventProjects);
+eventPublicRouter.get("/:slug/awards", publicProjectController.listEventAwards);
 
 export default eventPublicRouter;

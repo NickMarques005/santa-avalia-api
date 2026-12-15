@@ -82,9 +82,6 @@ describe("toEvaluatorProjectResult", () => {
     displayScore: 8.25,
     displayMaxScore: 10,
     evaluationsCount: 3,
-    rank: 2,
-    tied: false,
-    rankedCount: 10,
     computedAt: "2026-10-10T12:00:00.000Z",
     revised: true,
     revision: 2,
@@ -106,10 +103,11 @@ describe("toEvaluatorProjectResult", () => {
     ],
   } as never;
 
-  it("mantém nota, posição e nota por formulário", () => {
+  it("mantém nota e nota por formulário (sem posição)", () => {
     const view = toEvaluatorProjectResult(full);
 
-    expect(view).toMatchObject({ projectId: "p1", displayScore: 8.25, rank: 2, rankedCount: 10, status: "final" });
+    expect(view).toMatchObject({ projectId: "p1", displayScore: 8.25, status: "final" });
+    expect(view).not.toHaveProperty("rank");
     expect(view.perFormScores).toEqual([
       { formAssignmentId: "fa1", formId: "f1", formTitle: "Critérios", maxScore: 10, percentage: 82.5, score: 8.25, evaluationsCount: 3 },
     ]);

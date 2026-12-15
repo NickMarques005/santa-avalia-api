@@ -11,7 +11,8 @@ import type { IPresentationSettings } from "@domains/presentations/models/presen
  *    apresentação (form sem nota sai e os pesos dos demais se renormalizam; sem peso definido = peso 0; se nenhum
  *    form com nota tem peso, volta à média simples);
  *  - formulário sem nota (modo "sem nota") ou sem nenhuma avaliação enviada não entra na média;
- *  - empate = mesma posição no ranking; projeto sem nota fica no fim, sem posição;
+ *  - não há posição/ranking: a lista sai em ordem alfabética; a gestão pode ordenar por nota
+ *    (`sortPresentationProjectsByGrade`) e destaca projetos pela premiação;
  *  - "não compareceu" não conta como avaliação esperada; projeto em que todas foram "não compareceu" = `noShow`.
  */
 
@@ -42,8 +43,6 @@ export interface ProjectResult {
   name: string;
   /** 0–maxGrade, 2 casas; null = sem nota. */
   grade: number | null;
-  /** 1 = melhor; null = sem nota. */
-  position: number | null;
   submittedCount: number;
   totalCount: number;
   forms: ProjectFormResult[];
@@ -107,7 +106,6 @@ export const computePresentationResults = (
       projectId: project.id,
       name: project.name,
       grade: projectGrade(forms, formWeights),
-      position: null as number | null,
       submittedCount: forms.reduce((sum, f) => sum + f.submittedCount, 0),
       totalCount,
       forms,
@@ -115,22 +113,22 @@ export const computePresentationResults = (
     };
   });
 
-  const ranked = [...results].sort((a, b) => {
-    // Sem nota: quem já teve avaliação enviada (só respostas) vem antes de quem não recebeu nenhuma.
+  return results.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+};
+
+/**
+ * Ordem por nota (ferramenta da GESTÃO, sem posição): maior → menor; sem nota no fim, quem já teve avaliação enviada
+ * (só respostas) antes de quem não recebeu nenhuma.
+ */
+export const sortPresentationProjectsByGrade = <T extends { name: string; grade: number | null; submittedCount: number }>(
+  projects: T[],
+): T[] =>
+  [...projects].sort((a, b) => {
     if (a.grade === null && b.grade === null) return b.submittedCount - a.submittedCount || a.name.localeCompare(b.name, "pt-BR");
     if (a.grade === null) return 1;
     if (b.grade === null) return -1;
     return b.grade - a.grade || a.name.localeCompare(b.name, "pt-BR");
   });
-
-  // Ranking "de competição": empatados dividem a posição e a seguinte pula (1, 1, 3).
-  ranked.forEach((result, index) => {
-    if (result.grade === null) return;
-    const previous = ranked[index - 1];
-    result.position = previous && previous.grade === result.grade ? previous.position : index + 1;
-  });
-  return ranked;
-};
 
 /** Pesos por formulário definidos na apresentação (`null` = sem pesos: média simples). */
 export const formWeightsOf = (settings: IPresentationSettings | null | undefined): Map<string, number> | null => {
@@ -147,13 +145,13 @@ export const situationOf = (grade: number | null, passingGrade: number | null): 
   return passed === null ? "Sem nota" : passed ? "Aprovado" : "Reprovado";
 };
 
-/** Por que o projeto ficou fora do ranking (null = está no ranking). */
-export const outOfRankingReason = (project: { grade: number | null; submittedCount: number }): string | null =>
+/** Por que o projeto ficou sem nota (null = tem nota). */
+export const ungradedReason = (project: { grade: number | null; submittedCount: number }): string | null =>
   project.grade !== null
     ? null
     : project.submittedCount > 0
-      ? "Fora do ranking: avaliações só de coleta (sem nota)"
-      : "Fora do ranking: nenhuma avaliação enviada";
+      ? "Sem nota: avaliações só de coleta"
+      : "Sem nota: nenhuma avaliação enviada";
 
 /** Observação de um formulário na conta do projeto ("" = entra normalmente). */
 export const formNoteOf = (form: { formId: string; grade: number | null; submittedCount: number }, weights: Map<string, number> | null): string => {

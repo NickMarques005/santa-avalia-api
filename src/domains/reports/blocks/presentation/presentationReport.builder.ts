@@ -11,10 +11,9 @@ import {
     disciplineBreakdownBlock,
     evaluationsListBlock,
     evaluatorParticipationBlock,
-    projectRankingBlock,
-    rankingTable,
+    projectGradesBlock,
     scoreDistributionBlock,
-    topNBlock,
+    awardsBlock,
     unevaluatedProjectsBlock,
 } from "../shared/projectsScope.blocks";
 import {
@@ -25,16 +24,17 @@ import {
     formGradeRows,
     scaleSuffix,
     situationExtension,
-    toRankingRows,
+    toGradeRows,
 } from "./presentationBlocks.shared";
 import { EvaluationTimeData, NO_EVALUATION_TIME, overviewEvaluationTimeBlock } from "../shared/evaluationTime.blocks";
+import type { AwardDto } from "@domains/awards/services/award.service";
 
 
 export interface PresentationReportInput {
     presentationName: string;
     finishedAt: string | null;
     scale: PresentationScale;
-    /** Resultado oficial, na ordem do ranking (sem nota no fim). */
+    /** Resultado oficial (o mesmo da aba Resultados). */
     projects: PresentationProjectResult[];
     disciplines: DisciplineRef[];
     filterDiscipline: DisciplineRef | null;
@@ -44,7 +44,8 @@ export interface PresentationReportInput {
     evaluationRows: EvaluationCountRow[];
     /** Nomes sempre visíveis: a apresentação não tem anonimato. */
     evaluatorNames: Map<string, string | null>;
-    topN: number;
+    /** Premiações da apresentação com os vencedores resolvidos. */
+    awards: AwardDto[];
     /** Só é carregado quando o bloco `evaluation_time` foi pedido. */
     time?: EvaluationTimeData;
     /** Só é carregado quando `criteria_comparison` foi pedido. */
@@ -53,7 +54,7 @@ export interface PresentationReportInput {
 
 export const buildPresentationReportSections = (input: PresentationReportInput, requested: string[] | undefined): ReportSection[] => {
     const { scale } = input;
-    const rows = toRankingRows(input.projects, scale, input.filterDiscipline?.id ?? null);
+    const rows = toGradeRows(input.projects, scale, input.filterDiscipline?.id ?? null);
     const scopeIds = new Set(rows.map((row) => row.projectId));
     const scoped = input.projects.filter((project) => scopeIds.has(project.projectId));
     const graded = rows.filter((row) => row.finalPercentage !== null);
@@ -68,8 +69,8 @@ export const buildPresentationReportSections = (input: PresentationReportInput, 
         perFormScoresByProject: new Map(input.projects.map((project) => [project.projectId, project.forms.map((form) => ({ formId: form.formId, score: form.grade }))])),
         formTitles,
     };
-    // O ranking mostra só quem tem nota (mesmo universo da aba Resultados); "sem avaliação" e disciplinas olham todos.
-    const rankingView: ScopeView = { ...view, rows: graded };
+    // A tabela de notas mostra só quem tem nota; "sem avaliação" e disciplinas olham todos.
+    const gradedView: ScopeView = { ...view, rows: graded };
     const extension = situationExtension(scale);
 
     const summaryStats = summarizeScores(rows);
@@ -104,7 +105,8 @@ export const buildPresentationReportSections = (input: PresentationReportInput, 
     };
 
     const builders: Record<string, BlockBuilder> = {
-        project_ranking: (definition) => projectRankingBlock(definition, rankingView, extension),
+        project_grades: (definition) => projectGradesBlock(definition, gradedView, extension),
+        awards: (definition) => awardsBlock(definition, view, input.awards),
 
         form_grades: (definition) => {
             const withForms = scoped.filter((project) => project.forms.length > 0);
@@ -155,13 +157,11 @@ export const buildPresentationReportSections = (input: PresentationReportInput, 
                 {
                     type: "table",
                     columns: [
-                        { key: "rank", label: "Posição", kind: "integer", align: "center", weight: 0.7 },
                         { key: "project", label: "Projeto", weight: 3 },
                         { key: "score", label: `Nota ${scaleSuffix(scale)}`, kind: "score", align: "right" },
                         { key: "gap", label: "Falta para o corte", kind: "score", align: "right" },
                     ],
                     rows: below.map((row) => ({
-                        rank: row.rank,
                         project: row.name,
                         score: row.displayScore,
                         gap: Math.round(((scale.passingGrade as number) - (row.displayScore as number)) * 100) / 100,
@@ -171,7 +171,6 @@ export const buildPresentationReportSections = (input: PresentationReportInput, 
             return { id: definition.id, title: definition.label, parts };
         },
 
-        top_n_highlight: (definition) => topNBlock(definition, graded, input.topN, rankingTable(rankingView, extension)),
 
         criteria_comparison: (definition) => criteriaComparisonBlock(definition, rows, input.criteriaForms ?? []),
     };

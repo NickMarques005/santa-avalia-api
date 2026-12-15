@@ -11,6 +11,7 @@ export type ErrorCode =
   | "EVENT_ARCHIVED"
   | "ACCOUNT_INACTIVE"
   | "AWAITING_APPROVAL"
+  | "INSTITUTIONAL_EMAIL_REQUIRED"
   | "VALIDATION_ERROR";
 
 export interface HandleErrorOptions {

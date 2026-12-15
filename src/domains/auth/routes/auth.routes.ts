@@ -10,8 +10,13 @@ import {
 } from "../controllers";
 import { requireActiveAccountMiddleware } from "@middlewares/requireActiveAccount.middleware";
 import { authRateLimitMiddleware, apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
+import { publicCacheMiddleware } from "@middlewares/publicCache.middleware";
+import { accessPolicyController } from "@domains/accessPolicy/controllers/accessPolicy.controller";
 
 const authRouter = Router();
+
+/** Regras de acesso públicas (domínios institucionais + cargos que exigem), para as telas de login/cadastro */
+authRouter.get("/access-policy", authRateLimitMiddleware, publicCacheMiddleware, accessPolicyController.getPublic);
 
 /** Cadastro e Verificação (AUTH — pré-login, chave = IP) */
 authRouter.post("/sign-up", authRateLimitMiddleware, signUpController.signUp);

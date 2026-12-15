@@ -49,6 +49,8 @@ export interface IPresentation {
   projectIds: Types.ObjectId[];
   startedAt?: Date | null;
   finishedAt?: Date | null;
+  /** Premiação divulgada aos participantes; `null` = só a gestão vê. */
+  awardsPublishedAt?: Date | null;
   settings?: IPresentationSettings;
   currentProjectId?: Types.ObjectId | null;
   presentedProjectIds?: Types.ObjectId[];

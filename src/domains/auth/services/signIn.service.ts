@@ -12,10 +12,8 @@ import {
 } from "@utils/errors";
 import { handleFirebaseError } from "@utils/handlers/response/errors/firebaseErrorHandler";
 import { sessionCookieDuration } from "@utils/cookies/cookieDuration";
-import {
-  canSignInWithEmail,
-  checkUserRole,
-} from "@utils/user/verifyRole";
+import { checkUserRole } from "@utils/user/verifyRole";
+import { accessPolicyService } from "@domains/accessPolicy/services/accessPolicy.service";
 
 import { UserRoleType } from "@app-types/user/role.types";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
@@ -31,14 +29,7 @@ export const signInService = {
     const user = await userRepository.findUserByEmail(email);
     if (!user) throw new NotFoundError("E-mail não encontrado.");
 
-    const requireInstitutionalLogin =
-      process.env.REQUIRE_INSTITUTIONAL_LOGIN === "true";
-
-    if (requireInstitutionalLogin && !canSignInWithEmail(user.email, user.role)) {
-      throw new UnauthorizedError(
-        "Esta conta não possui permissão para acessar o sistema. Apenas e-mails institucionais podem entrar com esse cargo.",
-      );
-    }
+    await accessPolicyService.assertCanSignIn(user.email, user.role);
 
     if (!(await checkUserRole(user, chosenRole)))
       throw new UnauthorizedError(

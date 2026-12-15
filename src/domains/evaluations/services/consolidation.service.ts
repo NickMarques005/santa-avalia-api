@@ -16,7 +16,7 @@ import {
 import {
     consolidateAssignment,
     consolidateProject,
-    rankResults,
+    sortResultsByGrade,
     type AssignmentConsolidation,
     type ConsolidationEvaluationInput,
     type ProjectConsolidation,
@@ -327,7 +327,7 @@ export const getEventResultsService = async (eventId: string): Promise<EventResu
     const known = new Set(existing.map((row) => String(row.projectId)));
     const toRecompute = new Map<string, Date | null>();
     for (const ref of stale) toRecompute.set(ref.projectId, ref.staleAt);
-    // Gravado em outra escala (configuração trocada, formulário com escala nova): recalcula para o ranking ficar numa só.
+    // Gravado em outra escala (configuração trocada, formulário com escala nova): recalcula para as notas ficarem numa só.
     for (const row of existing) {
         const projectId = String(row.projectId);
         if (row.displayMaxScore !== event.displayMaxScore && !toRecompute.has(projectId)) toRecompute.set(projectId, null);
@@ -341,7 +341,7 @@ export const getEventResultsService = async (eventId: string): Promise<EventResu
     ]);
     const byProject = new Map(rows.map((row) => [String(row.projectId), row]));
 
-    const ranked = rankResults(
+    const sorted = sortResultsByGrade(
         projects.map((project) => ({
             projectId: project.id,
             name: project.name,
@@ -350,14 +350,12 @@ export const getEventResultsService = async (eventId: string): Promise<EventResu
         })),
     );
 
-    const items: EventResultItemDto[] = ranked.map(({ item, rank, tied }) => {
+    const items: EventResultItemDto[] = sorted.map((item) => {
         const row = byProject.get(item.projectId);
         return {
             projectId: item.projectId,
             projectName: item.name ?? "",
             projectImage: item.image,
-            rank,
-            tied,
             finalPercentage: row?.finalPercentage ?? null,
             displayScore: row?.displayScore ?? null,
             displayMaxScore: row?.displayMaxScore ?? DEFAULT_MAX_SCORE,
@@ -368,7 +366,7 @@ export const getEventResultsService = async (eventId: string): Promise<EventResu
             ...toRevisionDto(row),
         };
     });
-    const rankedCount = items.filter((item) => item.rank !== null).length;
+    const gradedCount = items.filter((item) => item.finalPercentage !== null).length;
 
     return {
         eventId,
@@ -378,8 +376,8 @@ export const getEventResultsService = async (eventId: string): Promise<EventResu
         method: event.method,
         summary: {
             totalProjects: items.length,
-            rankedCount,
-            unrankedCount: items.length - rankedCount,
+            gradedCount,
+            ungradedCount: items.length - gradedCount,
             revisedCount: items.filter((item) => item.revised).length,
         },
         items,
@@ -393,13 +391,8 @@ export const getProjectResultService = async (eventId: string, projectId: string
 
     const result = await ensureFreshResult(event, projectId);
 
-    const [rows, forms] = await Promise.all([
-        Repo.findProjectResultsByEvent(eventId),
-        Repo.findFormsForConsolidation(Array.from(new Set(result.perFormScores.map((score) => String(score.formId))))),
-    ]);
+    const forms = await Repo.findFormsForConsolidation(Array.from(new Set(result.perFormScores.map((score) => String(score.formId)))));
     const formTitles = new Map(forms.map((form) => [String(form._id), form.title ?? null]));
-    const ranking = rankResults(rows.map((row) => ({ projectId: String(row.projectId), finalPercentage: row.finalPercentage ?? null })));
-    const position = ranking.find((entry) => entry.item.projectId === projectId);
 
     return {
         projectId,
@@ -410,9 +403,6 @@ export const getProjectResultService = async (eventId: string, projectId: string
         displayScore: result.displayScore,
         displayMaxScore: result.displayMaxScore,
         evaluationsCount: result.evaluationsCount,
-        rank: position?.rank ?? null,
-        tied: position?.tied ?? false,
-        rankedCount: ranking.filter((entry) => entry.rank !== null).length,
         perFormScores: result.perFormScores.map((score) => ({
             formAssignmentId: String(score.formAssignmentId),
             formId: String(score.formId),

@@ -97,17 +97,13 @@ export interface ProjectResultDto extends ResultRevisionDto {
     displayScore: number | null;
     displayMaxScore: number;
     evaluationsCount: number;
-    /** `null` = sem nota (fora do ranking). */
-    rank: number | null;
-    tied: boolean;
-    rankedCount: number;
     perFormScores: ProjectResultFormScoreDto[];
     computedAt: string | null;
 }
 
 /**
  * O que o AVALIADOR vê do resultado de um projeto que avaliou (`evaluation.resultsVisibleToEvaluators`, evento
- * terminado): nota, posição e nota por formulário — sem pesos, descartes, outliers nem revisão (internos da organização).
+ * terminado): nota e nota por formulário — sem pesos, descartes, outliers nem revisão (internos da organização).
  */
 export type EvaluatorProjectResultDto = Omit<ProjectResultDto, keyof ResultRevisionDto | "perFormScores"> & {
     perFormScores: Omit<ProjectResultFormScoreDto, "relativeWeight" | "discardedCount" | "outlierEvaluationIds">[];
@@ -117,8 +113,6 @@ export interface EventResultItemDto extends ResultRevisionDto {
     projectId: string;
     projectName: string;
     projectImage: string | null;
-    rank: number | null;
-    tied: boolean;
     finalPercentage: number | null;
     displayScore: number | null;
     displayMaxScore: number;
@@ -140,6 +134,7 @@ export interface EventResultsDto {
     /** Quando o organizador liberou os resultados ao público/participantes; `null` = não publicados. */
     resultsPublishedAt: string | null;
     method: ConsolidationMethod;
-    summary: { totalProjects: number; rankedCount: number; unrankedCount: number; revisedCount: number };
+    /** `gradedCount` = projetos com nota; `ungradedCount` = sem nota. */
+    summary: { totalProjects: number; gradedCount: number; ungradedCount: number; revisedCount: number };
     items: EventResultItemDto[];
 }

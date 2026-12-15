@@ -3,7 +3,7 @@ import { computePresentationResults } from "@domains/presentations/helpers/prese
 import type { ReportPart, ReportSection } from "../../documents/reportDocument.types";
 import { PresentationReportInput, buildPresentationReportSections } from "./presentationReport.builder";
 import { buildPresentationProjectReportSections, PresentationProjectReportInput } from "./presentationProjectReport.builder";
-import { PresentationProjectResult, PresentationScale, formGradeRows, toRankingRows } from "./presentationBlocks.shared";
+import { PresentationProjectResult, PresentationScale, formGradeRows, toGradeRows } from "./presentationBlocks.shared";
 
 const scale: PresentationScale = { maxGrade: 10, passingGrade: 6, weights: null };
 
@@ -51,7 +51,7 @@ const generalInput = (over: Partial<PresentationReportInput> = {}): Presentation
         ["u1", "Ana"],
         ["u2", "Bia"],
     ]),
-    topN: 2,
+    awards: [],
     ...over,
 });
 
@@ -60,31 +60,32 @@ const noteText = (target: ReportSection | undefined) => target?.parts.map((part)
 const table = (target: ReportSection | undefined) => target?.parts.find((part): part is Extract<ReportPart, { type: "table" }> => part.type === "table");
 
 describe("relatório geral da apresentação", () => {
-    it("ranking = posição e nota OFICIAIS (paridade com Resultados), só quem tem nota, com a situação pelo corte", () => {
+    it("notas = nota OFICIAL (paridade com Resultados), em ordem alfabética, só quem tem nota, com a situação pelo corte", () => {
         const sections = buildPresentationReportSections(generalInput(), undefined);
-        const ranking = table(section(sections, "project_ranking"));
-        expect(ranking?.rows.map((row) => [row.rank, row.project, row.score, row.situation])).toEqual([
-            [1, "Alfa", 8, "Aprovado"],
-            [1, "Beta", 8, "Aprovado"],
-            [3, "Gama", 5, "Reprovado"],
+        const grades = table(section(sections, "project_grades"));
+        expect(grades?.rows.map((row) => [row.project, row.score, row.situation])).toEqual([
+            ["Alfa", 8, "Aprovado"],
+            ["Beta", 8, "Aprovado"],
+            ["Gama", 5, "Reprovado"],
         ]);
-        expect(ranking?.columns.map((column) => column.label)).toContain("Situação (corte 6)");
+        expect(grades?.columns.map((column) => column.key)).not.toContain("rank");
+        expect(grades?.columns.map((column) => column.label)).toContain("Situação (corte 6)");
     });
 
     it("sem nota de corte: sem coluna de situação e a seção de atenção não se aplica", () => {
         const sections = buildPresentationReportSections(generalInput({ scale: { ...scale, passingGrade: null } }), undefined);
-        expect(table(section(sections, "project_ranking"))?.columns.some((column) => column.key === "situation")).toBe(false);
+        expect(table(section(sections, "project_grades"))?.columns.some((column) => column.key === "situation")).toBe(false);
         expect(noteText(section(sections, "attention_flag"))).toMatch(/nota de corte/);
     });
 
     it("atenção lista quem ficou abaixo do corte, com quanto falta", () => {
         const rows = table(section(buildPresentationReportSections(generalInput(), undefined), "attention_flag"))?.rows;
-        expect(rows).toEqual([{ rank: 3, project: "Gama", score: 5, gap: 1 }]);
+        expect(rows).toEqual([{ project: "Gama", score: 5, gap: 1 }]);
     });
 
     it("blocos na ordem do catálogo e só os pedidos", () => {
-        const ids = buildPresentationReportSections(generalInput(), ["criteria_comparison", "project_ranking"]).map((item) => item.id);
-        expect(ids).toEqual(["summary", "project_ranking", "criteria_comparison"]);
+        const ids = buildPresentationReportSections(generalInput(), ["criteria_comparison", "awards", "project_grades"]).map((item) => item.id);
+        expect(ids).toEqual(["summary", "project_grades", "awards", "criteria_comparison"]);
     });
 
     it("participação separa as avaliações pegas em vínculo aberto", () => {
@@ -93,14 +94,8 @@ describe("relatório geral da apresentação", () => {
         expect(participation?.rows.find((row) => row.evaluator === "Bia")?.open).toBe(1);
     });
 
-    it("filtro de disciplina recalcula a posição dentro do escopo", () => {
-        const rows = toRankingRows(official(), scale, "d2");
-        expect(rows.map((row) => [row.name, row.rank])).toEqual([["Gama", 1]]);
-    });
-
-    it("top N usa a posição oficial: empate no corte entra junto", () => {
-        const top = section(buildPresentationReportSections(generalInput({ topN: 1 }), undefined), "top_n_highlight");
-        expect(table(top)?.rows.map((row) => row.project)).toEqual(["Alfa", "Beta"]);
+    it("filtro de disciplina recorta o escopo", () => {
+        expect(toGradeRows(official(), scale, "d2").map((row) => row.name)).toEqual(["Gama"]);
     });
 });
 
@@ -121,17 +116,18 @@ describe("relatório de projeto da apresentação", () => {
         project: official().find((project) => project.projectId === "p3") as PresentationProjectResult,
         memberNames: ["Caio"],
         disciplineNames: ["Química"],
-        rankedCount: 3,
+        awardNames: [],
         forms: { forms: [], anonymous: false, labelEvaluator: (id) => id, answersByEvaluation: new Map(), completedEvaluations: 1 },
         averages: [{ reference: "Toda a apresentação", averagePercent: 70, gradedProjects: 3 }],
         ...over,
     });
 
-    it("resumo traz posição oficial e situação; Situação compara com o corte", () => {
-        const sections = buildPresentationProjectReportSections(projectInput(), undefined);
+    it("resumo traz premiações (sem posição) e situação; Situação compara com o corte", () => {
+        const sections = buildPresentationProjectReportSections(projectInput({ awardNames: ["Destaque"] }), undefined);
         const summary = section(sections, "summary")?.parts[0];
         const entries = summary?.type === "keyValue" ? summary.entries : [];
-        expect(entries.find((entry) => entry.label === "Posição na apresentação")?.value).toBe("3º de 3");
+        expect(entries.find((entry) => entry.label === "Premiações")?.value).toBe("Destaque");
+        expect(entries.some((entry) => /Posição/.test(entry.label))).toBe(false);
         expect(entries.find((entry) => entry.label === "Situação")?.value).toBe("Reprovado");
 
         const situation = section(sections, "attention_flag")?.parts[0];

@@ -166,6 +166,8 @@ export interface GoogleFormExportPlan {
   documentTitle: string;
   requests: GoogleFormsBatchUpdateRequest[];
   warnings: string[];
+  /** URL pública do banner do app, se houver — mesmo quando ele não entra no form. */
+  bannerUrl?: string;
 }
 
 /** Resultado por form de um lote de importação-como-rascunho (nunca aborta o lote inteiro). */
@@ -187,5 +189,7 @@ export interface GoogleFormExportResult {
   editUri?: string;
   responderUri?: string;
   warnings?: string[];
+  /** Banner do app pra o usuário baixar e pôr como cabeçalho (a API não permite). */
+  bannerUrl?: string;
   error?: string;
 }

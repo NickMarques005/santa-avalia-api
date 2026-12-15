@@ -9,20 +9,12 @@ import { EvaluationStatus } from "@domains/evaluations/models/evaluation.model.t
 
 /**
  * O que o usuário pode ver do resultado:
- * - `full`: gestão (`canManageEvaluations`) — nota e pódio antes e depois da divulgação;
- * - `published`: demais membros depois da divulgação — nota média e pódio;
+ * - `full`: gestão (`canManageEvaluations`) — notas antes e depois da divulgação;
+ * - `published`: demais membros depois da divulgação — nota média (a premiação vem de `GET /events/:id/awards`);
  * - `hidden`: demais membros antes da divulgação.
  */
 export type PostEventResultVisibility = "full" | "published" | "hidden";
 
-export interface PostEventPodiumItem {
-  projectId: string;
-  projectName: string;
-  projectImage: string | null;
-  rank: number;
-  tied: boolean;
-  score: number;
-}
 
 export interface PostEventResultSummary {
   visibility: PostEventResultVisibility;
@@ -30,10 +22,9 @@ export interface PostEventResultSummary {
   /** Média das notas dos projetos com nota; `null` sem nenhuma ou com `hidden`. */
   average: number | null;
   maxScore: number;
-  rankedCount: number;
+  /** Projetos com nota. */
+  gradedCount: number;
   totalProjects: number;
-  /** Até 3 projetos (posições 1–3, empates inclusos); vazio com `hidden`. */
-  podium: PostEventPodiumItem[];
   /**
    * Quantos projetos com nota caem em cada faixa de `maxScore / SCORE_BUCKETS` (a última inclui a nota máxima);
    * vazio com `hidden` ou sem nenhuma nota. Alimenta o mini gráfico da nota média.
@@ -99,8 +90,8 @@ export interface PostEventOverview {
 export const POST_EVENT_PROJECT_COVERAGES = ["complete", "partial", "none"] as const;
 export type PostEventProjectCoverage = (typeof POST_EVENT_PROJECT_COVERAGES)[number];
 
-/** rank = 1º → último (maiores notas primeiro); rankDesc = último → 1º. Sem nota vai sempre pro fim. */
-export const POST_EVENT_PROJECT_SORTS = ["rank", "rankDesc", "nameAsc", "nameDesc"] as const;
+/** Por nota (só gestão) ou nome. Sem nota vai sempre pro fim. Não existe posição. */
+export const POST_EVENT_PROJECT_SORTS = ["nameAsc", "nameDesc", "gradeDesc", "gradeAsc"] as const;
 export type PostEventProjectSort = (typeof POST_EVENT_PROJECT_SORTS)[number];
 
 /** revised = nota mudou após o encerramento; outlier = avaliação fora da curva não descartada; unrated = sem nota. */
@@ -117,8 +108,6 @@ export interface PostEventProjectRow {
   /** `null` sem nota ou para quem não vê o resultado consolidado. */
   score: number | null;
   maxScore: number;
-  rank: number | null;
-  tied: boolean;
   /** Vazio para quem não vê o resultado consolidado. */
   flags: PostEventProjectFlag[];
 }

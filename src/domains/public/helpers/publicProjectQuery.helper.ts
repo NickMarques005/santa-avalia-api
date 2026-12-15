@@ -49,20 +49,12 @@ export function buildPublicProjectFilter({
   return filter;
 }
 
-/**
- * Notas (`gradeDesc/gradeAsc`) ordenam por `Project.totalGrade` (nota final denormalizada). O service só deixa chegar
- * aqui quando a lista é de UM evento com resultados publicados (`canSortPublicProjectsByGrade`); nos demais faz o
- * fallback para `dateDesc`. Sem nota (`null`) o MongoDB põe por último em `gradeDesc` e primeiro em `gradeAsc`.
- */
+/** Listas públicas nunca ordenam por nota: a ordem por nota é um ranking implícito. */
 export function mapPublicProjectSort(sort: PublicProjectSort): {
   sort: Record<string, 1 | -1>;
   useCollation: boolean;
 } {
   switch (sort) {
-    case "gradeDesc":
-      return { sort: { totalGrade: -1, name: 1, _id: 1 }, useCollation: true };
-    case "gradeAsc":
-      return { sort: { totalGrade: 1, name: 1, _id: 1 }, useCollation: true };
     case "dateAsc":
       return { sort: { createdAt: 1, _id: 1 }, useCollation: false };
     case "nameAsc":

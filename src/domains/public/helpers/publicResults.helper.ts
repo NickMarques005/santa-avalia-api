@@ -1,24 +1,27 @@
 import { isEventFinished } from "@app-types/features/event/event.structure.types";
-import { rankResults } from "@domains/evaluations/utils/consolidation/consolidation.helper";
+import type { AwardDto } from "@domains/awards/services/award.service";
 import type {
+  PublicAward,
+  PublicAwardProject,
   PublicEvaluationsAccess,
   PublicEvaluationsAccessState,
   PublicEvaluationsAudience,
   PublicProjectEvaluation,
-  PublicProjectRankingItem,
 } from "../dtos/publicProject.dto";
 
 /**
- * Gate e mapeamento dos RESULTADOS públicos (nota média, nº de avaliações, ranking, avaliações/feedback).
+ * Gate e mapeamento dos RESULTADOS públicos (nota média, nº de avaliações, premiação, avaliações/feedback).
  * Funções PURAS; as leituras ficam em `repositories/publicResults.repository.ts`.
  *
  * Regra de ouro: NENHUMA nota sai ao público enquanto o organizador não liberou os resultados (`isResultsPublic`).
- * Liberar = decisão explícita e reversível (`POST /events/:id/results/publish|unpublish`).
- *   - Notas agregadas (`avgGrade`, `evaluationsCount`, ranking): evento encerrado + congelado + publicado.
+ * Liberar = decisão explícita e reversível (`POST /events/:id/results/publish|unpublish`). Não existe ranking:
+ * projetos se destacam pela premiação, que sai sempre que os resultados estão publicados.
+ *   - Notas agregadas (`avgGrade`, `evaluationsCount`): publicado + `settings.evaluation.showGradesToPublic`
+ *     ("Mostrar a nota dos projetos ao divulgar", padrão desligado). O autor vê a nota do próprio projeto.
  *   - Avaliações individuais (`evaluations[]`): além disso, só com `settings.evaluation.feedbackVisibleToPublic`
  *     ("Avaliações públicas") OU para o AUTOR logado (e-mail verificado = e-mail de um integrante).
  *   - Gestão (organizador, `canManageEvaluations`, admin): vê nota + avaliações no detalhe do projeto assim que o
- *     resultado é final (evento terminado), como PRÉVIA enquanto não publicado. Ranking/listas seguem fechados.
+ *     resultado é final (evento terminado), como PRÉVIA enquanto não publicado. Listas seguem fechadas.
  *   - `settings.evaluation.anonymous` esconde o avaliador de público e autor; a gestão vê (já vê no live/pós-evento).
  *   - Comentário escondido pela gestão (`publicFeedbackHiddenAt`) só aparece para a gestão.
  */
@@ -28,22 +31,19 @@ export interface PublicResultsGateEvent {
   status?: string | null;
   resultsPublishedAt?: Date | string | null;
   rankFrozenAt?: Date | string | null;
+  evaluation?: { showGradesToPublic?: boolean | null } | null;
 }
 
 export const isResultsPublic = (event: PublicResultsGateEvent | null | undefined): boolean =>
   !!event && isEventFinished(event.status) && Boolean(event.resultsPublishedAt) && Boolean(event.rankFrozenAt);
 
-/**
- * Ordenar por nota numa lista de UM evento só é permitido quando ele liberou os resultados. Numa lista que mistura
- * eventos (liberações diferentes) a ordem por nota revelaria a posição dos projetos de eventos ainda fechados —
- * por isso a lista global (`undefined`) nunca libera.
- */
 /** Resultado final congelado (evento terminado): já há o que mostrar, publicado ou não. */
 export const isResultsFinal = (event: PublicResultsGateEvent | null | undefined): boolean =>
   !!event && isEventFinished(event.status) && Boolean(event.rankFrozenAt);
 
-export const canSortPublicProjectsByGrade = (event?: PublicResultsGateEvent | null): boolean =>
-  event ? isResultsPublic(event) : false;
+/** Nota dos projetos aberta a qualquer visitante: publicado + a organização escolheu mostrar as notas. */
+export const isGradesPublic = (event: PublicResultsGateEvent | null | undefined): boolean =>
+  isResultsPublic(event) && event?.evaluation?.showGradesToPublic === true;
 
 /* ───────────────────────── Nota por projeto ───────────────────────── */
 
@@ -68,52 +68,26 @@ export const toPublicProjectResult = (row: PublicResultSource): PublicProjectRes
   maxScore: row.displayMaxScore,
 });
 
-/* ───────────────────────── Ranking ───────────────────────── */
-
-export interface PublicRankingSource extends PublicResultSource {
+export interface PublicResultRowSource extends PublicResultSource {
   projectId: string;
   finalPercentage: number | null;
 }
 
-export interface PublicRankingProject {
-  slug: string;
-  name: string;
-  avatarUrl: string | null;
-  disciplines?: { id: string; name: string }[];
-}
+/* ───────────────────────── Premiação ───────────────────────── */
 
 /**
- * Top `limit` do evento. Mesmo critério do painel do organizador (`rankResults`: empate divide a posição, "1, 1, 3");
- * projeto sem nota fica de fora, assim como projeto que não é público (sem slug/não publicado). A posição é a OFICIAL:
- * calculada sobre todos os resultados e só depois esconde quem não é público — um projeto retirado na emergência
- * (conta no ranking, mas não aparece) não faz os de baixo "subirem" em relação ao painel e aos relatórios.
+ * Premiação como o público vê: só vencedores que são projetos públicos (publicados, com slug), na ordem dos prêmios;
+ * prêmio sem nenhum vencedor público some. Nunca leva nota nem regra.
  */
-export const buildPublicRanking = (
-  results: PublicRankingSource[],
-  projects: Map<string, PublicRankingProject>,
-  limit: number,
-): PublicProjectRankingItem[] => {
-  const all = results.map((result) => ({ ...result, name: projects.get(result.projectId)?.name ?? "" }));
-
-  return rankResults(all)
-    .flatMap(({ item, rank }) => {
-      const project = projects.get(item.projectId);
-      if (rank === null || !project) return [];
-      const entry: PublicProjectRankingItem = {
-        rank,
-        id: item.projectId,
-        slug: project.slug,
-        name: project.name,
-        avatarUrl: project.avatarUrl,
-        avgGrade: typeof item.displayScore === "number" ? round2(item.displayScore) : null,
-        evaluationsCount: item.evaluationsCount,
-        maxScore: item.displayMaxScore,
-        disciplines: project.disciplines ?? [],
-      };
-      return [entry];
-    })
-    .slice(0, limit);
-};
+export const buildPublicAwards = (awards: AwardDto[], projects: Map<string, PublicAwardProject>): PublicAward[] =>
+  awards.flatMap((award) => {
+    const winners = award.winners.flatMap((winner) => {
+      const project = projects.get(winner.projectId);
+      return project ? [project] : [];
+    });
+    if (winners.length === 0) return [];
+    return [{ id: award.id, name: award.name, description: award.description, icon: award.icon, projects: winners }];
+  });
 
 /* ───────────────────────── Avaliações exibíveis ───────────────────────── */
 
@@ -135,6 +109,8 @@ export interface PublicEvaluationSource {
 export interface EvaluationVisibility {
   /** A lista `evaluations[]` pode sair? */
   showEvaluations: boolean;
+  /** A nota de cada avaliação pode sair? (sem ela, só o comentário). */
+  showGrades?: boolean;
   /** Nome/avatar do avaliador podem sair? */
   showEvaluator: boolean;
   /** Comentário escondido pela gestão sai (com selo)? Só para a gestão. */
@@ -151,13 +127,17 @@ export interface EvaluationsAccessResolution extends EvaluationVisibility {
 export const resolveEvaluationVisibility = (input: {
   resultsFinal: boolean;
   resultsPublic: boolean;
+  /** `settings.evaluation.showGradesToPublic`. */
+  gradesPublic: boolean;
   feedbackVisibleToPublic: boolean;
   anonymous: boolean;
   audience: PublicEvaluationsAudience;
 }): EvaluationsAccessResolution => {
   const isManager = input.audience === "manager";
-  const showResults = input.resultsPublic || (isManager && input.resultsFinal);
-  const showEvaluations = showResults && (input.feedbackVisibleToPublic || input.audience !== "public");
+  const resultsOpen = input.resultsPublic || (isManager && input.resultsFinal);
+  // Nota: gestão e autor sempre; visitante só com a nota pública ligada.
+  const showResults = resultsOpen && (input.gradesPublic || input.audience !== "public");
+  const showEvaluations = resultsOpen && (input.feedbackVisibleToPublic || input.audience !== "public");
   const state: PublicEvaluationsAccessState = showEvaluations
     ? "visible"
     : !input.resultsFinal
@@ -169,12 +149,13 @@ export const resolveEvaluationVisibility = (input: {
   return {
     showResults,
     showEvaluations,
+    showGrades: showResults,
     showEvaluator: !input.anonymous || isManager,
     showHiddenFeedback: isManager,
     access: {
       state,
       audience: input.audience,
-      preview: isManager && showResults && !input.resultsPublic,
+      preview: isManager && resultsOpen && !input.resultsPublic,
       feedbackPublic: input.feedbackVisibleToPublic,
       evaluatorsAnonymous: input.anonymous,
       settingsEventId: null,
@@ -211,7 +192,10 @@ export const mapPublicEvaluations = (input: {
       const hidden = row.publicFeedbackHidden === true;
       const rawFeedback = row.generalFeedback?.trim() ? row.generalFeedback.trim() : null;
       const feedback = hidden && !input.visibility.showHiddenFeedback ? null : rawFeedback;
-      const grade = typeof row.finalPercentage === "number" ? round2((row.finalPercentage / 100) * input.maxScore) : null;
+      const grade =
+        input.visibility.showGrades !== false && typeof row.finalPercentage === "number"
+          ? round2((row.finalPercentage / 100) * input.maxScore)
+          : null;
       if (grade === null && feedback === null) return [];
 
       const evaluator = input.visibility.showEvaluator ? input.evaluators.get(row.evaluatorId) : undefined;

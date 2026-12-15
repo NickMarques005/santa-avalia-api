@@ -29,9 +29,6 @@ const FULL_RESULT = {
   displayScore: 8,
   displayMaxScore: 10,
   evaluationsCount: 3,
-  rank: 1,
-  tied: false,
-  rankedCount: 5,
   computedAt: null,
   revised: false,
   revision: 0,
@@ -84,7 +81,7 @@ describe("getProjectResult", () => {
   it("avaliador do projeto, evento terminado e configuração ligada: resumo sem os campos internos", async () => {
     const { data } = await call("uid-eval", eventWith("closed", true));
 
-    expect(data).toMatchObject({ projectId: "p1", displayScore: 8, rank: 1 });
+    expect(data).toMatchObject({ projectId: "p1", displayScore: 8 });
     expect(data).not.toHaveProperty("revised");
     expect((data!.perFormScores as Record<string, unknown>[])[0]).not.toHaveProperty("relativeWeight");
     expect(hasCompletedOnProject).toHaveBeenCalledWith("e1", "p1", "507f1f77bcf86cd799439011");

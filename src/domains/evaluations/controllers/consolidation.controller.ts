@@ -13,14 +13,14 @@ import {
 
 /** Consolidação — só leitura, só gestão (`canManageEvaluations` ou organizador, checado nas rotas). */
 export const consolidationController = {
-    /** `GET /events/:eventId/results` — ranking do evento. */
+    /** `GET /events/:eventId/results` — notas dos projetos do evento (sem posição). */
     getEventResults: asyncHandler(async (req: Request, res: Response) => {
         const result = await getEventResultsService(req.params.eventId);
         return handleSuccess({ res, data: result, type: "event-results" });
     }),
 
     /**
-     * `GET /events/:eventId/projects/:projectId/result` — resultado de 1 projeto (nota, posição, formulários).
+     * `GET /events/:eventId/projects/:projectId/result` — resultado de 1 projeto (nota, formulários).
      * Gestão vê tudo. O avaliador só vê o resumo do projeto que ele avaliou, com o evento terminado e
      * `evaluation.resultsVisibleToEvaluators` ligado (sem pesos, descartes, outliers nem revisão).
      */

@@ -8,7 +8,19 @@ interface SendEmailParams {
   replyTo?: string;
 }
 
+// Fora de produção o banco é cópia da produção: só envia para os endereços liberados, o resto fica no log.
+const isBlockedInDev = (to: string) => {
+  if (process.env.NODE_ENV === "production") return false;
+  const allowlist = (process.env.MAIL_DEV_ALLOWLIST ?? "").split(",").map((e) => e.trim().toLowerCase());
+  return !allowlist.includes(to.trim().toLowerCase());
+};
+
 export const sendEmail = async ({ to, subject, html, replyTo }: SendEmailParams) => {
+  if (isBlockedInDev(to)) {
+    console.log(`📭 (dev) e-mail não enviado para ${to} (fora do MAIL_DEV_ALLOWLIST): ${subject}`);
+    return;
+  }
+
   const apiKey = process.env.BREVO_API_KEY!;
 
   const apiInstance = new Brevo.TransactionalEmailsApi();

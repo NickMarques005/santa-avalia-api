@@ -19,7 +19,7 @@ projectEventRouter.get("/:projectId", projectController.getProjectById);
 // FormAssignment — vínculo formulário×projeto
 projectEventRouter.use("/:projectId/form-assignments", formAssignmentProjectRouter);
 
-// Consolidação: nota consolidada de 1 vínculo e resultado/posição do projeto — só leitura da gestão.
+// Consolidação: nota consolidada de 1 vínculo e resultado do projeto — só leitura da gestão.
 projectEventRouter.use("/:projectId/form-assignments/:formAssignmentId/consolidated", consolidatedRouter);
 projectEventRouter.use("/:projectId/result", projectResultRouter);
 

@@ -7,7 +7,7 @@ import { formatReportCell } from "./reportFormat.helper";
  * dividido pelo "quanto cada coluna ainda quer crescer". Tabela larga demais (muitas colunas) vira página paisagem.
  */
 
-/** Tabela com tantas colunas ou mais pede página paisagem (ex.: ranking com uma coluna de nota por formulário). */
+/** Tabela com tantas colunas ou mais pede página paisagem (ex.: notas com uma coluna por formulário). */
 export const LANDSCAPE_MIN_COLUMNS = 8;
 
 const MAX_WORD_CHARS = 16;
@@ -58,7 +58,7 @@ export const allocateColumnWidths = (sizing: ColumnSizing[], total: number): num
 /** Máximo de colunas por tabela no PDF/Word; acima disso a tabela é dividida em blocos de colunas. */
 export const MAX_TABLE_COLUMNS = 9;
 
-/** Colunas de identificação (ex.: Posição e Projeto) repetidas em todo bloco. */
+/** Colunas de identificação (ex.: Projeto) repetidas em todo bloco. */
 const ANCHOR_COLUMNS = 2;
 
 /**

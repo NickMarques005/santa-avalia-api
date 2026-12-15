@@ -3,7 +3,7 @@ import { UserRoleType } from "./role.types";
 import { ProfileAbout } from "@app-types/profile/profile.types";
 
 export type AppUserStatus =
-  | "awaiting_approval"   // Conta aguarda aprovação de admin (usuários sem email @unisanta.br)
+  | "awaiting_approval"   // Conta aguarda aprovação de admin (externa em cargo com aprovação exigida — accessPolicy)
   | "active"              // Conta ativa
   | "inactive";           // Conta inativa (desligada por admin)
 

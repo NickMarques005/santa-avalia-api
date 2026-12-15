@@ -13,6 +13,7 @@ import adminLogRouter from "./adminLog.routes";
 import adminDashboardRouter from "./adminDashboard.routes";
 import adminSystemRouter from "./adminSystem.routes";
 import adminStorageRouter from "./adminStorage.routes";
+import accessPolicyRouter from "@domains/accessPolicy/routes/accessPolicy.routes";
 import { adminAuditMiddleware } from "@domains/logs/middlewares/adminAudit.middleware";
 import adminRequestRouter from "@domains/requests/routes/adminRequest.routes";
 import { presentationController } from "@domains/presentations/controllers/presentation.controller";
@@ -64,5 +65,8 @@ adminRouter.use("/system", adminSystemRouter);
 
 // /admin/storage — armazenamento de arquivos (uso, navegação, órfãos, exclusão)
 adminRouter.use("/storage", adminStorageRouter);
+
+// /admin/access-policy — regras de acesso por e-mail institucional
+adminRouter.use("/access-policy", accessPolicyRouter);
 
 export default adminRouter;

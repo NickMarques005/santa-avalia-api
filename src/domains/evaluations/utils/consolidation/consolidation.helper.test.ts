@@ -4,7 +4,7 @@ import {
   consolidateAssignment,
   consolidateProject,
   isValidEvaluation,
-  rankResults,
+  sortResultsByGrade,
   resolveDisplayMaxScore,
   resolveEventDisplayMaxScore,
   type ConsolidationEvaluationInput,
@@ -320,39 +320,28 @@ describe("consolidateProject", () => {
   });
 });
 
-describe("rankResults", () => {
+describe("sortResultsByGrade", () => {
   const item = (projectId: string, finalPercentage: number | null, name = projectId) => ({ projectId, finalPercentage, name });
+  const ids = (items: { projectId: string }[]) => items.map((x) => x.projectId);
 
-  it("ordena do maior para o menor e numera 1..n", () => {
-    const r = rankResults([item("b", 70), item("a", 90), item("c", 80)]);
-    expect(r.map((x) => [x.item.projectId, x.rank, x.tied])).toEqual([["a", 1, false], ["c", 2, false], ["b", 3, false]]);
+  it("ordena do maior para o menor, sem posição", () => {
+    const r = sortResultsByGrade([item("b", 70), item("a", 90), item("c", 80)]);
+    expect(ids(r)).toEqual(["a", "c", "b"]);
+    expect(r[0]).not.toHaveProperty("rank");
   });
 
-  it("empate = mesma posição e a seguinte pula (1, 1, 3)", () => {
-    const r = rankResults([item("a", 90), item("b", 90), item("c", 80), item("d", 80), item("e", 70)]);
-    expect(r.map((x) => x.rank)).toEqual([1, 1, 3, 3, 5]);
-    expect(r.map((x) => x.tied)).toEqual([true, true, true, true, false]);
+  it("empate é ordenado por nome (ordem estável)", () => {
+    expect(sortResultsByGrade([item("z", 90, "Zebra"), item("a", 90, "Abelha")]).map((x) => x.name)).toEqual(["Abelha", "Zebra"]);
   });
 
-  it("empate é ordenado por nome (ordem estável) sem mudar a posição", () => {
-    const r = rankResults([item("z", 90, "Zebra"), item("a", 90, "Abelha")]);
-    expect(r.map((x) => x.item.name)).toEqual(["Abelha", "Zebra"]);
-  });
-
-  it("sem nota vai por último, sem posição; 0% é nota", () => {
-    const r = rankResults([item("n", null), item("z", 0), item("a", 50)]);
-    expect(r.map((x) => [x.item.projectId, x.rank])).toEqual([["a", 1], ["z", 2], ["n", null]]);
-  });
-
-  it("valor não numérico (NaN) nunca ganha posição", () => {
-    const r = rankResults([item("bad", Number.NaN), item("a", 50)]);
-    expect(r.map((x) => [x.item.projectId, x.rank])).toEqual([["a", 1], ["bad", null]]);
+  it("sem nota (ou NaN) vai por último em ordem alfabética; 0% é nota", () => {
+    expect(ids(sortResultsByGrade([item("n", null), item("bad", Number.NaN), item("z", 0), item("a", 50)]))).toEqual(["a", "z", "bad", "n"]);
   });
 
   it("lista vazia e não muta a entrada", () => {
-    expect(rankResults([])).toEqual([]);
+    expect(sortResultsByGrade([])).toEqual([]);
     const input = [item("b", 10), item("a", 20)];
-    rankResults(input);
-    expect(input.map((x) => x.projectId)).toEqual(["b", "a"]);
+    sortResultsByGrade(input);
+    expect(ids(input)).toEqual(["b", "a"]);
   });
 });

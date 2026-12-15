@@ -12,6 +12,7 @@ vi.mock("@domains/evaluations/repositories/evaluations.repository", () => ({
   EvaluationsRepository: { findEvaluatorIdsByEvent: evaluators, findProjectIdsWithFeedback: projectsWithFeedback },
 }));
 vi.mock("@domains/projects/services/projectAuthors.service", () => ({ findProjectAuthorsByEvent: authors }));
+vi.mock("@domains/awards/services/award.service", () => ({ resolveOwnerAwards: vi.fn(async () => ({ maxScore: 10, items: [] })) }));
 vi.mock("@domains/users/repositories/user.repository", () => ({ findUserIdsByRoles: vi.fn(async () => []) }));
 // Contagens do metadata do popup (#19) — sem banco no teste.
 vi.mock("@domains/projects/models/project.model", () => ({ ProjectModel: { countDocuments: vi.fn(async () => 3) } }));

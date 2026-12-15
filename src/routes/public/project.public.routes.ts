@@ -7,7 +7,7 @@ import { publicProjectController } from "@domains/public/controllers/publicProje
 /**
  * API pública de PROJETOS (`/api/public/projects`) — sem `isAuthenticatedMiddleware`.
  * A aba "Projetos" do evento mora em `/public/events/:slug/projects` (ver `event.public.routes.ts`).
- * `/ranking` vem ANTES de `/:slug`.
+ * `/awards` vem ANTES de `/:slug`.
  */
 const projectPublicRouter = Router();
 
@@ -16,7 +16,7 @@ projectPublicRouter.use(publicCacheMiddleware);
 projectPublicRouter.use(optionalAuthMiddleware);
 
 projectPublicRouter.get("/", publicProjectController.listProjects);
-projectPublicRouter.get("/ranking", publicProjectController.getRanking);
+projectPublicRouter.get("/awards", publicProjectController.getAwards);
 projectPublicRouter.get("/:slug", publicProjectController.getProject);
 
 export default projectPublicRouter;

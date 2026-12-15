@@ -17,7 +17,7 @@ import { ReportDocument } from "@domains/reports/models/report.model.types";
 import { NotFoundError } from "@utils/errors";
 import { ReportSection } from "../documents/reportDocument.types";
 import { makeEvaluatorLabeler, mean } from "../helpers/reportStats.helper";
-import { ORIGIN_NOUN, readBlockParam } from "../blocks/shared/reportBlocks.shared";
+import { ORIGIN_NOUN } from "../blocks/shared/reportBlocks.shared";
 import { EvaluationCountRow, ScopeEvaluationRecord } from "../blocks/shared/projectsScope.blocks";
 import { ProjectFormView } from "../blocks/shared/projectForms.blocks";
 import { averageSectionScores } from "../blocks/shared/sectionAverages.helper";
@@ -28,9 +28,9 @@ import type { IEvaluationTimer } from "@domains/evaluations/models/evaluation.mo
 import type { IPresentationSettings } from "@domains/presentations/models/presentation.model.types";
 import { TimedEvaluation } from "../blocks/shared/evaluationTime.blocks";
 import { aggregateEvaluationReport, loadCriteriaForms, loadDisciplineRefs, oid, timedElapsedMs, wantsBlock } from "./aggregation.shared";
+import { resolveOwnerAwards } from "@domains/awards/services/award.service";
 
-const TOP_N_PARAM = "top_n_highlight";
-const TOP_N_DEFAULT = 5;
+
 
 type ResultsBundle = Awaited<ReturnType<typeof loadPresentationResults>>;
 
@@ -50,7 +50,7 @@ const loadPresentationBase = async (presentationId: string) => {
         projectId: project.projectId,
         name: project.name,
         grade: project.grade,
-        position: project.position,
+
         submittedCount: project.submittedCount,
         totalCount: project.totalCount,
         forms: project.forms.map((form) => ({ formId: form.formId, title: form.title, grade: form.grade, submittedCount: form.submittedCount, totalCount: form.totalCount })),
@@ -134,7 +134,7 @@ export const aggregatePresentationReport = async (report: ReportDocument): Promi
             evaluationRecords,
             evaluationRows: Array.from(counts.values()),
             evaluatorNames: evaluatorNamesOf(results),
-            topN: readBlockParam(report.blockParams, TOP_N_PARAM) ?? TOP_N_DEFAULT,
+            awards: wantsBlock(report, "awards") ? (await resolveOwnerAwards({ type: "presentation", id: presentationId })).items : [],
             time: wantsBlock(report, "evaluation_time")
                 ? {
                       limitMinutes: timerLimitOf(doc.settings),
@@ -238,7 +238,9 @@ export const aggregatePresentationProjectReport = async (report: ReportDocument)
             project,
             memberNames: (projectDoc.groupMembers ?? []).map((member) => member.name).filter(Boolean),
             disciplineNames: disciplineIds.map((id) => disciplines.find((discipline) => discipline.id === id)?.name).filter((name): name is string => !!name),
-            rankedCount: gradedProjects.length,
+            awardNames: (await resolveOwnerAwards({ type: "presentation", id: presentationId })).items
+                .filter((award) => award.winners.some((winner) => winner.projectId === project.projectId))
+                .map((award) => award.name),
             forms: {
                 forms,
                 anonymous: false,

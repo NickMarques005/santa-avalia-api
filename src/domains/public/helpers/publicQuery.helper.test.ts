@@ -87,11 +87,6 @@ describe("mapPublicProjectSort", () => {
     expect(mapPublicProjectSort("dateDesc").sort).toEqual({ createdAt: -1, _id: -1 });
   });
 
-  it("nota ordena por totalGrade (o service só libera para evento com resultados publicados)", () => {
-    expect(mapPublicProjectSort("gradeDesc")).toEqual({ sort: { totalGrade: -1, name: 1, _id: 1 }, useCollation: true });
-    expect(mapPublicProjectSort("gradeAsc")).toEqual({ sort: { totalGrade: 1, name: 1, _id: 1 }, useCollation: true });
-  });
-
   it("nome usa collation; datas não", () => {
     expect(mapPublicProjectSort("nameAsc")).toEqual({ sort: { name: 1, _id: 1 }, useCollation: true });
     expect(mapPublicProjectSort("dateAsc").useCollation).toBe(false);

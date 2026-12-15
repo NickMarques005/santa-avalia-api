@@ -12,36 +12,27 @@ import {
   BadRequestError,
   ConflictError,
   NotFoundError,
-  UnauthorizedError,
   UnprocessableEntityError,
 } from "@utils/errors";
 import { handleFirebaseError } from "@utils/handlers/response/errors/firebaseErrorHandler";
 
 import { UserCredentials } from "@app-types/user/credentials.types";
 import { addTransactionalEmailJob } from "@resources/queues/workers/mail/transactionalEmail/transactionalEmail.job";
-import { canSignUpWithEmail } from "@utils/user/verifyRole";
 import { UserRecord } from "firebase-admin/auth";
-import { resolveUserStatusAfterVerification } from "@utils/user/resolveUserStatus";
+import { accessPolicyService } from "@domains/accessPolicy/services/accessPolicy.service";
 import { createRequest } from "@domains/requests/repositories/request.repository";
 import { Types } from "mongoose";
 
 export const signUpService = {
   /**
    * Cadastra novo usuário com email/senha (Firebase + Banco de dados) e envia e-mail de verificação.
-   * Status é definido na criação: institutional → active, demais → awaiting_approval.
+   * Status é definido na criação pelas regras de acesso (accessPolicy): externo em cargo com aprovação exigida → awaiting_approval.
    * Email verificado é controlado por isEmailVerified, independente do status.
    */
   async execute(credentials: UserCredentials): Promise<void> {
     const { name, username, email, password, role } = credentials;
 
-    const requireInstitutionalSignup =
-      process.env.REQUIRE_INSTITUTIONAL_SIGNUP === "true";
-
-    if (requireInstitutionalSignup && !canSignUpWithEmail(email, role)) {
-      throw new UnauthorizedError(
-        `Para o cargo ${role}, utilize um e-mail institucional @${process.env.INSTITUTIONAL_DOMAIN || "unisanta.br"}.`,
-      );
-    }
+    await accessPolicyService.assertCanSignUp(email, role);
 
     const existingUser = await userRepository.findUserByEmail(email);
     if (existingUser)
@@ -67,7 +58,7 @@ export const signUpService = {
       return;
     }
 
-    const status = resolveUserStatusAfterVerification(email);
+    const status = await accessPolicyService.resolveInitialStatus(email, role);
 
     const newUser = await userRepository.createUser({
       uid: firebaseUser.uid,

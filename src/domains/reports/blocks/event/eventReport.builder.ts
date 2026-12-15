@@ -1,9 +1,10 @@
 import type { EventResultItemDto } from "@domains/evaluations/dtos/consolidation.dto";
+import type { AwardDto } from "@domains/awards/services/award.service";
 import type { ConsolidationMethod } from "@domains/evaluations/utils/consolidation/consolidation.helper";
 import { getReportBlockCatalog } from "../../constants/reportCatalog.constants";
 import { ReportSection, infoNote, notApplicableSection } from "../../documents/reportDocument.types";
 import { DisciplineRef, FormReference, findBelowReference, hasAnyReference, roundTo } from "../../helpers/reportStats.helper";
-import { BlockBuilder, METHOD_LABEL, ORIGIN_NOUN, RankingBase, RankingRow, assembleSections, kv, rankRows, summarizeScores } from "../shared/reportBlocks.shared";
+import { BlockBuilder, METHOD_LABEL, ORIGIN_NOUN, GradeRowBase, GradeRow, assembleSections, kv, sortGradeRows, summarizeScores } from "../shared/reportBlocks.shared";
 import {
     EvaluationCountRow,
     NOT_DONE_STATUSES,
@@ -13,7 +14,8 @@ import {
     disciplineBreakdownBlock,
     evaluationsListBlock,
     evaluatorParticipationBlock,
-    projectRankingBlock,
+    projectGradesBlock,
+    awardsBlock,
     scoreDistributionBlock,
     unevaluatedProjectsBlock,
 } from "../shared/projectsScope.blocks";
@@ -58,14 +60,16 @@ export interface EventReportInput {
     projectsWithCompletedEvaluation: Set<string>;
     /** Só é carregado quando o bloco `evaluation_time` foi pedido. */
     time?: EvaluationTimeData;
+    /** Premiações do evento com os vencedores resolvidos. */
+    awards: AwardDto[];
 }
 
-/** Linhas de ranking do ESCOPO do relatório (todos os projetos ou só os da disciplina filtrada), já reordenadas e com posição própria. */
-export const buildScopedRanking = (input: Pick<EventReportInput, "items" | "projects" | "filterDiscipline">): RankingRow[] => {
+/** Linhas do ESCOPO do relatório (todos os projetos ou só os da disciplina filtrada), em ordem alfabética. */
+export const buildScopedRows = (input: Pick<EventReportInput, "items" | "projects" | "filterDiscipline">): GradeRow[] => {
     const disciplinesByProject = new Map(input.projects.map((project) => [project.id, project.disciplineIds]));
     const filterId = input.filterDiscipline?.id ?? null;
 
-    const base: RankingBase[] = input.items
+    const base: GradeRowBase[] = input.items
         .filter((item) => filterId === null || (disciplinesByProject.get(item.projectId) ?? []).includes(filterId))
         .map((item) => ({
             projectId: item.projectId,
@@ -77,11 +81,11 @@ export const buildScopedRanking = (input: Pick<EventReportInput, "items" | "proj
             revised: item.revised,
             disciplineIds: disciplinesByProject.get(item.projectId) ?? [],
         }));
-    return rankRows(base);
+    return sortGradeRows(base);
 };
 
 /** Visão neutra que os blocos compartilhados leem — o evento traduz o resultado consolidado para ela. */
-export const toEventScopeView = (input: EventReportInput, rows: RankingRow[]): ScopeView => ({
+export const toEventScopeView = (input: EventReportInput, rows: GradeRow[]): ScopeView => ({
     origin: ORIGIN_NOUN.event,
     rows,
     disciplines: input.disciplines,
@@ -91,7 +95,7 @@ export const toEventScopeView = (input: EventReportInput, rows: RankingRow[]): S
     formTitles: new Map(Array.from(input.references, ([formId, reference]) => [formId, reference.title])),
 });
 
-const buildSummary = (input: EventReportInput, rows: RankingRow[], scopeProjectIds: Set<string>): ReportSection => {
+const buildSummary = (input: EventReportInput, rows: GradeRow[], scopeProjectIds: Set<string>): ReportSection => {
     const scoped = input.evaluationRows.filter((row) => scopeProjectIds.has(row.projectId));
     const sumBy = (predicate: (status: string) => boolean) => scoped.filter((row) => predicate(row.status)).reduce((total, row) => total + row.count, 0);
     const completed = sumBy((status) => status === "completed");
@@ -127,12 +131,13 @@ const buildSummary = (input: EventReportInput, rows: RankingRow[], scopeProjectI
 };
 
 export const buildEventReportSections = (input: EventReportInput, requested: string[] | undefined): ReportSection[] => {
-    const rows = buildScopedRanking(input);
+    const rows = buildScopedRows(input);
     const scopeProjectIds = new Set(rows.map((row) => row.projectId));
     const view = toEventScopeView(input, rows);
 
     const builders: Record<string, BlockBuilder> = {
-        project_ranking: (definition) => projectRankingBlock(definition, view),
+        project_grades: (definition) => projectGradesBlock(definition, view),
+        awards: (definition) => awardsBlock(definition, view, input.awards),
         evaluations_list: (definition) =>
             evaluationsListBlock(definition, view, {
                 records: input.evaluationRecords ?? [],

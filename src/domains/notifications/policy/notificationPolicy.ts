@@ -86,6 +86,8 @@ export const NOTIFICATION_POLICY = {
   results_published: { category: "results", priority: "P1", channels: IN_APP_PUSH_EMAIL },
   report_ready: { category: "results", priority: "P1", channels: IN_APP_PUSH },
   feedback_available: { category: "results", priority: "P2", channels: ["inApp", "email"] },
+  /** Projeto premiado — sai na 1ª divulgação dos resultados (evento) ou da premiação (apresentação). */
+  award_received: { category: "results", priority: "P1", channels: IN_APP_PUSH },
 
   // ── Tarefas ──────────────────────────────────────────────────────────────
   task_assigned: { category: "task", priority: "P1", channels: IN_APP_PUSH },

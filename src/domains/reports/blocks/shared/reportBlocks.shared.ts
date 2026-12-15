@@ -1,5 +1,5 @@
 /**
- * Peças comuns aos construtores de seção: montagem na ordem do catálogo, ranking do escopo do relatório e
+ * Peças comuns aos construtores de seção: montagem na ordem do catálogo, notas do escopo do relatório e
  * leitura das avaliações válidas por projeto. Tudo PURO — o que vem do Mongo chega por parâmetro.
  */
 import { ReportBlockDefinition } from "@app-types/features/report/report.types";
@@ -8,7 +8,6 @@ import { ReportColumn, ReportKeyValueEntry, ReportRow, ReportSection } from "../
 import {
     ConsolidationMethod,
     isValidEvaluation,
-    rankResults,
 } from "@domains/evaluations/utils/consolidation/consolidation.helper";
 import { mean, roundTo } from "../../helpers/reportStats.helper";
 
@@ -55,7 +54,7 @@ export const METHOD_LABEL: Record<ConsolidationMethod, string> = {
     weightedMean: "Média ponderada pelo peso de cada avaliador",
 };
 
-export interface RankingBase {
+export interface GradeRowBase {
     projectId: string;
     name: string;
     finalPercentage: number | null;
@@ -67,13 +66,14 @@ export interface RankingBase {
     disciplineIds: string[];
 }
 
-export type RankingRow = RankingBase & { rank: number | null; tied: boolean };
+export type GradeRow = GradeRowBase;
 
-/** Mesmo critério da tela de resultados: maior percentual primeiro, empate divide a posição ("1, 1, 3"). */
-export const rankRows = (rows: RankingBase[]): RankingRow[] => rankResults(rows).map(({ item, rank, tied }) => ({ ...item, rank, tied }));
+/** Relatório não tem posição: projetos em ordem alfabética (a premiação é que destaca). */
+export const sortGradeRows = (rows: GradeRowBase[]): GradeRow[] =>
+    [...rows].sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" }));
 
 /** Escala de exibição comum a todos os projetos com nota — `null` quando misturam escalas (aí só o percentual é comparável). */
-export const commonScale = (rows: Pick<RankingBase, "displayScore" | "displayMaxScore">[]): number | null => {
+export const commonScale = (rows: Pick<GradeRowBase, "displayScore" | "displayMaxScore">[]): number | null => {
     const scales = new Set(rows.filter((row) => row.displayScore !== null).map((row) => row.displayMaxScore));
     return scales.size === 1 ? Array.from(scales)[0] : null;
 };
@@ -88,7 +88,7 @@ export interface ScoreSummary {
     scale: number | null;
 }
 
-export const summarizeScores = (rows: RankingBase[]): ScoreSummary => {
+export const summarizeScores = (rows: GradeRowBase[]): ScoreSummary => {
     const graded = rows.filter((row) => row.finalPercentage !== null);
     const percents = graded.map((row) => row.finalPercentage as number);
     const scale = commonScale(rows);
@@ -102,16 +102,14 @@ export const summarizeScores = (rows: RankingBase[]): ScoreSummary => {
     };
 };
 
-export const rankingObservation = (row: Pick<RankingRow, "rank" | "tied" | "revised" | "finalPercentage">): string | null => {
+export const gradeObservation = (row: Pick<GradeRow, "revised" | "finalPercentage">): string | null => {
     const parts: string[] = [];
-    if (row.finalPercentage === null) parts.push("Sem nota (fora do ranking)");
-    if (row.tied) parts.push("Empate");
+    if (row.finalPercentage === null) parts.push("Sem nota");
     if (row.revised) parts.push("Nota revisada após o encerramento");
     return parts.length > 0 ? parts.join("; ") : null;
 };
 
-export const RANKING_COLUMNS: ReportColumn[] = [
-    { key: "rank", label: "Posição", kind: "integer", align: "center", weight: 0.7 },
+export const GRADE_COLUMNS: ReportColumn[] = [
     { key: "project", label: "Projeto", weight: 3 },
     { key: "disciplines", label: "Disciplinas", weight: 2 },
     { key: "score", label: "Nota", kind: "score", align: "right", weight: 0.8 },
@@ -120,14 +118,13 @@ export const RANKING_COLUMNS: ReportColumn[] = [
     { key: "note", label: "Observação", weight: 2 },
 ];
 
-export const rankingTableRow = (row: RankingRow, disciplineNames: Map<string, string>): ReportRow => ({
-    rank: row.rank,
+export const gradeTableRow = (row: GradeRow, disciplineNames: Map<string, string>): ReportRow => ({
     project: row.name,
     disciplines: row.disciplineIds.map((id) => disciplineNames.get(id)).filter(Boolean).join(", ") || null,
     score: row.displayScore,
     percent: row.finalPercentage,
     evaluations: row.evaluationsCount,
-    note: rankingObservation(row),
+    note: gradeObservation(row),
 });
 
 export const kv = (label: string, value: ReportKeyValueEntry["value"], kind?: ReportKeyValueEntry["kind"]): ReportKeyValueEntry => ({
@@ -166,11 +163,3 @@ export const validPercentagesByProject = (rows: EffectiveEvaluationRow[]): Map<s
 export const percentSpreadToPoints = (spreadPercent: number | null, displayMaxScore: number): number | null =>
     spreadPercent === null ? null : roundTo((spreadPercent * displayMaxScore) / 100);
 
-/**
- * Lê um parâmetro de bloco (`blockParams`). No documento do Mongoose o campo é um `Map` (`type: Map`) — acessar
- * `params["top_n_highlight"]` nele devolve `undefined`; num objeto puro (testes, jobs) é acesso direto. Aceita os dois.
- */
-export const readBlockParam = (params: unknown, key: string): number | undefined => {
-    const raw = params instanceof Map ? params.get(key) : (params as Record<string, unknown> | null | undefined)?.[key];
-    return typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
-};

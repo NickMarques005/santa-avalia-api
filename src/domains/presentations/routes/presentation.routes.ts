@@ -6,6 +6,7 @@ import { apiRateLimitMiddleware } from "@middlewares/rateLimit.middleware";
 import { presentationController } from "../controllers/presentation.controller";
 import presentationProjectRouter from "./presentationProject.routes";
 import { presentationExternalInviteRouter } from "@domains/externalEvaluators/routes/externalInvite.routes";
+import { presentationAwardRouter } from "@domains/awards/routes/award.routes";
 
 const presentationRouter = Router();
 
@@ -54,6 +55,9 @@ presentationRouter.patch("/:id/evaluations/:evaluationId/timer", presentationCon
 // Resultado (gestão: a qualquer momento; participante: depois de encerrada) e planilha
 presentationRouter.get("/:id/results", presentationController.getResults);
 presentationRouter.get("/:id/results/export", presentationController.exportResults);
+
+// Premiação (gestão cria/divulga; participante vê depois de divulgada)
+presentationRouter.use("/:id/awards", presentationAwardRouter);
 
 // Disciplinas próprias (criar em lote, editar, remover) — "manage" checado no serviço
 presentationRouter.post("/:id/disciplines/batch", presentationController.createDisciplines);

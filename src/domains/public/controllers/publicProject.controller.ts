@@ -4,7 +4,7 @@ import { handleSuccess } from "@utils/handlers/response/responseHandler";
 import {
   ListPublicEventProjectsQueryDto,
   ListPublicProjectsQueryDto,
-  PublicProjectRankingQueryDto,
+
 } from "../dtos/publicProject.dto";
 import { PublicSlugParamDto } from "../dtos/publicShared.dto";
 import { resolvePublicViewer } from "../helpers/publicViewer.helper";
@@ -34,19 +34,17 @@ export const publicProjectController = {
     return handleSuccess({ res, data: items, meta, type: "public-event-projects" });
   }),
 
-  // GET /public/projects/ranking — um top N por evento com resultados publicados nos últimos 3 meses
-  getRanking: asyncHandler(async (req: Request, res: Response) => {
-    const query = PublicProjectRankingQueryDto.parse(req.query);
-    const rankings = await publicProjectService.getPublicProjectRankingService(
-      query,
-      resolvePublicViewer(req),
-    );
-    return handleSuccess({
-      res,
-      data: rankings,
-      meta: { limit: query.limit },
-      type: "public-project-ranking",
-    });
+  // GET /public/projects/awards — premiados por evento com resultados publicados nos últimos 3 meses
+  getAwards: asyncHandler(async (req: Request, res: Response) => {
+    const data = await publicProjectService.getPublicProjectAwardsService(resolvePublicViewer(req));
+    return handleSuccess({ res, data, type: "public-project-awards" });
+  }),
+
+  // GET /public/events/:slug/awards — premiação do evento (vazia até publicar os resultados)
+  listEventAwards: asyncHandler(async (req: Request, res: Response) => {
+    const { slug } = PublicSlugParamDto.parse(req.params);
+    const data = await publicProjectService.listPublicEventAwardsService(slug, resolvePublicViewer(req));
+    return handleSuccess({ res, data, type: "public-event-awards" });
   }),
 
   // GET /public/projects/:slug — detalhe (aceita slug antigo; `canonicalSlug` indica o vigente)

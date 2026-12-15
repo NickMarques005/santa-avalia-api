@@ -211,7 +211,8 @@ export function mapFormToGoogleForm(form: {
   description?: string;
   sections: IFormSection[];
   header?: { title?: string; description?: string; bannerUrl?: string };
-}): GoogleFormExportPlan {
+}, options: { includeBanner?: boolean } = {}): GoogleFormExportPlan {
+  const { includeBanner = true } = options;
   // Tema/cor nunca sai da API (nenhum request de batchUpdate cobre
   // aparência — só updateFormInfo/updateSettings/createItem/moveItem/
   // deleteItem/updateItem). O banner é a única aproximação possível: sem
@@ -246,9 +247,13 @@ export function mapFormToGoogleForm(form: {
     },
   });
 
+  // Com `includeBanner: false` o usuário põe o banner à mão como cabeçalho
+  // (Personalizar tema) — a URL pública volta no plano de qualquer jeito, pro
+  // front oferecer o download.
   const bannerUrl = form.header?.bannerUrl;
-  if (bannerUrl) {
-    if (bannerUrl.startsWith("https://")) {
+  const publicBannerUrl = bannerUrl?.startsWith("https://") ? bannerUrl : undefined;
+  if (bannerUrl && includeBanner) {
+    if (publicBannerUrl) {
       requests.push({
         createItem: {
           item: { imageItem: { image: { sourceUri: bannerUrl } } },
@@ -280,7 +285,14 @@ export function mapFormToGoogleForm(form: {
     }
   });
 
-  return { title: visibleTitle, description: visibleDescription, documentTitle: form.title, requests, warnings };
+  return {
+    title: visibleTitle,
+    description: visibleDescription,
+    documentTitle: form.title,
+    requests,
+    warnings,
+    bannerUrl: publicBannerUrl,
+  };
 }
 
 function mapContentToItem(content: IFormContent, warnings: string[]): GoogleFormsOutItem | null {

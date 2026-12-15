@@ -66,6 +66,7 @@ export const EventEvaluationSettingsSchema = z
   .object({
     anonymous: z.boolean().optional(),
     feedbackVisibleToPublic: z.boolean().optional(),
+    showGradesToPublic: z.boolean().optional(),
     // Default "free". Só editável em draft (ver
     // gate em eventSettings.service.ts).
     sessionMode: z.enum(["assigned", "free"]).optional(),

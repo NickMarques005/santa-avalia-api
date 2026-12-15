@@ -33,6 +33,7 @@ import evaluationEventRouter from "@domains/evaluations/routes/evaluationEvent.r
 import openAssignmentRouter from "@domains/evaluations/routes/openAssignment.routes";
 import { eventExternalInviteRouter } from "@domains/externalEvaluators/routes/externalInvite.routes";
 import { eventResultsRouter } from "@domains/evaluations/routes/consolidation.routes";
+import { eventAwardRouter } from "@domains/awards/routes/award.routes";
 import eventActivityEventRouter from "@domains/activities/routes/eventActivity.event.routes";
 import { eventActivityController } from "@domains/activities/controllers/eventActivity.controller";
 import { eventResourceOverviewController } from "../controllers/eventResourceOverview.controller";
@@ -225,8 +226,10 @@ eventRouter.use("/:eventId/evaluations", evaluationEventRouter);
 eventRouter.use("/:eventId/open-assignments", openAssignmentRouter);
 // Convites de avaliador externo (magic link).
 eventRouter.use("/:eventId/external-invites", eventExternalInviteRouter);
-// Resultado consolidado do evento (ranking), só leitura para a gestão de avaliações.
+// Resultado consolidado do evento (notas), só leitura para a gestão de avaliações.
 eventRouter.use("/:eventId/results", eventResultsRouter);
+// Premiação do evento (gestão cria; membros veem depois de divulgar).
+eventRouter.use("/:eventId/awards", eventAwardRouter);
 
 // Feed de EventActivity do evento (paginado, com filtros) + estatísticas
 eventRouter.use("/:eventId/activities", eventActivityEventRouter);

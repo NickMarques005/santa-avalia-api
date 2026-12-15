@@ -35,8 +35,9 @@ describe("ListReportTemplatesQueryDto", () => {
 
 describe("assertReportTemplateConfig", () => {
   it("aceita peças do catálogo do tipo e rejeita as de outro tipo", () => {
-    expect(() => assertReportTemplateConfig({ reportType: "event", blocks: ["project_ranking"] })).not.toThrow();
-    expect(() => assertReportTemplateConfig({ reportType: "evaluation", blocks: ["project_ranking"] })).toThrow(/catálogo/);
+    expect(() => assertReportTemplateConfig({ reportType: "event", blocks: ["project_grades", "awards"] })).not.toThrow();
+    expect(() => assertReportTemplateConfig({ reportType: "evaluation", blocks: ["project_grades"] })).toThrow(/catálogo/);
+    expect(() => assertReportTemplateConfig({ reportType: "event", blocks: ["project_ranking"] })).toThrow(/catálogo/);
   });
 
   it("agrupar só em evento/comparativo", () => {
@@ -44,9 +45,7 @@ describe("assertReportTemplateConfig", () => {
     expect(() => assertReportTemplateConfig({ reportType: "project", groupBy: "discipline" })).toThrow(/Agrupamento/);
   });
 
-  it("parâmetro só existe onde o catálogo declara e respeita min/max", () => {
-    expect(() => assertReportTemplateConfig({ reportType: "comparative", blockParams: { top_n_highlight: 5 } })).not.toThrow();
-    expect(() => assertReportTemplateConfig({ reportType: "comparative", blockParams: { top_n_highlight: 99 } })).toThrow(/entre/);
-    expect(() => assertReportTemplateConfig({ reportType: "event", blockParams: { top_n_highlight: 5 } })).toThrow(/não se aplica/);
+  it("parâmetro que o catálogo não declara é recusado (o top N saiu com o ranking)", () => {
+    expect(() => assertReportTemplateConfig({ reportType: "comparative", blockParams: { top_n_highlight: 5 } })).toThrow(/não se aplica/);
   });
 });

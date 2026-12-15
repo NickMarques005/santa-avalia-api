@@ -33,6 +33,8 @@ export interface EventRegistrationSettings {
 export interface EventEvaluationSettings {
   anonymous?: boolean; // avaliações anônimas
   feedbackVisibleToPublic?: boolean; // se usuários veem feedback
+  /** Nota média dos projetos nas páginas públicas ao divulgar (padrão off: o público vê só a premiação). */
+  showGradesToPublic?: boolean;
   // Default "free". Só editável em draft.
   sessionMode?: "assigned" | "free";
   // Método de consolidação entre avaliadores — vale para todos os formulários do evento.
@@ -40,11 +42,11 @@ export interface EventEvaluationSettings {
   // Threshold de outlier em pontos de nota absolutos (não desvio-padrão).
   // null/ausente = detecção de outlier desligada.
   outlierThresholdPoints?: number | null;
-  // Depois que o evento termina, o avaliador vê o resultado consolidado (nota e posição) dos projetos que avaliou.
+  // Depois que o evento termina, o avaliador vê o resultado consolidado (nota) dos projetos que avaliou.
   resultsVisibleToEvaluators?: boolean;
-  // Escala em que a nota final dos projetos aparece (ranking, pós-evento, área pública, relatórios). null/ausente =
-  // automática: a escala comum dos formulários com nota do evento; escalas diferentes ⇒ 0 a 10. Só exibição — o
-  // ranking é sempre pelo percentual.
+  // Escala em que a nota final dos projetos aparece (pós-evento, área pública, relatórios). null/ausente =
+  // automática: a escala comum dos formulários com nota do evento; escalas diferentes ⇒ 0 a 10. Só exibição — a
+  // ordem por nota e a regra da premiação usam sempre o percentual.
   resultMaxScore?: 10 | 100 | null;
   // "Tempo por avaliação" (minutos): liga o cronômetro do avaliador na tela de avaliar. null/ausente = desligado.
   // Só sinaliza ao estourar (segue contando o excedente); livre para mudar a qualquer momento.

@@ -104,7 +104,7 @@ export const perEvaluatorGradesBlock = (definition: ReportBlockDefinition, view:
                 : rows,
         });
     }
-    parts.push(infoNote(`Descartadas não entram na média, no desvio nem no ranking.${anonymous ? " Avaliadores anônimos: os nomes não são divulgados." : ""}`));
+    parts.push(infoNote(`Descartadas não entram na média, no desvio nem na premiação.${anonymous ? " Avaliadores anônimos: os nomes não são divulgados." : ""}`));
     return { id: definition.id, title: definition.label, parts };
 };
 
