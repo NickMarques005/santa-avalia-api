@@ -2,7 +2,7 @@
 
 O Santa Avalia é mantido por uma equipe fechada e **não aceita contribuições externas** no momento.
 
-O guia completo (branches, deploy, commits, padrões de código e segredos) é o mesmo para os três repositórios e fica no app principal: **[CONTRIBUTING.md do santa-avalia](https://github.com/NickMarques005/santa-avalia/blob/new-develop/CONTRIBUTING.md)**.
+O guia completo (branches, deploy, commits, padrões de código e segredos) é o mesmo para os três repositórios e fica no app principal: **[CONTRIBUTING.md do santa-avalia](https://github.com/NickMarques005/santa-avalia/blob/main/CONTRIBUTING.md)**.
 
 ## Resumo para a API
 

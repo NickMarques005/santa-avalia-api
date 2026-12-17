@@ -78,7 +78,7 @@ MAIL_DEV_ALLOWLIST=seu-email@exemplo.com
 
 > **Trava de segurança:** fora de produção, a API se recusa a subir se o MongoDB ou o Redis não forem locais, ou se o bucket não terminar em `-dev`. Limpezas que apagam contas no Firebase rodam sempre em dry-run, e e-mails só saem para os endereços do `MAIL_DEV_ALLOWLIST`.
 
-Para rodar com HTTPS e com os apps de front, veja o [guia do ambiente local completo](https://github.com/NickMarques005/santa-avalia/blob/new-develop/docs/instalacao.md) (hosts, certificados e os três repositórios).
+Para rodar com HTTPS e com os apps de front, veja o [guia do ambiente local completo](https://github.com/NickMarques005/santa-avalia/blob/main/docs/instalacao.md) (hosts, certificados e os três repositórios).
 
 ## Uso
 
