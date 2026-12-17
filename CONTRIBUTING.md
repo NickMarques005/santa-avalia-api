@@ -6,7 +6,7 @@ O guia completo (branches, deploy, commits, padrões de código e segredos) é o
 
 ## Resumo para a API
 
-- **Branch de produção:** `new-develop`. Cada push publica no Railway (Dockerfile), então trabalhe num branch próprio.
+- **Branch de produção:** `main`. Cada push publica no Railway (Dockerfile). O dia a dia acontece no `new-develop`, que entra no `main` por fast-forward depois de validado.
 - **Mudanças que atravessam repositórios:** suba a API **antes** do front.
 - **Antes de enviar:** `npm run lint`, `npm run build` e `npm test`, todos passando.
 - **Camadas:** rota → controller → service → repository → model. O ESLint barra imports que pulam camadas.
