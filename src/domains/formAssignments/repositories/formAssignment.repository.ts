@@ -80,7 +80,7 @@ export interface ProjectAssignmentIssues {
 }
 
 /**
- * Pendências dos vínculos de cada projeto do evento numa agregação só: forms vinculados não publicados e
+ * Pendências dos vínculos de cada projeto do evento numa agregação só: forms vinculados em rascunho e
  * vínculos restritos sem avaliador. Projeto ausente do Map = sem nenhum vínculo. Base do "Em atenção".
  */
 export const findAssignmentIssuesByEvent = async (
@@ -100,8 +100,9 @@ export const findAssignmentIssuesByEvent = async (
     {
       $group: {
         _id: "$projectId",
+        // Só rascunho é "ainda não publicado": encerrado (`closed`) já foi publicado e terminou o ciclo.
         unpublishedForms: {
-          $sum: { $cond: [{ $ne: [{ $arrayElemAt: ["$form.status", 0] }, "published"] }, 1, 0] },
+          $sum: { $cond: [{ $eq: [{ $arrayElemAt: ["$form.status", 0] }, "draft"] }, 1, 0] },
         },
         // accessMode ausente (docs antigos) = default "restricted"
         restrictedWithoutEvaluators: {

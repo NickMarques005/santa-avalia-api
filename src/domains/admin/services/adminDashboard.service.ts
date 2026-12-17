@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { REPORT_TYPES } from "@domains/reports/models/report.model.types";
 import { loadLiveDashboard } from "@domains/events/services/eventLiveDashboard.service";
 import { countEvaluationProgressByEventIds } from "@domains/evaluations/repositories/evaluations.repository";
+import { resolveOwnerAwards } from "@domains/awards/services/award.service";
 import * as repo from "../repositories/adminDashboard.repository";
 import { mapToAdminEventItems } from "../helpers/adminEvent.helper";
 import {
@@ -18,7 +19,6 @@ import {
 
 const ATTENTION_LIMIT = 20;
 const PENDING_TOP_EVENTS = 5;
-const FORMS_SPARK_DAYS = 7;
 
 /** Todos os inícios de bucket da janela, para o gráfico ter o eixo completo mesmo sem dado. */
 const bucketStarts = (range: DashboardRange): Date[] => {
@@ -96,30 +96,101 @@ export const adminDashboardService = {
     };
   },
 
-  async getFormsActivity(now = new Date()) {
+  /** Acervo sempre presente + faixa "Agora" (`live`) só com evento/apresentação em andamento. */
+  async getFormsOverview(now = new Date()) {
     const events = await repo.findInProgressEvents();
-    const range = resolveDashboardRange("last7days", now);
-    const activity = await repo.getFormsActivity(
-      events.map((event) => event._id as Types.ObjectId),
-      range.from,
-    );
-    const daily = fillBuckets(range, activity.daily, { count: 0 }).slice(
-      -FORMS_SPARK_DAYS,
-    );
+    const [collection, liveForms] = await Promise.all([
+      repo.getFormsCollection(now),
+      repo.getLiveForms(events.map((event) => event._id as Types.ObjectId)),
+    ]);
+    const countOf = (type: string) =>
+      collection.byType.find((row) => row._id === type)?.count ?? 0;
+    const byType = {
+      single: countOf("single"),
+      event: countOf("event"),
+      presentation: countOf("presentation"),
+    };
+    const hasLive = events.length > 0 || liveForms.presentations > 0;
     return {
-      activeEventForms: activity.activeEventForms,
-      activeIndividualForms: activity.activeIndividualForms,
-      totalResponses: daily.reduce((sum, day) => sum + day.count, 0),
-      responseRate: percent(
-        activity.progress.completed,
-        activity.progress.total,
-      ),
-      daily: daily.map((day) => ({ date: day.start, responses: day.count })),
+      total: byType.single + byType.event + byType.presentation,
+      createdLast30Days: collection.createdLast30Days,
+      byType,
+      staleDrafts: collection.staleDrafts,
+      trashExpiringSoon: collection.trashExpiringSoon,
+      templates: collection.templates,
+      live: hasLive
+        ? {
+            forms: liveForms.eventForms + liveForms.presentationForms,
+            events: events.length,
+            presentations: liveForms.presentations,
+            responseRate: percent(
+              liveForms.progress.completed,
+              liveForms.progress.total,
+            ),
+          }
+        : null,
     };
   },
 
-  async getPendingProjects() {
-    const events = await repo.findInProgressEvents();
+  /** Projetos por etapa do evento + insights dos terminados; `live` = sem avaliação iniciada nos em andamento. */
+  async getProjectsOverview(now = new Date()) {
+    const [stageRows, finishedEvents, liveEvents] = await Promise.all([
+      repo.aggregateProjectsByEventStatus(
+        new Date(now.getTime() - 30 * 24 * 3_600_000),
+      ),
+      repo.findFinishedEvents(),
+      repo.findInProgressEvents(),
+    ]);
+
+    const countOf = (...statuses: string[]) =>
+      stageRows
+        .filter((row) => statuses.includes(row._id))
+        .reduce((sum, row) => sum + row.count, 0);
+    const byStage = {
+      waiting: countOf("draft", "upcoming"),
+      evaluating: countOf("in_progress"),
+      finished: countOf("closed", "completed"),
+    };
+
+    const finishedIds = finishedEvents.map((event) => event._id);
+    const publishedIds = finishedEvents
+      .filter((event) => event.resultsPublishedAt)
+      .map((event) => event._id);
+    const [finishedStats, awardedEventIds, live] = await Promise.all([
+      repo.getFinishedEvaluationStats(finishedIds),
+      repo.findEventIdsWithAwards(publishedIds),
+      this.getLivePendingProjects(liveEvents),
+    ]);
+    const awardsByEvent = await Promise.all(
+      awardedEventIds.map((id) =>
+        resolveOwnerAwards({ type: "event", id: String(id) }, false),
+      ),
+    );
+    const awarded = new Set(
+      awardsByEvent.flatMap(({ items }) =>
+        items.flatMap((award) => award.winners.map((winner) => winner.projectId)),
+      ),
+    ).size;
+
+    return {
+      total: byStage.waiting + byStage.evaluating + byStage.finished,
+      createdLast30Days: stageRows.reduce((sum, row) => sum + row.recent, 0),
+      byStage,
+      awarded,
+      avgEvaluationsPerProject:
+        byStage.finished > 0
+          ? Math.round((finishedStats.completed / byStage.finished) * 10) / 10
+          : null,
+      noShow: finishedStats.noShowProjects,
+      live,
+    };
+  },
+
+  /** Nos eventos em andamento: projetos com avaliações e nenhuma iniciada. `null` sem evento em andamento. */
+  async getLivePendingProjects(
+    events: Awaited<ReturnType<typeof repo.findInProgressEvents>>,
+  ) {
+    if (events.length === 0) return null;
     const rows = await repo.aggregateProjectStatusByEvent(
       events.map((event) => event._id as Types.ObjectId),
     );
@@ -139,24 +210,18 @@ export const adminDashboardService = {
       rowsByEvent.set(key, list);
     }
 
-    const byEvent = events
-      .map((event) => ({
-        eventId: String(event._id),
-        eventName: event.name,
-        slug: event.slug,
-        ...countPendingProjects(rowsByEvent.get(String(event._id)) ?? []),
-      }))
-      .filter((event) => event.evaluated + event.pending > 0);
+    const byEvent = events.map((event) => ({
+      eventId: String(event._id),
+      eventName: event.name,
+      slug: event.slug,
+      ...countPendingProjects(rowsByEvent.get(String(event._id)) ?? []),
+    }));
 
-    const totalPending = byEvent.reduce((sum, event) => sum + event.pending, 0);
-    const totalProjects = byEvent.reduce(
-      (sum, event) => sum + event.pending + event.evaluated,
-      0,
-    );
+    const pending = byEvent.reduce((sum, event) => sum + event.pending, 0);
     return {
-      totalPending,
-      totalProjects,
-      pendingRate: percent(totalPending, totalProjects),
+      events: events.length,
+      pending,
+      total: byEvent.reduce((sum, event) => sum + event.pending + event.evaluated, 0),
       byEvent: byEvent
         .filter((event) => event.pending > 0)
         .sort((a, b) => b.pending - a.pending)

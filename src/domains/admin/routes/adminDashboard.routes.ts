@@ -7,8 +7,8 @@ const adminDashboardRouter = Router();
 adminDashboardRouter.get("/stats", adminDashboardController.getStats);
 adminDashboardRouter.get("/evaluations-timeline", adminDashboardController.getEvaluationsTimeline);
 adminDashboardRouter.get("/user-activity", adminDashboardController.getUserActivity);
-adminDashboardRouter.get("/forms-activity", adminDashboardController.getFormsActivity);
-adminDashboardRouter.get("/pending-projects", adminDashboardController.getPendingProjects);
+adminDashboardRouter.get("/forms-overview", adminDashboardController.getFormsOverview);
+adminDashboardRouter.get("/projects-overview", adminDashboardController.getProjectsOverview);
 adminDashboardRouter.get("/events-attention", adminDashboardController.getEventsAttention);
 adminDashboardRouter.get("/reports-overview", adminDashboardController.getReportsOverview);
 

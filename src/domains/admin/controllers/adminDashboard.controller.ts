@@ -30,19 +30,19 @@ export const adminDashboardController = {
     );
   }),
 
-  getFormsActivity: asyncHandler(async (_req: Request, res: Response) =>
+  getFormsOverview: asyncHandler(async (_req: Request, res: Response) =>
     send(
       res,
-      "Atividade de formulários.",
-      await adminDashboardService.getFormsActivity(),
+      "Visão geral de formulários.",
+      await adminDashboardService.getFormsOverview(),
     ),
   ),
 
-  getPendingProjects: asyncHandler(async (_req: Request, res: Response) =>
+  getProjectsOverview: asyncHandler(async (_req: Request, res: Response) =>
     send(
       res,
-      "Projetos pendentes.",
-      await adminDashboardService.getPendingProjects(),
+      "Visão geral de projetos.",
+      await adminDashboardService.getProjectsOverview(),
     ),
   ),
 
