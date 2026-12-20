@@ -1,12 +1,13 @@
 import { AcademicEventModel } from "@domains/events/models/event.model";
-import { checkEventPermission, toPermissionEvent } from "@domains/events/helpers/checkEventPermission.helper";
+import { toPermissionEvent } from "@domains/events/helpers/checkEventPermission.helper";
+import { canEditEventForms } from "./formEditorRole.helper";
 
 type EditableFormLike = { type?: string | null; ownerId?: unknown; eventId?: unknown };
 
 /**
  * Quem pode editar o conteúdo de um formulário (abrir revisão, puxar a versão nova para uma apresentação):
  * - `single` (biblioteca): o dono;
- * - `event`: quem tem `canManageResources` no evento;
+ * - `event`: quem tem `canManageResources` no evento e cargo de Gerente ou acima;
  * - `presentation` (cópia): ninguém — só os serviços da apresentação ajustam a cópia.
  * `uid` = Firebase UID; `userId` = _id do usuário no Mongo.
  */
@@ -20,5 +21,5 @@ export const canEditForm = async (form: EditableFormLike, user: { uid: string; u
     .lean()
     .exec();
   if (!event || (event as { isDeleted?: boolean }).isDeleted === true) return false;
-  return checkEventPermission(toPermissionEvent(event), user.uid, "canManageResources");
+  return canEditEventForms(toPermissionEvent(event), user.uid);
 };

@@ -8,6 +8,7 @@ import formAssignmentFormRouter from "@domains/formAssignments/routes/formAssign
 import formVersionEventRouter from "@domains/formVersions/routes/formVersion.event.routes";
 import { formRevisionController } from "../controllers/formRevision.controller";
 import { formEventBinRouter } from "./formBin.routes";
+import { requireFormEditorRole } from "../helpers/formEditorRole.helper";
 
 const formEventRouter = Router({ mergeParams: true });
 
@@ -26,12 +27,14 @@ formEventRouter.use("/:id/form-assignments", formAssignmentFormRouter);
 formEventRouter.use("/:id/versions", formVersionEventRouter);
 
 // Mutações: requer canManageResources (criar/editar/remover projetos,
-// formulários e disciplinas do evento — mesmo padrão de Project/Discipline).
+// formulários e disciplinas do evento — mesmo padrão de Project/Discipline) e cargo de Gerente ou acima:
+// o Avaliador nunca mexe em formulários, nem com canManageResources no preset Aberto.
 formEventRouter.post(
   "/",
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.createForm,
 );
 
@@ -40,6 +43,7 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.useTemplate,
 );
 
@@ -48,6 +52,7 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.applyTemplate,
 );
 
@@ -56,6 +61,7 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.createFromOwnForm,
 );
 
@@ -64,6 +70,7 @@ formEventRouter.patch(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.updateForm,
 );
 
@@ -72,6 +79,7 @@ formEventRouter.delete(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.deleteForm,
 );
 
@@ -81,6 +89,7 @@ formEventRouter.delete(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.deleteManyForms,
 );
 
@@ -89,6 +98,7 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.duplicateForm,
 );
 
@@ -99,6 +109,7 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.publishManyForms,
 );
 
@@ -107,6 +118,7 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.publishForm,
 );
 
@@ -115,6 +127,7 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   // Em andamento, o conteúdo de um form publicado muda pela revisão; despublicar tiraria a base das avaliações.
   requireEventNotStarted("despublicar o formulário — para alterá-lo, abra uma revisão"),
   formEventController.unpublishForm,
@@ -125,6 +138,7 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.archiveForm,
 );
 
@@ -134,6 +148,7 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.archiveManyForms,
 );
 
@@ -143,6 +158,7 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.restoreManyForms,
 );
 
@@ -151,16 +167,18 @@ formEventRouter.post(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formEventController.restoreForm,
 );
 
 // Revisão do form PUBLICADO. Ler/editar o rascunho = quem edita formulários;
 // abrir, publicar e descartar mexem em avaliações (pausa, notas, reabertura) ⇒ exigem também canManageEvaluations.
-const revisionRead = [loadEvent, requireEventPermission("canManageResources")];
+const revisionRead = [loadEvent, requireEventPermission("canManageResources"), requireFormEditorRole];
 const revisionManage = [
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   requireEventPermission("canManageEvaluations"),
 ];
 formEventRouter.get("/:id/revision", ...revisionRead, formRevisionController.get);
@@ -172,6 +190,7 @@ formEventRouter.patch(
   loadEvent,
   requireEventOpen,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formRevisionController.updateDraft,
 );
 formEventRouter.delete("/:id/revision", ...revisionManage, formRevisionController.discard);

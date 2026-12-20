@@ -4,7 +4,7 @@ import { firebaseAuthService } from "@resources/firebase";
 import { resolveLiveSession } from "@domains/sessions/internal/resolveLiveSession.internal.service";
 import { FormRepository } from "@domains/forms/repositories/form.repository";
 import { AcademicEventModel } from "@domains/events/models/event.model";
-import { checkEventPermission } from "@domains/events/helpers/checkEventPermission.helper";
+import { canEditEventForms } from "@domains/forms/helpers/formEditorRole.helper";
 import { isEventClosedStatus } from "@domains/projects/helpers/projectStatus.helper";
 import type { AcademicEvent } from "@app-types/features/event/event.types";
 
@@ -12,7 +12,7 @@ export interface FormYjsAuthContext {
   uid: string; // usuário autenticado (via cookie de sessão do Firebase)
   formId: string; // formulário do tipo "event" que o usuário está tentando acessar
   eventId: string; // evento vinculado ao formulário, do qual o usuário deve ser membro
-  /** Mesma regra das rotas REST de edição de form (`canManageResources`). Sem ela: vê e tem presença, mas não edita. */
+  /** Mesma regra das rotas REST de edição de form (`canManageResources` + cargo de Gerente ou acima). Sem ela: vê e tem presença, mas não edita. */
   canEdit: boolean;
 }
 
@@ -89,7 +89,7 @@ export async function authenticateFormYjsHandshake(request: IncomingMessage): Pr
   } as unknown as AcademicEvent;
   // Evento encerrado/cancelado: só leitura (mesma trava do `requireEventOpen` nas rotas REST).
   const canEdit =
-    !isEventClosedStatus((event as { status?: string }).status) && checkEventPermission(permissionEvent, uid, "canManageResources");
+    !isEventClosedStatus((event as { status?: string }).status) && canEditEventForms(permissionEvent, uid);
 
   return { ok: true, context: { uid, formId, eventId, canEdit } };
 }

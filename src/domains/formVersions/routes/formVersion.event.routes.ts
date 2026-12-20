@@ -2,6 +2,7 @@ import { Router } from "express";
 import { formVersionEventController } from "../controllers/formVersion.event.controller";
 import { loadEvent } from "@middlewares/loadEvent.middleware";
 import { requireEventPermission } from "@middlewares/requireEventPermission.middleware";
+import { requireFormEditorRole } from "@domains/forms/helpers/formEditorRole.helper";
 
 /** Mounted em /events/:eventId/forms/:id/versions (dentro de form.event.routes.ts). */
 const formVersionEventRouter = Router({ mergeParams: true });
@@ -15,6 +16,7 @@ formVersionEventRouter.post(
   "/",
   loadEvent,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formVersionEventController.createVersion,
 );
 
@@ -23,12 +25,14 @@ formVersionEventRouter.delete(
   "/:versionId",
   loadEvent,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formVersionEventController.deleteVersion,
 );
 formVersionEventRouter.delete(
   "/",
   loadEvent,
   requireEventPermission("canManageResources"),
+  requireFormEditorRole,
   formVersionEventController.clearVersions,
 );
 

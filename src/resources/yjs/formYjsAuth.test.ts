@@ -42,7 +42,7 @@ describe("authenticateFormYjsHandshake — sessão no banco", () => {
   });
 });
 
-describe("authenticateFormYjsHandshake — permissão de editar (canManageResources)", () => {
+describe("authenticateFormYjsHandshake — permissão de editar (canManageResources + cargo)", () => {
   const event = (member: { role?: string; organizer?: boolean }, roles: Record<string, Record<string, boolean>> = {}) => ({
     memberIds: [{ _id: "m1", uid: "u1", role: member.role ?? "" }],
     organizerIds: member.organizer ? ["m1"] : [],
@@ -55,25 +55,31 @@ describe("authenticateFormYjsHandshake — permissão de editar (canManageResour
   });
 
   it("organizador edita", async () => {
-    mocks.findEvent.mockResolvedValue(event({ organizer: true }));
+    mocks.findEvent.mockResolvedValue(event({ organizer: true, role: "gerente" }));
     const result = await authenticateFormYjsHandshake(request("__session=fb; __sessionId=s1"));
     expect(result).toMatchObject({ ok: true, context: { canEdit: true } });
   });
 
   it("papel com canManageResources edita", async () => {
-    mocks.findEvent.mockResolvedValue(event({ role: "manager" }, { manager: { canManageResources: true } }));
+    mocks.findEvent.mockResolvedValue(event({ role: "gerente" }, { gerente: { canManageResources: true } }));
     const result = await authenticateFormYjsHandshake(request("__session=fb; __sessionId=s1"));
     expect(result).toMatchObject({ ok: true, context: { canEdit: true } });
   });
 
   it("membro sem a permissão entra só para ver (canEdit false)", async () => {
-    mocks.findEvent.mockResolvedValue(event({ role: "evaluator" }, { evaluator: { canManageResources: false } }));
+    mocks.findEvent.mockResolvedValue(event({ role: "gerente" }, { gerente: { canManageResources: false } }));
+    const result = await authenticateFormYjsHandshake(request("__session=fb; __sessionId=s1"));
+    expect(result).toMatchObject({ ok: true, context: { canEdit: false } });
+  });
+
+  it("avaliador só vê, mesmo com canManageResources (preset Aberto)", async () => {
+    mocks.findEvent.mockResolvedValue(event({ role: "avaliador" }, { avaliador: { canManageResources: true } }));
     const result = await authenticateFormYjsHandshake(request("__session=fb; __sessionId=s1"));
     expect(result).toMatchObject({ ok: true, context: { canEdit: false } });
   });
 
   it.each(["cancelled", "completed"])("evento %s: nem o organizador edita (só leitura)", async (status) => {
-    mocks.findEvent.mockResolvedValue({ ...event({ organizer: true }), status });
+    mocks.findEvent.mockResolvedValue({ ...event({ organizer: true, role: "gerente" }), status });
     const result = await authenticateFormYjsHandshake(request("__session=fb; __sessionId=s1"));
     expect(result).toMatchObject({ ok: true, context: { canEdit: false } });
   });
